@@ -95,8 +95,8 @@ Low-bitrate files dressed up in lossless containers look identical in normal app
 3. *(Optional)* Verify your download using the `.sha256` file from the same release (`sha256sum -c AcoustiQ-*.apk.sha256`).
 
 > [!IMPORTANT]
-> **Upgrading from `v1.0.0`, `v1.1.0`, or older test builds?**
-> If Android shows a *"Package conflicts with an existing package"* or *"App not installed"* error, **uninstall the older version first** before installing `v2.0.0+`. Recent builds use AcoustiQ's official release signature and package identity, so Android won't overwrite older legacy signatures automatically.
+> **Upgrading from older test or prerelease builds?**
+> If Android shows a *"Package conflicts with an existing package"* or *"App not installed"* error, **uninstall the older version first** before installing `v1.0.0+`. Recent builds use AcoustiQ's official release signature and package identity, so Android won't overwrite older legacy signatures automatically.
 
 > [!TIP]
 > **Don't own an external USB DAC?** No problem — spectral inspection, duplicate cleanup, synced lyrics, and low-latency native speaker/headphone playback work out of the box with zero extra hardware.

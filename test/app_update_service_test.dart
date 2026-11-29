@@ -9,18 +9,18 @@ void main() {
     });
 
     test('compares semantic versions accurately', () {
-      expect(AppUpdateService.currentVersion, '2.0.0');
-      expect(AppUpdateService.isNewerVersion('v2.0.0', '1.1.0'), isTrue);
-      expect(AppUpdateService.isNewerVersion('v1.2.0', '1.1.0'), isTrue);
+      expect(AppUpdateService.currentVersion, '1.0.0');
+      expect(AppUpdateService.isNewerVersion('v1.0.1', '1.0.0'), isTrue);
+      expect(AppUpdateService.isNewerVersion('v1.2.0', '1.0.0'), isTrue);
       expect(AppUpdateService.isNewerVersion('1.1.1', '1.1.0'), isTrue);
-      expect(AppUpdateService.isNewerVersion('v1.1.0', '1.1.0'), isFalse);
-      expect(AppUpdateService.isNewerVersion('1.0.9', '1.1.0'), isFalse);
+      expect(AppUpdateService.isNewerVersion('v1.0.0', '1.0.0'), isFalse);
+      expect(AppUpdateService.isNewerVersion('0.9.9', '1.0.0'), isFalse);
     });
 
     test('extracts build numbers and versions from nightly APK names', () {
-      expect(AppUpdateService.extractApkBuildNumber('AcoustiQ-v2.0.0-build91.apk'), 91);
-      expect(AppUpdateService.extractVersionCandidate('nightly', 'AcoustiQ-v2.0.0-build91.apk'), '2.0.0');
-      expect(AppUpdateService.extractVersionCandidate('v2.0.0', null), '2.0.0');
+      expect(AppUpdateService.extractApkBuildNumber('AcoustiQ-v1.0.0-build100.apk'), 100);
+      expect(AppUpdateService.extractVersionCandidate('nightly', 'AcoustiQ-v1.0.0-build100.apk'), '1.0.0');
+      expect(AppUpdateService.extractVersionCandidate('v1.0.0', null), '1.0.0');
       expect(AppUpdateService.extractApkBuildNumber('AcoustiQ-v1.1.0-build94.apk'), 94);
       expect(AppUpdateService.extractVersionCandidate('nightly', 'AcoustiQ-v1.1.0-build94.apk'), '1.1.0');
       expect(AppUpdateService.extractVersionCandidate('v1.2.0', null), '1.2.0');
@@ -29,7 +29,7 @@ void main() {
     test('picks newer prerelease nightly builds and skips drafts', () {
       final payload = [
         {
-          'tag_name': 'v2.0.0',
+          'tag_name': 'v1.0.0',
           'draft': true,
           'assets': [],
         },
