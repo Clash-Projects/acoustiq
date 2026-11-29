@@ -103,4 +103,5 @@ flutter {
 dependencies {
     implementation project(":decent-usb-audio-driver")
     implementation "com.google.oboe:oboe:1.10.0"
+    testImplementation "junit:junit:4.13.2"
 }

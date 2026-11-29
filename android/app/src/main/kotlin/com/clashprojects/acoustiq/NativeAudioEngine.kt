@@ -18,8 +18,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.clashplayer.dsp.Resampler
-import com.clashplayer.usb.UsbAudioOutput
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -48,7 +46,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
 
     private var directOutput: InternalDirectStream? = null
     private var audioTrackFallback: AudioTrack? = null
-    private var usbOutput: UsbAudioOutput? = null
+    private var usbOutput: LastWaveUsbOutput? = null
     private var playbackThread: Thread? = null
     private var receiverRegistered = false
 
@@ -148,7 +146,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
     private fun findUsbAudioDevice(usbManager: UsbManager?): UsbDevice? {
         if (usbManager == null) return null
         val devices = usbManager.deviceList.values
-        devices.firstOrNull(UsbAudioOutput::isUsbAudio)?.let { return it }
+        devices.firstOrNull(LastWaveUsbOutput::isUsbAudio)?.let { return it }
         for (device in devices) {
             for (i in 0 until device.interfaceCount) {
                 if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) {
@@ -311,8 +309,8 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
         currentChannels = channels
         totalDurationMs = durationUs / 1000
 
-        // 1. Prefer USB Audio Class DAC direct output if attached & permitted
-        var openedUsb: UsbAudioOutput? = null
+        // 1. Prefer LastWave-style USB Audio Class DAC exclusive output if attached & permitted
+        var openedUsb: LastWaveUsbOutput? = null
         var openedDirect: InternalDirectStream? = null
         var openedTrack: AudioTrack? = null
         var activeResampler: Resampler? = null
@@ -322,26 +320,17 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
         if (preferUsb && usbManager != null && usbDevice != null) {
             if (!usbManager.hasPermission(usbDevice)) {
                 requestUsbPermissionIfNeeded(usbManager, usbDevice)
-            } else if (UsbAudioOutput.isUsbAudio(usbDevice)) {
+            } else if (LastWaveUsbOutput.isUsbAudio(usbDevice)) {
                 try {
-                    val candidate = UsbAudioOutput.open(
-                        manager = usbManager,
-                        device = usbDevice,
-                        sampleRate = sampleRate,
-                        bitDepth = bitDepth,
-                        channels = channels,
-                        allowResample = true
-                    )
-                    if (channels <= candidate.channels) {
+                    val candidate = LastWaveUsbOutput(context)
+                    if (candidate.openAndStart(usbDevice, sampleRate, bitDepth, channels)) {
                         openedUsb = candidate
-                        if (candidate.sampleRate != sampleRate) {
-                            activeResampler = Resampler(sampleRate, candidate.sampleRate, channels)
-                        }
                         usbOutput = candidate
-                        activeDriverName = "USB Direct (${candidate.classLabel})"
-                        activeEndpointName = "${usbDevice.productName ?: "USB DAC"} • ${candidate.description}"
-                        isBitPerfect = candidate.exact && activeResampler == null
-                        currentSampleRate = candidate.sampleRate
+                        val volTag = if (candidate.hardwareVolume) "HW Vol" else "SW Gain"
+                        activeDriverName = "USB Direct (${candidate.uacClassLabel} • $volTag)"
+                        activeEndpointName = "${usbDevice.productName ?: "USB DAC"} • ${candidate.endpointDescription}"
+                        isBitPerfect = candidate.clockMatched && !candidate.isResampled
+                        currentSampleRate = candidate.configuredRateHz
                     } else {
                         candidate.close()
                     }
@@ -477,7 +466,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
                 if (isPaused) {
                     openedDirect?.pause()
                     try { openedTrack?.pause() } catch (_: Exception) {}
-                    openedUsb?.flush()
+                    openedUsb?.setPaused(true)
                     while (isPaused && isPlaying && sessionCounter.get() == mySession) {
                         try {
                             Thread.sleep(20)
@@ -488,6 +477,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
                     if (isPlaying && sessionCounter.get() == mySession) {
                         openedDirect?.start()
                         try { openedTrack?.play() } catch (_: Exception) {}
+                        openedUsb?.setPaused(false)
                     }
                 }
 
@@ -545,18 +535,13 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
 
                         try {
                             if (openedUsb != null) {
-                                val floatBuf = decodeBufferToFloats(outputBuffer, outEncoding, info.size)
-                                val r = activeResampler
-                                if (r != null) {
-                                    val maxOut = r.maxOutFrames(floatBuf.size / channels) * channels
-                                    if (resampleScratch.size < maxOut) resampleScratch = FloatArray(maxOut)
-                                    val written = r.process(floatBuf, floatBuf.size, resampleScratch)
-                                    if (written > 0) {
-                                        openedUsb.write(resampleScratch, written, channels)
-                                    }
-                                } else {
-                                    openedUsb.write(floatBuf, floatBuf.size, channels)
-                                }
+                                openedUsb.writePcm(
+                                    buffer = outputBuffer,
+                                    pcmEncoding = outEncoding,
+                                    byteSize = info.size,
+                                    shouldContinue = { isPlaying && !isPaused && seekRequestedMs < 0 && sessionCounter.get() == mySession },
+                                    floatDecoder = ::decodeBufferToFloats,
+                                )
                             } else if (openedDirect != null) {
                                 val r = activeResampler
                                 val directInputEnc: Int
@@ -636,6 +621,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
     @Synchronized
     private fun pausePlayback() {
         isPaused = true
+        usbOutput?.setPaused(true)
         directOutput?.pause()
         try { audioTrackFallback?.pause() } catch (_: Exception) {}
     }
@@ -643,6 +629,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
     @Synchronized
     private fun resumePlayback() {
         isPaused = false
+        usbOutput?.setPaused(false)
         directOutput?.start()
         try { audioTrackFallback?.play() } catch (_: Exception) {}
     }

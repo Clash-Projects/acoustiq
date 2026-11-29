@@ -120,7 +120,7 @@ class _SignalPathSheetViewState extends State<_SignalPathSheetView> {
         tagColor: statusColor,
         value: activeDriver,
         spec: isUsbDirectActive
-            ? 'Kernel usbfs Isochronous • Bypasses AudioFlinger'
+            ? 'decent-usb-audio Isochronous • Bypasses AudioFlinger'
             : 'Android Audio Mixer (Connect UAC DAC for Bit-Perfect)',
         icon: Icons.memory_rounded,
         color: statusColor,

@@ -1,4 +1,4 @@
-package com.clashplayer.dsp
+package com.clashprojects.acoustiq
 
 import kotlin.math.PI
 import kotlin.math.floor
@@ -7,9 +7,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Streaming band-limited resampler: Kaiser-windowed sinc, [HALF] zero crossings per side, a 512-phase table
- * with linear interpolation between phases. Stopband is around -100 dB, which a 24-bit DAC can't resolve.
- * [cutoff] is the passband edge as a fraction of the lower Nyquist frequency.
+ * Streaming band-limited resampler: Kaiser-windowed sinc, [HALF] zero crossings per side,
+ * a 512-phase table with linear interpolation between phases. Stopband is around -100 dB.
  */
 class Resampler(val inRate: Int, val outRate: Int, val channels: Int, cutoff: Double = 0.95) {
     private val step = inRate.toDouble() / outRate
@@ -20,7 +19,6 @@ class Resampler(val inRate: Int, val outRate: Int, val channels: Int, cutoff: Do
     private var pos = 0.0
 
     init {
-        // Downsampling lowers the cutoff to the output Nyquist; scale keeps unity passband gain
         val fc = cutoff * min(1.0, outRate.toDouble() / inRate)
         for (p in 0..PHASES) for (k in 0 until taps) {
             val t = (k - HALF + 1) - p.toDouble() / PHASES
@@ -32,19 +30,15 @@ class Resampler(val inRate: Int, val outRate: Int, val channels: Int, cutoff: Do
         reset()
     }
 
-    /** Output frames produced for [inFrames] input frames, at most. */
     fun maxOutFrames(inFrames: Int) = (inFrames / step).toInt() + 2
 
-    /** Forgets all history (seek or new stream). */
     fun reset() {
-        // HALF-1 frames of leading silence so the first input frame can be centred under the kernel
         frames = HALF - 1
         if (buf.size < frames * channels) buf = FloatArray(4096 * channels)
         java.util.Arrays.fill(buf, 0, frames * channels, 0f)
         pos = (HALF - 1).toDouble()
     }
 
-    /** Resamples [count] interleaved samples from [input] into [out]; returns the sample count written. */
     fun process(input: FloatArray, count: Int, out: FloatArray): Int {
         val inFrames = count / channels
         if ((frames + inFrames) * channels > buf.size) buf = buf.copyOf((frames + inFrames) * channels * 2)
@@ -75,7 +69,6 @@ class Resampler(val inRate: Int, val outRate: Int, val channels: Int, cutoff: Do
             pos += step
         }
 
-        // Keep only the history the next output frame still needs
         val drop = (floor(pos).toInt() - HALF + 1).coerceIn(0, frames)
         if (drop > 0) {
             System.arraycopy(buf, drop * channels, buf, 0, (frames - drop) * channels)
@@ -101,18 +94,6 @@ class Resampler(val inRate: Int, val outRate: Int, val channels: Int, cutoff: Do
             }
             return sum
         }
-
-        /**
-         * Rate to run a device at when it can't take [source]: an integer multiple of the source if one is offered
-         * (cleanest conversion), else the lowest rate above it, else the highest available.
-         */
-        fun pickRate(source: Int, supported: Collection<Int>): Int? {
-            val rates = supported.filter { it > 0 }.distinct().sorted()
-            if (rates.isEmpty()) return null
-            if (source in rates) return source
-            return rates.firstOrNull { it > source && it % source == 0 }
-                ?: rates.firstOrNull { it > source }
-                ?: rates.last()
-        }
     }
 }
+

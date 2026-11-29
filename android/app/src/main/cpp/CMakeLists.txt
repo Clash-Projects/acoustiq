@@ -10,11 +10,8 @@ add_link_options("-Wl,-z,max-page-size=16384")
 
 find_package(oboe REQUIRED CONFIG)
 
-# Temporary: kept until Phase 11C migrates USB DAC output to decent-usb-audio-driver
-add_library(usbiso SHARED usbiso.c)
-target_compile_options(usbiso PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror -O2)
-
 # LastWave-style Oboe Exclusive (MMAP) AAudio output stream
+# (USB DAC output is handled by :decent-usb-audio-driver)
 add_library(
     acoustiq_audio
     SHARED
