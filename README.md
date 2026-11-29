@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/images/logo_acoustiq.png" width="88" alt="AcoustiQ Logo" />
+<img src="screenshots/hero_banner.png" width="100%" alt="AcoustiQ — Lossless FLAC Forensic Inspector & Bit-Perfect Player" />
 
-# AcoustiQ
+<br /><br />
 
 **Spot fake "Hi-Res" FLACs, clean up duplicate tracks, and listen with live synced lyrics & USB DAC pass-through — 100% offline on Android.**
 
