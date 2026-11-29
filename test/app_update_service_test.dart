@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flac_toolkit/services/app_update_service.dart';
 import 'package:flac_toolkit/services/native_audio_service.dart';
+import 'package:flac_toolkit/widgets/release_notes_view.dart';
 
 void main() {
   group('AppUpdateService', () {
@@ -109,6 +114,109 @@ void main() {
         hex,
       );
       expect(AppUpdateService.parseSha256FileBody('not-a-hash'), isNull);
+    });
+
+    test('falls back to browser cleanly when release lacks APK URL or on desktop test host', () async {
+      final service = AppUpdateService.instance;
+      expect(service.installStage, UpdateInstallStage.idle);
+
+      String? openedUrl;
+      await service.startInAppUpdate(
+        const UpdateInfo(
+          version: '1.0.1',
+          tagName: 'v1.0.1',
+          title: 'AcoustiQ v1.0.1',
+          notes: 'Notes',
+          releaseUrl: 'https://github.com/Clash-Projects/acoustiq/releases/tag/v1.0.1',
+          apkDownloadUrl: null,
+        ),
+        onBrowserFallback: (url) async {
+          openedUrl = url;
+        },
+      );
+      expect(openedUrl, 'https://github.com/Clash-Projects/acoustiq/releases/tag/v1.0.1');
+
+      service.cancelDownload();
+      expect(service.installStage, UpdateInstallStage.idle);
+    });
+
+    test('sanitizes download exceptions without exposing presigned URLs or JWTs', () {
+      final errWithJwt = HttpException(
+        'HttpConnection closed while receiving data',
+        uri: Uri.parse(
+          'https://release-assets.githubusercontent.com/asset?sig=abc&jwt=secret.token.here',
+        ),
+      );
+      final formattedHttp = AppUpdateService.formatDownloadError(errWithJwt);
+      expect(formattedHttp, contains('Download interrupted (connection closed)'));
+      expect(formattedHttp, isNot(contains('jwt=')));
+      expect(formattedHttp, isNot(contains('release-assets.githubusercontent.com')));
+
+      expect(
+        AppUpdateService.formatDownloadError(const SocketException('Failed host lookup')),
+        contains('Network connection lost'),
+      );
+      expect(
+        AppUpdateService.formatDownloadError(TimeoutException('timed out')),
+        contains('Download timed out'),
+      );
+    });
+
+    test('tracks open sheet state to prevent stacked startup update prompts', () {
+      final service = AppUpdateService.instance;
+      expect(service.isSheetOpen, isFalse);
+      service.setSheetOpen(true);
+      expect(service.isSheetOpen, isTrue);
+      service.setSheetOpen(false);
+      expect(service.isSheetOpen, isFalse);
+    });
+
+    test('persists and clears skip-alerts and main-banner dismissals per build', () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = AppUpdateService.instance;
+      const update = UpdateInfo(
+        version: '1.0.0',
+        tagName: 'nightly',
+        title: 'AcoustiQ Nightly Build',
+        notes: 'Notes',
+        releaseUrl: 'https://github.com/Clash-Projects/acoustiq/releases/tag/nightly',
+        apkBuild: 116,
+      );
+
+      expect(await service.isVersionDismissed(update), isFalse);
+      await service.dismissVersion(update);
+      expect(await service.isVersionDismissed(update), isTrue);
+      await service.clearDismissedVersion();
+      expect(await service.isVersionDismissed(update), isFalse);
+
+      expect(await service.isMainBannerDismissedFor(update), isFalse);
+      await service.dismissMainBanner(update);
+      expect(await service.isMainBannerDismissedFor(update), isTrue);
+    });
+  });
+
+  group('ReleaseNotesView markdown parser', () {
+    test('parses bold, italic, inline code, links, and strips images cleanly', () {
+      final spans = ReleaseNotesView.parseInlineSpans(
+        '![banner](https://x.png)Added **Hardware Vol**, *smooth* `UacFeatureVolume` via [GitHub](https://github.com/Clash-Projects/acoustiq).',
+      );
+
+      expect(spans.any((s) => s.kind == ReleaseNoteSpanKind.bold && s.text == 'Hardware Vol'), isTrue);
+      expect(spans.any((s) => s.kind == ReleaseNoteSpanKind.italic && s.text == 'smooth'), isTrue);
+      expect(spans.any((s) => s.kind == ReleaseNoteSpanKind.code && s.text == 'UacFeatureVolume'), isTrue);
+      expect(
+        spans.any((s) =>
+            s.kind == ReleaseNoteSpanKind.link &&
+            s.text == 'GitHub' &&
+            s.url == 'https://github.com/Clash-Projects/acoustiq'),
+        isTrue,
+      );
+      expect(spans.any((s) => s.text.contains('banner')), isFalse);
+    });
+
+    test('normalizes leading and trailing blank lines', () {
+      final lines = ReleaseNotesView.normalizeLines('\n\n## Title\n- item 1\n\n');
+      expect(lines, ['## Title', '- item 1']);
     });
   });
 

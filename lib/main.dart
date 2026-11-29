@@ -8,11 +8,13 @@ import 'screens/audit_screen.dart';
 import 'screens/duplicates_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
+import 'services/app_update_service.dart';
 import 'ui/theme/colors.dart';
 import 'widgets/ambient_wallpaper.dart';
 import 'widgets/audiophile_mini_player.dart';
 import 'widgets/bounded_scroll_physics.dart';
 import 'widgets/liquid_lens_dock.dart';
+import 'widgets/update_available_sheet.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -104,7 +106,24 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
-    _requestPermissions();
+    _initStartupFlow();
+  }
+
+  Future<void> _initStartupFlow() async {
+    await _requestPermissions().timeout(
+      const Duration(seconds: 4),
+      onTimeout: () {},
+    );
+    if (!mounted) return;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    final update = await AppUpdateService.instance.checkForUpdatesOnStartup();
+    if (!mounted || update == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        showUpdateAvailableSheet(context, update);
+      }
+    });
   }
 
   Future<void> _requestPermissions() async {

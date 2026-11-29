@@ -17,6 +17,7 @@ import '../widgets/luminous_feedback.dart';
 import '../widgets/app_snack_bar.dart';
 import '../widgets/app_glass_dialog.dart';
 import '../widgets/bounded_scroll_physics.dart';
+import '../widgets/update_available_sheet.dart';
 
 /// Dedicated Squircle Artwork Thumbnail for Track Picker (Recents & Audited Library)
 class _InspectTrackThumbnail extends StatefulWidget {
@@ -621,6 +622,11 @@ class _InspectScreenState extends State<InspectScreen> {
                         ),
                       ],
                     ),
+                  ),
+
+                  const UpdateAvailableBannerCard(
+                    showDismissButton: true,
+                    margin: EdgeInsets.only(top: 10, bottom: 4),
                   ),
 
                   const SizedBox(height: 12),

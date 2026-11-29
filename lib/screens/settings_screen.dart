@@ -64,9 +64,19 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   Future<void> _checkUpdates({bool manual = true}) async {
     if (appState.hapticsEnabled) HapticFeedback.selectionClick();
-    final result = await AppUpdateService.instance.checkForUpdates();
+    final updater = AppUpdateService.instance;
+    if (updater.hasUpdate &&
+        (updater.isDownloading || updater.isVerifying || updater.isInstalling || updater.isReadyToInstall)) {
+      showUpdateAvailableSheet(context, updater.latestUpdate!);
+      return;
+    }
+    final result = await updater.checkForUpdates();
     if (!mounted) return;
     if (result.status == UpdateStatus.updateAvailable && result.updateInfo != null) {
+      if (!manual && await updater.isVersionDismissed(result.updateInfo!)) {
+        return;
+      }
+      if (!mounted) return;
       showUpdateAvailableSheet(context, result.updateInfo!);
     } else if (manual) {
       showThemedSnackBar(
@@ -352,6 +362,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ),
           ),
           const SizedBox(height: 14),
+
+          const UpdateAvailableBannerCard(
+            margin: EdgeInsets.only(bottom: 12),
+          ),
 
           // 1. Appearance & Visuals Card
           _buildHubCard(
@@ -1479,6 +1493,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             isDark: isDark,
           ),
 
+          const UpdateAvailableBannerCard(
+            margin: EdgeInsets.only(top: 12, bottom: 4),
+          ),
+
           // 1. ENGINE & UPDATES
           buildSectionHeader('Engine & Updates', subTextColor),
           ExpressiveGroup(
@@ -1510,6 +1528,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 String subtitle;
                 if (isChecking) {
                   subtitle = 'Checking GitHub for latest release...';
+                } else if (updateService.isDownloading) {
+                  final pct = (updateService.downloadProgress * 100).round().clamp(0, 100);
+                  subtitle = 'Downloading update... $pct% • Tap to view';
+                } else if (updateService.isVerifying) {
+                  subtitle = 'Verifying SHA-256 signature...';
+                } else if (updateService.isInstalling) {
+                  subtitle = 'Installing update...';
+                } else if (updateService.isReadyToInstall) {
+                  subtitle = 'Update verified & ready to install • Tap to install';
                 } else if (hasUpdate) {
                   subtitle = 'Update ready: ${updateService.latestUpdate!.tagName} • Tap to view';
                 } else if (updateService.status == UpdateStatus.upToDate) {
