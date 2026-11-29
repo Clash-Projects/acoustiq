@@ -98,5 +98,18 @@ void main() {
       cache.clear();
       expect(cache.getCached('/music/a.flac'), isNull);
     });
+
+    test('isolates cached artwork strictly per filePath without cross-contamination', () {
+      final cache = ThumbnailCacheService.instance;
+      final paaroCover = Uint8List.fromList([1, 2, 3, 4]);
+      final tumSeCover = Uint8List.fromList([9, 8, 7, 6]);
+
+      cache.put('/music/paaro.flac', paaroCover);
+      cache.put('/music/tum_se.flac', tumSeCover);
+
+      expect(cache.getCached('/music/paaro.flac'), orderedEquals([1, 2, 3, 4]));
+      expect(cache.getCached('/music/tum_se.flac'), orderedEquals([9, 8, 7, 6]));
+      expect(cache.getCached('/music/bairan.flac'), isNull);
+    });
   });
 }

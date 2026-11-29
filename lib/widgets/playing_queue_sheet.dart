@@ -202,7 +202,10 @@ class _PlayingQueueSheetState extends State<_PlayingQueueSheet> {
                       itemBuilder: (context, index) {
                         final item = queueTracks[index];
                         final isCurrent = activePath != null && item.filePath == activePath;
-                        final fallbackActiveCover = isCurrent ? activeTrack?.coverBytes : null;
+                        final fallbackActiveCover =
+                            (isCurrent && activeTrack?.filePath == item.filePath)
+                                ? activeTrack?.coverBytes
+                                : null;
                         final title = item.title.isNotEmpty ? item.title : item.fileName;
                         final rateStr = '${(item.sampleRate / 1000).toStringAsFixed(1)}k';
 
@@ -225,6 +228,7 @@ class _PlayingQueueSheetState extends State<_PlayingQueueSheet> {
                                 child: Row(
                                   children: [
                                     _QueueTrackArt(
+                                      key: ValueKey<String>(item.filePath),
                                       track: item,
                                       fallbackBytes: fallbackActiveCover,
                                       isCurrent: isCurrent,
@@ -303,6 +307,7 @@ class _QueueTrackArt extends StatefulWidget {
   final Color subTextColor;
 
   const _QueueTrackArt({
+    super.key,
     required this.track,
     required this.fallbackBytes,
     required this.isCurrent,
@@ -339,7 +344,6 @@ class _QueueTrackArtState extends State<_QueueTrackArt> {
         ThumbnailCacheService.instance.getCached(widget.track.filePath);
     if (immediate != null) {
       _bytes = immediate;
-      ThumbnailCacheService.instance.put(widget.track.filePath, immediate);
       return;
     }
 

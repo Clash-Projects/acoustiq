@@ -136,6 +136,7 @@ class _AudiophilePlayerScreenState extends State<AudiophilePlayerScreen>
   void _onPlaybackChanged() {
     if (!mounted) return;
     _ensureLyricsResolved(appState.activeTrack);
+    _ensureCoverResolved(appState.activeTrack);
     if (_player.isPlaying && !_rotationController.isAnimating) {
       _rotationController.repeat();
     } else if (!_player.isPlaying && _rotationController.isAnimating) {
@@ -227,7 +228,11 @@ class _AudiophilePlayerScreenState extends State<AudiophilePlayerScreen>
             // 0. Ambient Dynamic Artwork Backdrop
             if (coverBytes != null)
               Positioned.fill(
-                child: Image.memory(coverBytes, fit: BoxFit.cover),
+                child: Image.memory(
+                  coverBytes,
+                  key: ValueKey<String>(track?.filePath ?? ''),
+                  fit: BoxFit.cover,
+                ),
               ),
             Positioned.fill(
               child: BackdropFilter(
@@ -1111,6 +1116,7 @@ class _AudiophilePlayerScreenState extends State<AudiophilePlayerScreen>
 
     if (coverBytes != null) {
       return Container(
+        key: ValueKey<String>(track?.filePath ?? ''),
         width: size,
         height: size,
         decoration: BoxDecoration(

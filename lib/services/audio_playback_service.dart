@@ -101,6 +101,9 @@ class AudioPlaybackService {
       final channels = meta?.channels ?? 2;
 
       currentFilePath = filePath;
+      if (meta != null && appState.activeTrack?.filePath != filePath) {
+        appState.setActiveTrack(meta);
+      }
 
       final startedNative = await NativeAudioService.instance.play(
         filePath,

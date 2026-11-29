@@ -62,8 +62,9 @@ class _InspectTrackThumbnailState extends State<_InspectTrackThumbnail> {
   }
 
   void _load() {
-    ThumbnailCacheService.instance.getOrLoadCover(widget.filePath).then((bytes) {
-      if (mounted) {
+    final targetPath = widget.filePath;
+    ThumbnailCacheService.instance.getOrLoadCover(targetPath).then((bytes) {
+      if (mounted && widget.filePath == targetPath) {
         setState(() {
           _bytes = bytes;
         });
