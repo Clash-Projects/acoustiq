@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 enum UpdateStatus {
   idle,
@@ -19,6 +20,10 @@ class UpdateInfo {
   final String? apkDownloadUrl;
   final String? apkFileName;
   final int? apkSizeBytes;
+  final String? apkSha256;
+  final String? sha256Url;
+  final int? apkBuild;
+  final bool isPrerelease;
   final DateTime? publishedAt;
 
   const UpdateInfo({
@@ -30,8 +35,14 @@ class UpdateInfo {
     this.apkDownloadUrl,
     this.apkFileName,
     this.apkSizeBytes,
+    this.apkSha256,
+    this.sha256Url,
+    this.apkBuild,
+    this.isPrerelease = false,
     this.publishedAt,
   });
+
+  String get identityKey => apkBuild != null ? '$version+$apkBuild' : version;
 
   String get formattedSize {
     if (apkSizeBytes == null || apkSizeBytes! <= 0) return '';
@@ -58,7 +69,10 @@ class AppUpdateService extends ChangeNotifier {
 
   // Application Telemetry & Clash Projects Links
   static const String currentVersion = '1.0.0';
-  static const int currentBuild = 100;
+  static const int currentBuild = int.fromEnvironment('ACOUSTIQ_BUILD_NUMBER', defaultValue: 100);
+  static const String currentChannel = String.fromEnvironment('ACOUSTIQ_CHANNEL', defaultValue: 'stable');
+  static const String _prefDismissedKey = 'acoustiq_dismissed_update_key';
+  static const String _prefIncludeNightlyKey = 'acoustiq_include_nightly';
   static const String repoOwner = 'Clash-Projects';
   static const String repoName = 'acoustiq';
   static const String githubRepoUrl = 'https://github.com/Clash-Projects/acoustiq';
@@ -132,11 +146,30 @@ class AppUpdateService extends ChangeNotifier {
     return null;
   }
 
+  /// Parses a SHA-256 digest string (`sha256:<64 hex>` or `<64 hex>`) into lowercase 64-char hex.
+  static String? parseSha256Digest(dynamic rawDigest) {
+    if (rawDigest is! String) return null;
+    final trimmed = rawDigest.trim().toLowerCase();
+    final hex = trimmed.startsWith('sha256:') ? trimmed.substring(7) : trimmed;
+    if (RegExp(r'^[0-9a-f]{64}$').hasMatch(hex)) {
+      return hex;
+    }
+    return null;
+  }
+
+  /// Parses `.sha256` file content (`<64 hex>  filename.apk` or `<64 hex>`).
+  static String? parseSha256FileBody(String body) {
+    final match = RegExp(r'\b([0-9a-fA-F]{64})\b').firstMatch(body);
+    return match?.group(1)?.toLowerCase();
+  }
+
   /// Parses GitHub `/releases` payload (array or single object) and picks the first newer release.
   static UpdateInfo? pickNewerRelease(
     dynamic payload, {
     String currentVersion = AppUpdateService.currentVersion,
     int currentBuild = AppUpdateService.currentBuild,
+    String currentChannel = AppUpdateService.currentChannel,
+    bool includePrereleases = false,
   }) {
     final List<Map<String, dynamic>> candidates = [];
     if (payload is List) {
@@ -147,8 +180,13 @@ class AppUpdateService extends ChangeNotifier {
       candidates.add(payload);
     }
 
+    final allowPrereleases = currentChannel.toLowerCase() == 'nightly' || includePrereleases;
+
     for (final data in candidates) {
       if (data['draft'] == true) continue;
+      final isPrerelease = data['prerelease'] == true;
+      if (isPrerelease && !allowPrereleases) continue;
+
       final tagName = (data['tag_name'] as String?) ?? '';
       final releaseTitle = (data['name'] as String?) ?? 'AcoustiQ $tagName';
       final releaseUrl = (data['html_url'] as String?) ?? githubRepoUrl;
@@ -159,16 +197,21 @@ class AppUpdateService extends ChangeNotifier {
       String? apkUrl;
       String? apkName;
       int? apkSize;
+      String? apkSha256;
+      String? sha256Url;
       final assets = data['assets'] as List<dynamic>?;
       if (assets != null) {
         for (final asset in assets) {
           if (asset is Map<String, dynamic>) {
             final name = (asset['name'] as String?) ?? '';
-            if (name.toLowerCase().endsWith('.apk')) {
+            final lower = name.toLowerCase();
+            if (lower.endsWith('.apk') && apkUrl == null) {
               apkUrl = asset['browser_download_url'] as String?;
               apkName = name;
-              apkSize = asset['size'] as int?;
-              break;
+              apkSize = (asset['size'] as num?)?.toInt();
+              apkSha256 = parseSha256Digest(asset['digest']);
+            } else if (lower.endsWith('.apk.sha256') && sha256Url == null) {
+              sha256Url = asset['browser_download_url'] as String?;
             }
           }
         }
@@ -193,11 +236,37 @@ class AppUpdateService extends ChangeNotifier {
           apkDownloadUrl: apkUrl,
           apkFileName: apkName,
           apkSizeBytes: apkSize,
+          apkSha256: apkSha256,
+          sha256Url: sha256Url,
+          apkBuild: apkBuild,
+          isPrerelease: isPrerelease,
           publishedAt: publishedAt,
         );
       }
     }
     return null;
+  }
+
+  Future<bool> getIncludeNightly() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_prefIncludeNightlyKey) ?? (currentChannel == 'nightly');
+  }
+
+  Future<void> setIncludeNightly(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefIncludeNightlyKey, enabled);
+    notifyListeners();
+  }
+
+  Future<bool> isVersionDismissed(UpdateInfo info) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_prefDismissedKey) == info.identityKey;
+  }
+
+  Future<void> dismissVersion(UpdateInfo info) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefDismissedKey, info.identityKey);
+    notifyListeners();
   }
 
   /// Queries GitHub Releases API for latest public or nightly release
@@ -228,7 +297,11 @@ class AppUpdateService extends ChangeNotifier {
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(responseBody);
-        final update = pickNewerRelease(decoded);
+        final includeNightly = await getIncludeNightly();
+        final update = pickNewerRelease(
+          decoded,
+          includePrereleases: includeNightly,
+        );
 
         if (update != null) {
           _latestUpdate = update;

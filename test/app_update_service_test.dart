@@ -26,45 +26,89 @@ void main() {
       expect(AppUpdateService.extractVersionCandidate('v1.2.0', null), '1.2.0');
     });
 
-    test('picks newer prerelease nightly builds and skips drafts', () {
+    test('prevents nightly self-update loop and gates prereleases by channel', () {
+      final digestHex = 'a' * 64;
       final payload = [
         {
           'tag_name': 'v1.0.0',
           'draft': true,
+          'prerelease': false,
           'assets': [],
         },
         {
           'tag_name': 'nightly',
           'draft': false,
+          'prerelease': true,
           'name': 'AcoustiQ Nightly Build',
           'html_url': 'https://github.com/Clash-Projects/acoustiq/releases/tag/nightly',
           'assets': [
             {
-              'name': 'AcoustiQ-v1.1.0-build95.apk',
-              'browser_download_url': 'https://example.com/AcoustiQ-v1.1.0-build95.apk',
-              'size': 74600000,
-            }
+              'name': 'AcoustiQ-v1.0.0-build116.apk',
+              'browser_download_url': 'https://example.com/AcoustiQ-v1.0.0-build116.apk',
+              'size': 73000000,
+              'digest': 'sha256:$digestHex',
+            },
+            {
+              'name': 'AcoustiQ-v1.0.0-build116.apk.sha256',
+              'browser_download_url': 'https://example.com/AcoustiQ-v1.0.0-build116.apk.sha256',
+              'size': 95,
+            },
           ],
         },
       ];
 
+      // Stable builds ignore nightly prereleases by default
+      expect(
+        AppUpdateService.pickNewerRelease(
+          payload,
+          currentVersion: '1.0.0',
+          currentBuild: 100,
+          currentChannel: 'stable',
+          includePrereleases: false,
+        ),
+        isNull,
+      );
+
+      // Nightly build116 checking itself returns null (no self-update loop)
+      expect(
+        AppUpdateService.pickNewerRelease(
+          payload,
+          currentVersion: '1.0.0',
+          currentBuild: 116,
+          currentChannel: 'nightly',
+        ),
+        isNull,
+      );
+
+      // Nightly build115 sees build116 as newer with SHA-256 metadata populated
       final picked = AppUpdateService.pickNewerRelease(
         payload,
-        currentVersion: '1.1.0',
-        currentBuild: 89,
+        currentVersion: '1.0.0',
+        currentBuild: 115,
+        currentChannel: 'nightly',
       );
-
       expect(picked, isNotNull);
       expect(picked!.tagName, 'nightly');
-      expect(picked.version, '1.1.0');
-      expect(picked.apkFileName, 'AcoustiQ-v1.1.0-build95.apk');
+      expect(picked.version, '1.0.0');
+      expect(picked.apkBuild, 116);
+      expect(picked.isPrerelease, isTrue);
+      expect(picked.apkSha256, digestHex);
+      expect(picked.sha256Url, 'https://example.com/AcoustiQ-v1.0.0-build116.apk.sha256');
+      expect(picked.identityKey, '1.0.0+116');
+    });
 
-      final sameOrOlder = AppUpdateService.pickNewerRelease(
-        payload,
-        currentVersion: '1.1.0',
-        currentBuild: 95,
+    test('parses SHA-256 digests and companion .sha256 file bodies safely', () {
+      final hex = '0123456789abcdef' * 4;
+      expect(AppUpdateService.parseSha256Digest('sha256:${hex.toUpperCase()}'), hex);
+      expect(AppUpdateService.parseSha256Digest(hex), hex);
+      expect(AppUpdateService.parseSha256Digest('md5:1234'), isNull);
+      expect(AppUpdateService.parseSha256Digest(null), isNull);
+
+      expect(
+        AppUpdateService.parseSha256FileBody('$hex  AcoustiQ-v1.0.0-build116.apk\n'),
+        hex,
       );
-      expect(sameOrOlder, isNull);
+      expect(AppUpdateService.parseSha256FileBody('not-a-hash'), isNull);
     });
   });
 
