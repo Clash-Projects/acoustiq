@@ -7,15 +7,13 @@
 #include <cstring>
 #include <memory>
 
-namespace clashplayer::audio {
+namespace lastwave::audio {
 
 // Single-producer/single-consumer ring. The producer publishes samples with a
 // release store; the Oboe consumer observes them with an acquire load. Indices
 // are monotonic so all capacity slots remain usable.
 template <typename T>
 class LockFreeRingBuffer final {
-    static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
-                  "LockFreeRingBuffer requires lock-free atomic uint64_t for real-time safety");
 public:
     explicit LockFreeRingBuffer(std::size_t capacity)
         : capacity_(std::max<std::size_t>(capacity, 2)),
@@ -29,24 +27,22 @@ public:
     [[nodiscard]] std::size_t availableToRead() const noexcept {
         const auto read = readIndex_.load(std::memory_order_relaxed);
         const auto write = writeIndex_.load(std::memory_order_acquire);
-        const auto diff = static_cast<std::size_t>(write - read);
-        return diff > capacity_ ? capacity_ : diff;
+        return static_cast<std::size_t>(write - read);
     }
 
     [[nodiscard]] std::size_t availableToWrite() const noexcept {
         const auto write = writeIndex_.load(std::memory_order_relaxed);
         const auto read = readIndex_.load(std::memory_order_acquire);
-        const auto diff = static_cast<std::size_t>(write - read);
-        return diff >= capacity_ ? 0 : capacity_ - diff;
+        return capacity_ - static_cast<std::size_t>(write - read);
     }
 
     std::size_t write(const T* source, std::size_t count) noexcept {
         if (source == nullptr || count == 0) return 0;
         const auto write = writeIndex_.load(std::memory_order_relaxed);
         const auto read = readIndex_.load(std::memory_order_acquire);
-        const auto diff = static_cast<std::size_t>(write - read);
-        if (diff >= capacity_) return 0;
-        const auto writable = std::min(count, capacity_ - diff);
+        const auto writable = std::min(
+            count,
+            capacity_ - static_cast<std::size_t>(write - read));
         copyIntoRing(source, writable, static_cast<std::size_t>(write % capacity_));
         writeIndex_.store(write + writable, std::memory_order_release);
         return writable;
@@ -67,7 +63,10 @@ public:
         const auto read = readIndex_.load(std::memory_order_relaxed);
         const auto write = writeIndex_.load(std::memory_order_acquire);
         const auto readable = std::min(count, static_cast<std::size_t>(write - read));
-        copyFromRing(destination, readable, static_cast<std::size_t>(read % capacity_));
+        const auto offset = static_cast<std::size_t>(read % capacity_);
+        const auto first = std::min(readable, capacity_ - offset);
+        std::memcpy(destination, data_.get() + offset, first * sizeof(T));
+        std::memcpy(destination + first, data_.get(), (readable - first) * sizeof(T));
         return readable;
     }
 
@@ -96,7 +95,7 @@ private:
         std::memcpy(data_.get(), source + first, (count - first) * sizeof(T));
     }
 
-    void copyFromRing(T* destination, std::size_t count, std::size_t offset) const noexcept {
+    void copyFromRing(T* destination, std::size_t count, std::size_t offset) noexcept {
         const auto first = std::min(count, capacity_ - offset);
         std::memcpy(destination, data_.get() + offset, first * sizeof(T));
         std::memcpy(destination + first, data_.get(), (count - first) * sizeof(T));
@@ -108,4 +107,4 @@ private:
     alignas(64) std::atomic<std::uint64_t> readIndex_{0};
 };
 
-}  // namespace clashplayer::audio
+}  // namespace lastwave::audio

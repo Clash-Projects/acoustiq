@@ -8,7 +8,9 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -17,7 +19,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.clashplayer.dsp.Resampler
-import com.clashplayer.service.NativeAudioOutput
 import com.clashplayer.usb.UsbAudioOutput
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -45,7 +46,8 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
     private val usbPermissionAction = "${context.packageName}.USB_PERMISSION"
     private val sessionCounter = AtomicLong(0L)
 
-    private var nativeOutput: NativeAudioOutput? = null
+    private var directOutput: InternalDirectStream? = null
+    private var audioTrackFallback: AudioTrack? = null
     private var usbOutput: UsbAudioOutput? = null
     private var playbackThread: Thread? = null
     private var receiverRegistered = false
@@ -311,7 +313,8 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
 
         // 1. Prefer USB Audio Class DAC direct output if attached & permitted
         var openedUsb: UsbAudioOutput? = null
-        var openedNative: NativeAudioOutput? = null
+        var openedDirect: InternalDirectStream? = null
+        var openedTrack: AudioTrack? = null
         var activeResampler: Resampler? = null
 
         val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -343,31 +346,96 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
                         candidate.close()
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "USB DAC direct open failed, falling back to AAudio: ${e.message}")
+                    Log.w(TAG, "USB DAC direct open failed, falling back to internal output: ${e.message}")
                 }
             }
         }
 
-        // 2. Fallback to AAudio / OpenSL ES float output (never bit-perfect due to AudioFlinger mixer)
+        // 2. LastWave-style Oboe Exclusive (MMAP) AAudio output, with AudioTrack shared fallback
         if (openedUsb == null) {
-            openedNative = NativeAudioOutput.open(NativeAudioOutput.AAUDIO, sampleRate, channels)
-                ?: NativeAudioOutput.open(NativeAudioOutput.OPENSL, sampleRate, channels)
-
-            if (openedNative == null) {
-                extractor.release()
-                if (sessionCounter.get() == mySession) {
-                    isPlaying = false
-                    isBitPerfect = false
+            val directEnc = when (bitDepth) {
+                24 -> InternalDirectStream.ENC_I24
+                32 -> InternalDirectStream.ENC_I32
+                else -> InternalDirectStream.ENC_I16
+            }
+            val directCandidate = InternalDirectStream()
+            if (directCandidate.isAvailable) {
+                val probe = InternalDirectStream.probe(channels)
+                val tryRates = buildList {
+                    add(sampleRate)
+                    if (48000 !in this) add(48000)
+                    if (probe != null && probe.sampleRateHz > 0 && probe.sampleRateHz !in this) {
+                        add(probe.sampleRateHz)
+                    }
                 }
-                mainHandler.post { result.error("OUTPUT_INIT_FAILED", "Could not open native audio output", null) }
-                return
+                var openedRate = 0
+                for (rate in tryRates) {
+                    val rc = directCandidate.open(rate, channels, directEnc)
+                    if (rc == InternalDirectStream.OPEN_OK) {
+                        openedRate = rate
+                        break
+                    }
+                }
+                if (openedRate > 0 && directCandidate.start()) {
+                    openedDirect = directCandidate
+                    directOutput = directCandidate
+                    if (openedRate != sampleRate) {
+                        activeResampler = Resampler(sampleRate, openedRate, channels)
+                    }
+                    val info = directCandidate.info()
+                    val isMmap = info?.mmap ?: false
+                    activeDriverName = if (isMmap) "AAudio Exclusive (MMAP)" else "AAudio Exclusive"
+                    activeEndpointName = "Internal Audio Hardware (Direct HAL)"
+                    isBitPerfect = false
+                    currentSampleRate = openedRate
+                    Log.i(TAG, "Opened Oboe DirectOutputStream: rate=$openedRate ch=$channels mmap=$isMmap")
+                } else {
+                    directCandidate.close()
+                }
+            } else {
+                directCandidate.close()
             }
 
-            nativeOutput = openedNative
-            activeDriverName = openedNative.label
-            activeEndpointName = "Internal Audio Hardware (Shared Mixer)"
-            isBitPerfect = false
-            openedNative.start()
+            if (openedDirect == null) {
+                val channelMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+                val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_FLOAT)
+                    .coerceAtLeast(4096)
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(channelMask)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+
+                if (track.state != AudioTrack.STATE_INITIALIZED) {
+                    track.release()
+                    extractor.release()
+                    if (sessionCounter.get() == mySession) {
+                        isPlaying = false
+                        isBitPerfect = false
+                    }
+                    mainHandler.post { result.error("OUTPUT_INIT_FAILED", "Could not open native audio output", null) }
+                    return
+                }
+                track.play()
+                openedTrack = track
+                audioTrackFallback = track
+                activeDriverName = "AudioTrack Float"
+                activeEndpointName = "Internal Audio Hardware (Shared Mixer)"
+                isBitPerfect = false
+                Log.i(TAG, "Opened AudioTrack Float shared fallback: rate=$sampleRate ch=$channels")
+            }
         }
 
         val reportedDriver = activeDriverName
@@ -394,6 +462,7 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
             AudioFormat.ENCODING_PCM_16BIT
         }
         var resampleScratch = FloatArray(0)
+        var directScratch = ByteBuffer.allocateDirect(0)
         var sawInputEOS = false
         var sawOutputEOS = false
 
@@ -406,13 +475,19 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
 
             while (isPlaying && !sawOutputEOS && sessionCounter.get() == mySession) {
                 if (isPaused) {
-                    openedNative?.pause()
+                    openedDirect?.pause()
+                    try { openedTrack?.pause() } catch (_: Exception) {}
                     openedUsb?.flush()
                     while (isPaused && isPlaying && sessionCounter.get() == mySession) {
-                        Thread.sleep(20)
+                        try {
+                            Thread.sleep(20)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
                     }
                     if (isPlaying && sessionCounter.get() == mySession) {
-                        openedNative?.start()
+                        openedDirect?.start()
+                        try { openedTrack?.play() } catch (_: Exception) {}
                     }
                 }
 
@@ -421,7 +496,8 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
                 if (seekTarget >= 0) {
                     seekRequestedMs = -1L
                     codec.flush()
-                    openedNative?.flush()
+                    openedDirect?.flush()
+                    try { openedTrack?.flush() } catch (_: Exception) {}
                     openedUsb?.flush()
                     activeResampler?.reset()
                     extractor.seekTo(seekTarget * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
@@ -467,10 +543,9 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
                         outputBuffer.limit(info.offset + info.size)
                         outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
 
-                        val floatBuf = decodeBufferToFloats(outputBuffer, outEncoding, info.size)
-
                         try {
                             if (openedUsb != null) {
+                                val floatBuf = decodeBufferToFloats(outputBuffer, outEncoding, info.size)
                                 val r = activeResampler
                                 if (r != null) {
                                     val maxOut = r.maxOutFrames(floatBuf.size / channels) * channels
@@ -482,8 +557,53 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
                                 } else {
                                     openedUsb.write(floatBuf, floatBuf.size, channels)
                                 }
-                            } else {
-                                openedNative?.write(floatBuf, floatBuf.size)
+                            } else if (openedDirect != null) {
+                                val r = activeResampler
+                                val directInputEnc: Int
+                                val directBuf: ByteBuffer
+                                if (r != null) {
+                                    val floatBuf = decodeBufferToFloats(outputBuffer, outEncoding, info.size)
+                                    val maxOut = r.maxOutFrames(floatBuf.size / channels) * channels
+                                    if (resampleScratch.size < maxOut) resampleScratch = FloatArray(maxOut)
+                                    val written = r.process(floatBuf, floatBuf.size, resampleScratch)
+                                    val byteLen = written * 4
+                                    if (directScratch.capacity() < byteLen) {
+                                        directScratch = ByteBuffer.allocateDirect(byteLen).order(ByteOrder.LITTLE_ENDIAN)
+                                    }
+                                    directScratch.clear()
+                                    directScratch.asFloatBuffer().put(resampleScratch, 0, written)
+                                    directScratch.limit(byteLen)
+                                    directBuf = directScratch
+                                    directInputEnc = InternalDirectStream.ENC_FLOAT
+                                } else {
+                                    directInputEnc = when (outEncoding) {
+                                        AudioFormat.ENCODING_PCM_FLOAT -> InternalDirectStream.ENC_FLOAT
+                                        AudioFormat.ENCODING_PCM_32BIT -> InternalDirectStream.ENC_I32
+                                        AudioFormat.ENCODING_PCM_24BIT_PACKED -> InternalDirectStream.ENC_I24
+                                        else -> InternalDirectStream.ENC_I16
+                                    }
+                                    if (outputBuffer.isDirect) {
+                                        directBuf = outputBuffer
+                                    } else {
+                                        if (directScratch.capacity() < info.size) {
+                                            directScratch = ByteBuffer.allocateDirect(info.size).order(ByteOrder.LITTLE_ENDIAN)
+                                        }
+                                        directScratch.clear()
+                                        directScratch.put(outputBuffer)
+                                        directScratch.flip()
+                                        directBuf = directScratch
+                                    }
+                                }
+                                while (directBuf.hasRemaining() && isPlaying && !isPaused &&
+                                    seekRequestedMs < 0 && sessionCounter.get() == mySession) {
+                                    val accepted = openedDirect.write(directBuf, directInputEnc, channels)
+                                    if (accepted <= 0) {
+                                        Thread.sleep(2)
+                                    }
+                                }
+                            } else if (openedTrack != null) {
+                                val floatBuf = decodeBufferToFloats(outputBuffer, outEncoding, info.size)
+                                openedTrack.write(floatBuf, 0, floatBuf.size, AudioTrack.WRITE_BLOCKING)
                             }
                         } catch (e: Exception) {
                             Log.e(TAG, "Native write error: ${e.message}")
@@ -498,14 +618,17 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
             try { codec.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
             try { openedUsb?.close() } catch (_: Exception) {}
-            try { openedNative?.close() } catch (_: Exception) {}
+            try { openedDirect?.close() } catch (_: Exception) {}
+            try { openedTrack?.stop() } catch (_: Exception) {}
+            try { openedTrack?.release() } catch (_: Exception) {}
 
             if (sessionCounter.get() == mySession) {
                 playbackCompleted = sawOutputEOS && isPlaying
                 isPlaying = false
                 isPaused = false
                 usbOutput = null
-                nativeOutput = null
+                directOutput = null
+                audioTrackFallback = null
             }
         }
     }
@@ -513,13 +636,15 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
     @Synchronized
     private fun pausePlayback() {
         isPaused = true
-        nativeOutput?.pause()
+        directOutput?.pause()
+        try { audioTrackFallback?.pause() } catch (_: Exception) {}
     }
 
     @Synchronized
     private fun resumePlayback() {
         isPaused = false
-        nativeOutput?.start()
+        directOutput?.start()
+        try { audioTrackFallback?.play() } catch (_: Exception) {}
     }
 
     @Synchronized
@@ -529,9 +654,12 @@ class NativeAudioEngine(private val context: Context) : MethodChannel.MethodCall
         isPaused = false
         playbackCompleted = false
         try { usbOutput?.close() } catch (_: Exception) {}
-        try { nativeOutput?.close() } catch (_: Exception) {}
+        try { directOutput?.close() } catch (_: Exception) {}
+        try { audioTrackFallback?.stop() } catch (_: Exception) {}
+        try { audioTrackFallback?.release() } catch (_: Exception) {}
         usbOutput = null
-        nativeOutput = null
+        directOutput = null
+        audioTrackFallback = null
         playbackThread?.interrupt()
         try { playbackThread?.join(300) } catch (_: Exception) {}
         playbackThread = null
