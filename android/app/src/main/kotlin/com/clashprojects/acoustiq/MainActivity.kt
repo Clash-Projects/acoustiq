@@ -13,6 +13,7 @@ import android.os.Process
 import android.os.storage.StorageManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
@@ -31,6 +32,13 @@ class MainActivity: FlutterActivity() {
         val nativeAudioEngine = NativeAudioEngine(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NativeAudioEngine.CHANNEL_NAME)
             .setMethodCallHandler(nativeAudioEngine)
+
+        // LastWave-style In-App Updater & PackageInstaller Bridge
+        val appInstallerBridge = AppInstallerBridge(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AppInstallerBridge.METHOD_CHANNEL_NAME)
+            .setMethodCallHandler(appInstallerBridge)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, AppInstallerBridge.EVENT_CHANNEL_NAME)
+            .setStreamHandler(appInstallerBridge)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
