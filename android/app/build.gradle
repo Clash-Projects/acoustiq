@@ -54,6 +54,10 @@ android {
         }
     }
 
+    buildFeatures {
+        prefab true
+    }
+
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
@@ -96,4 +100,7 @@ flutter {
     source "../.."
 }
 
-dependencies {}
+dependencies {
+    implementation project(":decent-usb-audio-driver")
+    implementation "com.google.oboe:oboe:1.10.0"
+}
