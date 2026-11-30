@@ -2,10 +2,10 @@ name: AcoustiQ CI & Release APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, remaster-native ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, remaster-native ]
   workflow_dispatch:
 
 permissions:
@@ -19,21 +19,17 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
         with:
-          flutter-version: '3.50.0'
-          channel: 'stable'
-          cache: true
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Get Dependencies
-        run: flutter pub get
+      - name: Set up Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Static Analyzer
-        run: flutter analyze --no-fatal-infos
-
-      - name: Run Unit Tests
-        run: flutter test
+      - name: Run Unit Tests & Debug Build
+        run: ./gradlew :app:testDebugUnitTest assembleDebug
 
   build:
     needs: verify
@@ -52,16 +48,6 @@ jobs:
 
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.0'
-          channel: 'stable'
-          cache: true
-
-      - name: Get Dependencies
-        run: flutter pub get
 
       - name: Decode Release Keystore (if configured)
         env:
@@ -82,12 +68,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            flutter build apk --release --dart-define=ACOUSTIQ_CHANNEL=stable
+            ACOUSTIQ_CHANNEL=stable ./gradlew assembleRelease
           else
-            flutter build apk --release \
-              --build-number=${{ github.run_number }} \
-              --dart-define=ACOUSTIQ_BUILD_NUMBER=${{ github.run_number }} \
-              --dart-define=ACOUSTIQ_CHANNEL=nightly
+            ACOUSTIQ_BUILD_NUMBER=${{ github.run_number }} \
+            ACOUSTIQ_CHANNEL=nightly \
+            ./gradlew assembleRelease
           fi
 
       - name: Prepare Named APK & Checksum
@@ -96,10 +81,10 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             APK_PATH="dist/AcoustiQ-${{ github.ref_name }}.apk"
           else
-            APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+            APP_VER=$(grep 'versionName =' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
             APK_PATH="dist/AcoustiQ-v${APP_VER}-build${{ github.run_number }}.apk"
           fi
-          cp build/app/outputs/flutter-apk/app-release.apk "$APK_PATH"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_PATH"
           (cd dist && sha256sum "$(basename "$APK_PATH")" > "$(basename "$APK_PATH").sha256")
 
       - name: Publish Tagged Release

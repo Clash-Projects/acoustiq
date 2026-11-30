@@ -1,17 +1,11 @@
-# Flutter & Dart
-.dart_tool/
-.packages
-build/
-.flutter-plugins
-.flutter-plugins-dependencies
-
-# Android
+# Android & Gradle
 .gradle/
+build/
+app/build/
+decent-usb-audio-driver/build/
 .cxx/
 **/.cxx/
 local.properties
-**/android/**/gradle-wrapper.jar
-**/GeneratedPluginRegistrant.java
 
 # Release Artifacts & Keystores (Security)
 *.apk
@@ -28,9 +22,3 @@ key.properties
 .DS_Store
 Thumbs.db
 *.log
-
-# Legacy
-.buildozer/
-bin/
-__pycache__/
-*.pyc
