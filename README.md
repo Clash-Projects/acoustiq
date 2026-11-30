@@ -7,8 +7,8 @@
 **Spot fake "Hi-Res" FLACs, clean up duplicate tracks, and listen with live synced lyrics & USB DAC pass-through — 100% offline on Android.**
 
 <p>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Clash-Projects/acoustiq?style=flat-square&color=00E5FF&label=Release" alt="Latest Release" />
+  <a href="https://github.com/Clash-Projects/acoustiq/releases/tag/nightly">
+    <img src="https://img.shields.io/github/v/release/Clash-Projects/acoustiq?include_prereleases&style=flat-square&color=00E5FF&label=Nightly" alt="Nightly Release" />
   </a>
   <a href="https://github.com/Clash-Projects/acoustiq/releases">
     <img src="https://img.shields.io/github/downloads/Clash-Projects/acoustiq/total?style=flat-square&color=10B981&label=Downloads" alt="Total Downloads" />
@@ -20,13 +20,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
-    <img src="https://img.shields.io/badge/Download_APK-Latest_Release-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" />
+  <a href="https://github.com/Clash-Projects/acoustiq/releases/tag/nightly">
+    <img src="https://img.shields.io/badge/Download_APK-Nightly_Preview-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download Nightly APK" />
   </a>
   &nbsp;
   <a href="https://discord.gg/DmyM2p2fMe">
     <img src="https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord Community" />
   </a>
+</p>
+
+<p>
+  <sub>Native <strong>Kotlin + Jetpack Compose</strong> remaster in active development on <code>remaster-native</code> ahead of <code>v1.0.0</code>.</sub>
 </p>
 
 <p>
@@ -90,7 +94,7 @@ Low-bitrate files dressed up in lossless containers look identical in normal app
 
 ## Download & Install
 
-1. Grab the latest signed APK from [**GitHub Releases**](https://github.com/Clash-Projects/acoustiq/releases/latest) and install it on **Android 8.0+**.
+1. Grab the latest signed APK from [**GitHub Releases**](https://github.com/Clash-Projects/acoustiq/releases) and install it on **Android 8.0+**.
 2. Grant audio/storage access so AcoustiQ can inspect your local music folders.
 3. *(Optional)* Verify your download using the `.sha256` file from the same release (`sha256sum -c AcoustiQ-*.apk.sha256`).
 
