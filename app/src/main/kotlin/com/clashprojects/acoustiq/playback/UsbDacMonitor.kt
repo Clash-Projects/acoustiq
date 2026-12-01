@@ -1,0 +1,183 @@
+package com.clashprojects.acoustiq.playback
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import com.clashprojects.acoustiq.LastWaveUsbOutput
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class ActiveAudioOutput(
+    val route: OutputRoute,
+    val label: String,
+    val usbDevice: UsbDevice? = null,
+    val usbPermissionGranted: Boolean = false,
+    val sampleRatesHz: List<Int> = emptyList(),
+)
+
+/**
+ * Monitors live Android audio routes (`AudioDeviceCallback`) and USB Audio peripherals
+ * (`UsbManager`), merging them cleanly with BitChord's honest output naming rule:
+ * - Bluetooth & USB peripherals keep their real hardware product names.
+ * - Wired headsets & internal speaker avoid showing raw device model names (e.g. `Acer One 8`).
+ */
+class UsbDacMonitor(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val _activeOutput = MutableStateFlow(probeCurrentOutput())
+    val activeOutput: StateFlow<ActiveAudioOutput> = _activeOutput.asStateFlow()
+
+    @Volatile
+    private var started = false
+
+    private val audioCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refresh()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refresh()
+        }
+    }
+
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                UsbManager.ACTION_USB_DEVICE_ATTACHED,
+                UsbManager.ACTION_USB_DEVICE_DETACHED,
+                -> refresh()
+            }
+        }
+    }
+
+    fun start() {
+        if (started) return
+        started = true
+        audioManager?.registerAudioDeviceCallback(audioCallback, mainHandler)
+        val filter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(usbReceiver, filter)
+            }
+        }
+        refresh()
+    }
+
+    fun stop() {
+        if (!started) return
+        started = false
+        runCatching { audioManager?.unregisterAudioDeviceCallback(audioCallback) }
+        runCatching { appContext.unregisterReceiver(usbReceiver) }
+    }
+
+    fun refresh(): ActiveAudioOutput {
+        val current = probeCurrentOutput()
+        _activeOutput.value = current
+        return current
+    }
+
+    private fun probeCurrentOutput(): ActiveAudioOutput {
+        val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val usbDev = findUsbAudioDevice()
+        val usbPerm = usbDev != null && usbManager?.hasPermission(usbDev) == true
+
+        // Priority mirrors Android's active media routing precedence: USB > BLE > A2DP > Wired > Speaker
+        val usbOut = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY)
+        }
+        if (usbDev != null || usbOut != null) {
+            val name = usbDev?.productName?.takeIf { it.isNotBlank() }
+                ?: usbOut?.productName?.toString()?.takeIf { it.isNotBlank() }
+                ?: "USB DAC"
+            return ActiveAudioOutput(
+                route = OutputRoute.USB_DIRECT,
+                label = name,
+                usbDevice = usbDev,
+                usbPermissionGranted = usbPerm,
+                sampleRatesHz = usbOut?.sampleRates?.toList().orEmpty(),
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val bleOut = devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_BROADCAST
+            }
+            if (bleOut != null) {
+                val name = bleOut.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth LE Audio"
+                return ActiveAudioOutput(
+                    route = OutputRoute.BLUETOOTH_LE,
+                    label = name,
+                    sampleRatesHz = bleOut.sampleRates.toList(),
+                )
+            }
+        }
+
+        val btOut = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        if (btOut != null) {
+            val name = btOut.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Audio"
+            return ActiveAudioOutput(
+                route = OutputRoute.BLUETOOTH_A2DP,
+                label = name,
+                sampleRatesHz = btOut.sampleRates.toList(),
+            )
+        }
+
+        val wiredOut = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_LINE_ANALOG
+        }
+        if (wiredOut != null) {
+            return ActiveAudioOutput(
+                route = OutputRoute.WIRED_HEADSET,
+                label = "Wired Headphones",
+                sampleRatesHz = wiredOut.sampleRates.toList(),
+            )
+        }
+
+        val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        return ActiveAudioOutput(
+            route = OutputRoute.SPEAKER,
+            label = "Device Speaker",
+            sampleRatesHz = speaker?.sampleRates?.toList().orEmpty(),
+        )
+    }
+
+    private fun findUsbAudioDevice(): UsbDevice? {
+        val list = usbManager?.deviceList?.values ?: return null
+        list.firstOrNull(LastWaveUsbOutput::isUsbAudio)?.let { return it }
+        for (device in list) {
+            for (i in 0 until device.interfaceCount) {
+                if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) {
+                    return device
+                }
+            }
+        }
+        return null
+    }
+}

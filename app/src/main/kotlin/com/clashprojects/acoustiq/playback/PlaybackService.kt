@@ -1,0 +1,391 @@
+package com.clashprojects.acoustiq.playback
+
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.media.AudioManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.media.session.MediaButtonReceiver
+import com.clashprojects.acoustiq.MainActivity
+import com.clashprojects.acoustiq.NativeAudioEngine
+import com.clashprojects.acoustiq.library.AudioTrack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+/**
+ * Foreground MediaSession service hosting lockscreen/notification playback controls,
+ * Bluetooth AVRCP media key handling, Becoming-Noisy auto-pause, and partial WakeLock.
+ */
+class PlaybackService : Service() {
+
+    companion object {
+        private const val TAG = "PlaybackService"
+        private const val ACTION_START_FOREGROUND = "com.clashprojects.acoustiq.action.START_FOREGROUND"
+        private const val WAKELOCK_TAG = "AcoustiQ::PlaybackWakeLock"
+        private const val WAKELOCK_TIMEOUT_MS = 10 * 60 * 1000L
+
+        private const val SUPPORTED_ACTIONS =
+            PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackStateCompat.ACTION_SEEK_TO or
+                PlaybackStateCompat.ACTION_STOP
+
+        fun startForegroundService(context: Context) {
+            val intent = Intent(context.applicationContext, PlaybackService::class.java).apply {
+                action = ACTION_START_FOREGROUND
+            }
+            runCatching {
+                ContextCompat.startForegroundService(context.applicationContext, intent)
+            }.onFailure { err ->
+                Log.w(TAG, "Unable to start foreground service: ${err.message}")
+            }
+        }
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var controller: PlaybackController
+    private lateinit var notificationManager: PlaybackNotificationManager
+    private lateinit var mediaSession: MediaSessionCompat
+
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var noisyRegistered = false
+    private var inForeground = false
+    private var lastMetadataTrackId: Long = Long.MIN_VALUE
+    private var currentArtwork: Bitmap? = null
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                Log.i(TAG, "Audio becoming noisy (headphone/BT disconnect) — pausing playback")
+                controller.pausePlayback(fromUser = true)
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        controller = PlaybackController.getInstance(applicationContext)
+        notificationManager = PlaybackNotificationManager(applicationContext)
+
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKELOCK_TAG)?.apply {
+            setReferenceCounted(false)
+        }
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            101,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        mediaSession = MediaSessionCompat(this, "AcoustiQMediaSession").apply {
+            setSessionActivity(sessionActivity)
+            setCallback(sessionCallback)
+            setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setActions(SUPPORTED_ACTIONS)
+                    .setState(PlaybackStateCompat.STATE_NONE, 0L, 0f)
+                    .build()
+            )
+        }
+
+        observePlaybackState()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        MediaButtonReceiver.handleIntent(mediaSession, intent)
+
+        // Immediately fulfill Android's startForeground contract before any async engine transition
+        if (!inForeground) {
+            val track = controller.currentTrack.value
+            val snap = controller.snapshot.value
+            val initialNotification = notificationManager.buildNotification(
+                sessionToken = mediaSession.sessionToken,
+                track = track,
+                artwork = currentArtwork,
+                isPlaying = snap.isPlaying,
+                signalBadge = formatSignalBadge(controller.signalPath.value),
+            )
+            promoteToForeground(initialNotification)
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val snap = controller.snapshot.value
+        if (!snap.isPlaying) {
+            stopForegroundCompat(removeNotification = true)
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        unregisterNoisyReceiver()
+        releaseWakeLock()
+        stopForegroundCompat(removeNotification = true)
+        mediaSession.isActive = false
+        mediaSession.release()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun observePlaybackState() {
+        serviceScope.launch {
+            combine(
+                controller.currentTrack,
+                controller.snapshot,
+                controller.signalPath,
+            ) { track, snap, signal ->
+                Triple(track, snap, signal)
+            }.collect { (track, snap, signal) ->
+                syncMediaSession(track, snap)
+                syncNotificationAndSystemGuards(track, snap, signal)
+            }
+        }
+    }
+
+    private fun syncMediaSession(
+        track: AudioTrack?,
+        snap: NativeAudioEngine.PlaybackSnapshot,
+    ) {
+        val stateCode = when {
+            snap.isPaused -> PlaybackStateCompat.STATE_PAUSED
+            snap.isPlaying -> PlaybackStateCompat.STATE_PLAYING
+            snap.completed -> PlaybackStateCompat.STATE_STOPPED
+            else -> PlaybackStateCompat.STATE_NONE
+        }
+        val speed = if (snap.isPlaying && !snap.isPaused) 1.0f else 0.0f
+        mediaSession.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(SUPPORTED_ACTIONS)
+                .setState(stateCode, snap.positionMs.coerceAtLeast(0L), speed)
+                .build()
+        )
+        mediaSession.isActive = snap.isPlaying || snap.isPaused
+
+        if (track != null && track.id != lastMetadataTrackId) {
+            lastMetadataTrackId = track.id
+            currentArtwork = null
+            publishMetadata(track, null, snap.durationMs)
+            serviceScope.launch {
+                val loaded = notificationManager.loadArtwork(track)
+                if (controller.currentTrack.value?.id == track.id) {
+                    currentArtwork = loaded
+                    val latestSnap = controller.snapshot.value
+                    publishMetadata(track, loaded, latestSnap.durationMs)
+                    val notification = notificationManager.buildNotification(
+                        sessionToken = mediaSession.sessionToken,
+                        track = track,
+                        artwork = loaded,
+                        isPlaying = latestSnap.isPlaying,
+                        signalBadge = formatSignalBadge(controller.signalPath.value),
+                    )
+                    if (latestSnap.isPlaying) {
+                        promoteToForeground(notification)
+                    } else if (latestSnap.isPaused) {
+                        notificationManager.updateNotification(notification)
+                    }
+                }
+            }
+        } else if (track == null && lastMetadataTrackId != Long.MIN_VALUE) {
+            lastMetadataTrackId = Long.MIN_VALUE
+            currentArtwork = null
+            mediaSession.setMetadata(null)
+        }
+    }
+
+    private fun publishMetadata(
+        track: AudioTrack,
+        artwork: Bitmap?,
+        engineDurationMs: Long,
+    ) {
+        val duration = if (engineDurationMs > 0L) engineDurationMs else track.durationMs
+        val builder = MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, track.title)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, track.artist)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track.album)
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration.coerceAtLeast(0L))
+        if (artwork != null) {
+            builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork)
+        }
+        mediaSession.setMetadata(builder.build())
+    }
+
+    private fun syncNotificationAndSystemGuards(
+        track: AudioTrack?,
+        snap: NativeAudioEngine.PlaybackSnapshot,
+        signal: SignalPathReport,
+    ) {
+        val badge = formatSignalBadge(signal)
+        when {
+            snap.isPaused && track != null -> {
+                unregisterNoisyReceiver()
+                releaseWakeLock()
+                stopForegroundCompat(removeNotification = false)
+                val notification = notificationManager.buildNotification(
+                    sessionToken = mediaSession.sessionToken,
+                    track = track,
+                    artwork = currentArtwork,
+                    isPlaying = false,
+                    signalBadge = badge,
+                )
+                notificationManager.updateNotification(notification)
+            }
+
+            snap.isPlaying -> {
+                registerNoisyReceiver()
+                acquireWakeLock()
+                val notification = notificationManager.buildNotification(
+                    sessionToken = mediaSession.sessionToken,
+                    track = track,
+                    artwork = currentArtwork,
+                    isPlaying = true,
+                    signalBadge = badge,
+                )
+                promoteToForeground(notification)
+            }
+
+            else -> {
+                unregisterNoisyReceiver()
+                releaseWakeLock()
+                if (inForeground) {
+                    stopForegroundCompat(removeNotification = true)
+                    stopSelf()
+                }
+            }
+        }
+    }
+
+    private fun formatSignalBadge(signal: SignalPathReport): String {
+        val verdictText = when (signal.verdict) {
+            SignalPathVerdict.BIT_PERFECT -> "Bit-Perfect"
+            SignalPathVerdict.DIRECT_TO_HAL -> "Direct to HAL"
+            SignalPathVerdict.MIXED_OR_LOSSY -> "System Mixer"
+        }
+        return "${signal.driverLabel} · $verdictText"
+    }
+
+    private fun promoteToForeground(notification: android.app.Notification) {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
+        runCatching {
+            ServiceCompat.startForeground(
+                this,
+                PlaybackNotificationManager.NOTIFICATION_ID,
+                notification,
+                type,
+            )
+            inForeground = true
+        }.onFailure { err ->
+            Log.e(TAG, "startForeground failed: ${err.message}", err)
+        }
+    }
+
+    private fun stopForegroundCompat(removeNotification: Boolean) {
+        if (!inForeground) {
+            if (removeNotification) notificationManager.cancelNotification()
+            return
+        }
+        val mode = if (removeNotification) {
+            ServiceCompat.STOP_FOREGROUND_REMOVE
+        } else {
+            ServiceCompat.STOP_FOREGROUND_DETACH
+        }
+        ServiceCompat.stopForeground(this, mode)
+        inForeground = false
+        if (removeNotification) {
+            notificationManager.cancelNotification()
+        }
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyRegistered) return
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(becomingNoisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(becomingNoisyReceiver, filter)
+        }
+        noisyRegistered = true
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyRegistered) return
+        runCatching { unregisterReceiver(becomingNoisyReceiver) }
+        noisyRegistered = false
+    }
+
+    private fun acquireWakeLock() {
+        val wl = wakeLock ?: return
+        if (!wl.isHeld) {
+            runCatching { wl.acquire(WAKELOCK_TIMEOUT_MS) }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val wl = wakeLock ?: return
+        if (wl.isHeld) {
+            runCatching { wl.release() }
+        }
+    }
+
+    private val sessionCallback = object : MediaSessionCompat.Callback() {
+        override fun onPlay() {
+            controller.togglePlayPause()
+        }
+
+        override fun onPause() {
+            controller.pausePlayback(fromUser = true)
+        }
+
+        override fun onSkipToNext() {
+            controller.skipNext(userSkipped = true)
+        }
+
+        override fun onSkipToPrevious() {
+            controller.skipPrevious()
+        }
+
+        override fun onSeekTo(pos: Long) {
+            controller.seekTo(pos)
+        }
+
+        override fun onStop() {
+            controller.stopPlayback()
+            stopForegroundCompat(removeNotification = true)
+            stopSelf()
+        }
+    }
+}
