@@ -3,8 +3,10 @@ package com.clashprojects.acoustiq
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,14 +24,23 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.util.Log
+import com.clashprojects.acoustiq.forensics.FlacInfo
+import com.clashprojects.acoustiq.forensics.FlacParser
+import com.clashprojects.acoustiq.library.AudioFormat
+import com.clashprojects.acoustiq.library.LibraryRepository
+import com.clashprojects.acoustiq.library.ScanState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,6 +54,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var audioEngine: NativeAudioEngine
     private lateinit var installerBridge: AppInstallerBridge
+    private lateinit var libraryRepository: LibraryRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
         audioEngine = NativeAudioEngine(this)
         installerBridge = AppInstallerBridge(this)
+        libraryRepository = LibraryRepository.getInstance(this)
 
         setContent {
             MaterialTheme(
@@ -65,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 Phase0DiagnosticScreen(
                     audioEngine = audioEngine,
                     installerBridge = installerBridge,
+                    libraryRepository = libraryRepository,
                 )
             }
         }
@@ -77,12 +91,14 @@ private data class DiagnosticSnapshot(
     val oboeLoaded: Boolean,
     val versionInfo: AppInstallerBridge.AppVersionInfo,
     val canInstallPackages: Boolean,
+    val hasAudioPermission: Boolean,
 )
 
 @Composable
 private fun Phase0DiagnosticScreen(
     audioEngine: NativeAudioEngine,
     installerBridge: AppInstallerBridge,
+    libraryRepository: LibraryRepository,
 ) {
     fun captureSnapshot(): DiagnosticSnapshot = DiagnosticSnapshot(
         engineStatus = audioEngine.getEngineStatus(),
@@ -90,9 +106,45 @@ private fun Phase0DiagnosticScreen(
         oboeLoaded = InternalDirectStream.nativeLoaded,
         versionInfo = installerBridge.getAppVersionInfo(),
         canInstallPackages = installerBridge.canRequestPackageInstalls(),
+        hasAudioPermission = libraryRepository.hasAudioPermission(),
     )
 
     var snapshot by remember { mutableStateOf(captureSnapshot()) }
+    val tracks by libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val folders by libraryRepository.folderTree.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scanState by libraryRepository.scanState.collectAsStateWithLifecycle()
+    var sampleFlacProbe by remember { mutableStateOf<FlacInfo?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        snapshot = captureSnapshot()
+        if (granted) {
+            libraryRepository.triggerScan()
+        }
+    }
+
+    LaunchedEffect(snapshot.hasAudioPermission) {
+        if (snapshot.hasAudioPermission && scanState is ScanState.Idle) {
+            libraryRepository.triggerScan()
+        }
+    }
+
+    LaunchedEffect(tracks) {
+        val flac = tracks.firstOrNull { it.format == AudioFormat.FLAC && !it.filePath.startsWith("content://") }
+        if (flac != null && sampleFlacProbe?.filePath != flac.filePath) {
+            val info = FlacParser.analyzeFile(flac.filePath, deepDsp = false)
+            sampleFlacProbe = info
+            if (info.error == null) {
+                Log.i(
+                    "FlacParser",
+                    "parsed ${info.fileName} — ${info.sampleRate} Hz / ${info.bitDepth}-bit / MD5: ${info.audioMd5 ?: "none"}",
+                )
+            } else {
+                Log.w("FlacParser", "failed ${info.fileName}: ${info.error}")
+            }
+        }
+    }
 
     Surface(
         modifier = Modifier
@@ -148,24 +200,83 @@ private fun Phase0DiagnosticScreen(
                 DiagnosticRow("PackageInstaller", if (snapshot.canInstallPackages) "Install permission granted" else "Permission not granted")
             }
 
+            DiagnosticSection(title = "LIBRARY INDEXER (PHASE 1A)") {
+                DiagnosticRow("Audio Permission", if (snapshot.hasAudioPermission) "Granted" else "Not granted")
+                DiagnosticRow("Indexed Tracks", "${tracks.size}")
+                DiagnosticRow("Folder Roots", "${folders.size}")
+                DiagnosticRow(
+                    "Scan Status",
+                    when (val s = scanState) {
+                        is ScanState.Idle -> "Idle"
+                        is ScanState.Scanning -> "Scanning (${s.found})"
+                        is ScanState.Done -> "+${s.added} / ~${s.updated} / -${s.removed}"
+                        is ScanState.Error -> s.message
+                    },
+                )
+                val firstTrack = tracks.firstOrNull()
+                if (firstTrack != null) {
+                    DiagnosticRow("Sample Track", "${firstTrack.format.label} · ${firstTrack.title}")
+                }
+            }
+
+            sampleFlacProbe?.let { flac ->
+                DiagnosticSection(title = "FORENSIC ENGINE (PHASE 1B)") {
+                    DiagnosticRow("FLAC File", flac.fileName)
+                    if (flac.error == null) {
+                        DiagnosticRow("Format", "${flac.sampleRate} Hz · ${flac.bitDepth}-bit · ${flac.channels} ch")
+                        DiagnosticRow("STREAMINFO MD5", flac.audioMd5 ?: "Zeroed / absent")
+                        DiagnosticRow("Tags", "${flac.title} · ${flac.artist}")
+                    } else {
+                        DiagnosticRow("Parse Error", flac.error)
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
-            Button(
-                onClick = { snapshot = captureSnapshot() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF00D2FF),
-                    contentColor = Color(0xFF0F141C),
-                ),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Re-probe Hardware",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                OutlinedButton(
+                    onClick = { snapshot = captureSnapshot() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(
+                        text = "Re-probe",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF2F4F7),
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        snapshot = captureSnapshot()
+                        if (snapshot.hasAudioPermission) {
+                            libraryRepository.triggerScan()
+                        } else {
+                            permissionLauncher.launch(libraryRepository.requiredAudioPermission())
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF00D2FF),
+                        contentColor = Color(0xFF0F141C),
+                    ),
+                ) {
+                    Text(
+                        text = if (snapshot.hasAudioPermission) "Scan Library" else "Grant & Scan",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }
@@ -216,6 +327,9 @@ private fun DiagnosticRow(
             )
             Text(
                 text = value,
+                modifier = Modifier
+                    .padding(start = 16.dp)
+                    .weight(1f, fill = false),
                 fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
