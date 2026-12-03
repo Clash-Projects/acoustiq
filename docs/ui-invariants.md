@@ -124,4 +124,4 @@ Before approving or committing any UI phase:
 2. Verify **zero `BackdropFilter` inside scrolling lists** (`TrackListRow`, `Library`, `Audit`, `Duplicates`, `Settings`).
 3. Verify **zero bottom clipping** behind Dock + Mini-Player (`bottomChromeInset`).
 4. Verify **zero text overflow** on long song/artist/album/file paths across Phone & Acer Tablet (`./deploy.sh`).
-5. Run `flutter analyze --no-fatal-infos` + `flutter test`.
+5. Run `./gradlew :app:testDebugUnitTest assembleDebug` (`59+` unit tests + clean debug build).

@@ -1,0 +1,157 @@
+package com.clashprojects.acoustiq.ui.chrome
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
+import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import java.util.Locale
+
+/**
+ * Custom Canvas tactile playback scrubber:
+ * expands smoothly (`5dp -> 10dp`) during active touch dragging with tabular timestamps.
+ */
+@Composable
+fun TactileScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    showTimestamps: Boolean = true,
+    idleTrackHeight: Dp = 5.dp,
+    activeTrackHeight: Dp = 10.dp,
+) {
+    val colors = LocalAcoustiQColors.current
+    val haptic = LocalHapticFeedback.current
+
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val externalFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(externalFraction) }
+
+    val shownFraction = if (isDragging) dragFraction else externalFraction
+    val shownPositionMs = if (isDragging) (shownFraction * safeDuration).toLong() else positionMs
+
+    val animatedHeight by animateDpAsState(
+        targetValue = if (isDragging) activeTrackHeight else idleTrackHeight,
+        animationSpec = tween(durationMillis = 120),
+        label = "scrubberHeight",
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .pointerInput(durationMs) {
+                    if (durationMs <= 0L) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val w = size.width.toFloat()
+                        if (w <= 0f) return@awaitEachGesture
+
+                        isDragging = true
+                        dragFraction = (down.position.x / w).coerceIn(0f, 1f)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                        val pointerId = down.id
+                        drag(pointerId) { change ->
+                            change.consume()
+                            dragFraction = (change.position.x / w).coerceIn(0f, 1f)
+                        }
+
+                        onSeek((dragFraction * durationMs).toLong().coerceIn(0L, durationMs))
+                        isDragging = false
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
+                val trackH = animatedHeight.toPx()
+                val cy = size.height / 2f
+                val trackTop = cy - (trackH / 2f)
+                val corner = CornerRadius(trackH / 2f, trackH / 2f)
+
+                drawRoundRect(
+                    color = colors.surfaceElevated,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(size.width, trackH),
+                    cornerRadius = corner,
+                )
+
+                val activeWidth = (size.width * shownFraction).coerceIn(0f, size.width)
+                if (activeWidth > 0f) {
+                    drawRoundRect(
+                        color = colors.accent,
+                        topLeft = Offset(0f, trackTop),
+                        size = Size(activeWidth, trackH),
+                        cornerRadius = corner,
+                    )
+                }
+
+                val thumbWidth = if (isDragging) 6.dp.toPx() else 4.dp.toPx()
+                val thumbHeight = if (isDragging) 20.dp.toPx() else 13.dp.toPx()
+                val thumbX = (activeWidth - thumbWidth / 2f).coerceIn(0f, size.width - thumbWidth)
+                drawRoundRect(
+                    color = colors.textPrimary,
+                    topLeft = Offset(thumbX, cy - thumbHeight / 2f),
+                    size = Size(thumbWidth, thumbHeight),
+                    cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
+                )
+            }
+        }
+
+        if (showTimestamps) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = formatTimeMmSs(shownPositionMs),
+                    style = AcoustiQTypography.MonoTelemetry,
+                    color = if (isDragging) colors.accent else colors.textSecondary,
+                )
+                Text(
+                    text = formatTimeMmSs(durationMs),
+                    style = AcoustiQTypography.MonoTelemetry,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+fun formatTimeMmSs(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", min, sec)
+}

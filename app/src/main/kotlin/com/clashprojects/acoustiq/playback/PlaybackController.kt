@@ -248,6 +248,18 @@ class PlaybackController private constructor(context: Context) {
         return mode
     }
 
+    fun enqueueNext(track: AudioTrack) {
+        queueManager.enqueueNext(track)
+        scheduleGaplessNext()
+        persistQueueStateAsync()
+    }
+
+    fun enqueueEnd(track: AudioTrack) {
+        queueManager.enqueueEnd(track)
+        scheduleGaplessNext()
+        persistQueueStateAsync()
+    }
+
     fun stopPlayback() {
         val pos = audioEngine.getPlaybackSnapshot().positionMs
         _pendingRestorePositionMs.value = pos
@@ -255,6 +267,12 @@ class PlaybackController private constructor(context: Context) {
         audioEngine.setNextTrack(null, null)
         audioEngine.stopPlayback()
         audioFocus.abandonFocus()
+    }
+
+    fun clearSession() {
+        stopPlayback()
+        _pendingRestorePositionMs.value = 0L
+        _currentTrack.value = null
     }
 
     private fun startTrackInternal(track: AudioTrack, initialPositionMs: Long) {

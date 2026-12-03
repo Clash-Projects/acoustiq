@@ -1,0 +1,252 @@
+package com.clashprojects.acoustiq.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.ui.chrome.formatTimeMmSs
+import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
+import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+
+/**
+ * Uniform flat zero-blur list row obeying ui-invariants.md Section 3:
+ * - Zero BackdropFilter inside scrolling lists
+ * - Max 4 visual elements: 46dp squircle art, Title + 1-line Subtitle, single mono token, compact menu
+ * - Strict single-line ellipsis truncation and hairline separator
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TrackListRow(
+    track: AudioTrack,
+    isCurrentTrack: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onOptionsClick: (() -> Unit)? = null,
+    showDivider: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAcoustiQColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "trackRowScale",
+    )
+
+    val specToken = remember(track.id, track.format, track.bitrateKbps, track.durationMs) {
+        when {
+            track.bitrateKbps > 0 -> "${track.format.label} · ${track.bitrateKbps}k"
+            track.durationMs > 0L -> "${track.format.label} · ${formatTimeMmSs(track.durationMs)}"
+            else -> track.format.label
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (isCurrentTrack) colors.surface.copy(alpha = 0.72f) else Color.Transparent)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    onClick = onClick,
+                    onLongClick = onOptionsClick?.let { openOptions ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            openOptions()
+                        }
+                    },
+                )
+                .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                AsyncImage(
+                    model = track.toArtworkModel(),
+                    imageLoader = imageLoader,
+                    contentDescription = track.album,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (isCurrentTrack) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ActivePlayingBars(
+                            color = colors.accent,
+                            isAnimating = isPlaying,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = track.title,
+                    style = AcoustiQTypography.RowTitle,
+                    color = if (isCurrentTrack) colors.accent else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${track.artist} · ${track.album}",
+                    style = AcoustiQTypography.RowSubtitle,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Text(
+                text = specToken,
+                style = AcoustiQTypography.MonoBadge,
+                color = colors.textSecondary,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+
+            IconButton(
+                onClick = { onOptionsClick?.invoke() ?: onClick() },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 74.dp),
+                color = colors.hairline,
+                thickness = 0.5.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActivePlayingBars(
+    color: Color,
+    isAnimating: Boolean,
+) {
+    if (!isAnimating) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Box(Modifier.width(3.dp).height(8.dp).background(color, RoundedCornerShape(1.5.dp)))
+            Box(Modifier.width(3.dp).height(14.dp).background(color, RoundedCornerShape(1.5.dp)))
+            Box(Modifier.width(3.dp).height(10.dp).background(color, RoundedCornerShape(1.5.dp)))
+        }
+        return
+    }
+
+    val transition = rememberInfiniteTransition(label = "playingBars")
+    val bar1 by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "bar1",
+    )
+    val bar2 by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
+        label = "bar2",
+    )
+    val bar3 by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(500, easing = LinearEasing), RepeatMode.Reverse),
+        label = "bar3",
+    )
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(16.dp),
+    ) {
+        Box(Modifier.width(3.dp).height((16 * bar1).dp).background(color, RoundedCornerShape(1.5.dp)))
+        Box(Modifier.width(3.dp).height((16 * bar2).dp).background(color, RoundedCornerShape(1.5.dp)))
+        Box(Modifier.width(3.dp).height((16 * bar3).dp).background(color, RoundedCornerShape(1.5.dp)))
+    }
+}

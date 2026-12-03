@@ -39,8 +39,9 @@ echo "Target device(s):"
 adb devices | grep "device$"
 
 echo ""
-echo "[1/3] Building $VARIANT APK via Gradle..."
-./gradlew "$GRADLE_TASK"
+echo "[1/3] Building $VARIANT APK via Gradle (capped workers & low CPU/IO priority)..."
+nice -n 10 ionice -c 3 ./gradlew "$GRADLE_TASK" --max-workers=1
+./gradlew --stop >/dev/null 2>&1 || true
 
 if [ ! -f "$APK_PATH" ]; then
   echo "Error: APK not found at $APK_PATH"
