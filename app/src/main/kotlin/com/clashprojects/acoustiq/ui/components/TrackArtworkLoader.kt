@@ -67,12 +67,47 @@ private class TrackArtworkFetcher(
 }
 
 /**
- * Shared Coil [ImageLoader] that extracts per-file embedded album art first,
+ * Shared Coil [ImageLoader] that strictly resolves per-file embedded artwork (and leaf-folder
+ * cover images only when a track actually sits inside its own dedicated album directory),
  * preventing Android MediaStore shared-album_id thumbnail collisions across folders.
  */
 object TrackArtworkLoader {
     @Volatile
     private var loader: ImageLoader? = null
+
+    private val GENERIC_ALBUM_NAMES = setOf(
+        "music",
+        "download",
+        "downloads",
+        "unknown album",
+        "unknown",
+        "audio",
+        "songs",
+        "songsss",
+        "new folder",
+    )
+
+    private val GENERIC_FOLDER_NAMES = setOf(
+        "music",
+        "download",
+        "downloads",
+        "0",
+        "emulated",
+        "storage",
+        "songsss",
+        "songs",
+    )
+
+    private val FOLDER_ART_CANDIDATES = listOf(
+        "cover.jpg",
+        "cover.jpeg",
+        "cover.png",
+        "folder.jpg",
+        "folder.jpeg",
+        "folder.png",
+        "front.jpg",
+        "front.png",
+    )
 
     fun get(context: Context): ImageLoader {
         val appContext = context.applicationContext
@@ -89,7 +124,7 @@ object TrackArtworkLoader {
                 }
                 .diskCache {
                     DiskCache.Builder()
-                        .directory(File(appContext.cacheDir, "track_artwork_cache"))
+                        .directory(File(appContext.cacheDir, "track_artwork_cache_v2"))
                         .maxSizeBytes(64L * 1024L * 1024L)
                         .build()
                 }
@@ -105,7 +140,7 @@ object TrackArtworkLoader {
     ): ByteArray? = withContext(Dispatchers.IO) {
         extractEmbeddedFlac(data.filePath)
             ?: extractEmbeddedWithRetriever(context, data)
-            ?: loadMediaStoreArt(context, data.mediaStoreArtUri)
+            ?: extractLocalFolderCover(data.filePath)
     }
 
     private suspend fun extractEmbeddedFlac(filePath: String): ByteArray? {
@@ -136,13 +171,27 @@ object TrackArtworkLoader {
         }
     }
 
-    private fun loadMediaStoreArt(
-        context: Context,
-        artUri: String?,
-    ): ByteArray? {
-        if (artUri.isNullOrBlank()) return null
-        return runCatching {
-            context.contentResolver.openInputStream(Uri.parse(artUri))?.use { it.readBytes() }
-        }.getOrNull()
+    private fun extractLocalFolderCover(filePath: String): ByteArray? {
+        if (filePath.isBlank() || filePath.startsWith("content://")) return null
+        val parent = File(filePath).parentFile ?: return null
+        val dirName = parent.name.trim().lowercase()
+        if (dirName.isBlank() || dirName in GENERIC_FOLDER_NAMES || dirName in GENERIC_ALBUM_NAMES) {
+            return null
+        }
+        val audioSiblings = parent.listFiles()?.count { file ->
+            file.isFile && file.extension.lowercase() in setOf(
+                "flac", "wav", "alac", "aiff", "mp3", "m4a", "aac", "opus", "ogg", "dsf", "dff",
+            )
+        } ?: 0
+        // Shared dump folders with unrelated singles must not inherit a stray folder.jpg
+        if (audioSiblings > 25) return null
+
+        for (candidate in FOLDER_ART_CANDIDATES) {
+            val img = File(parent, candidate)
+            if (img.isFile && img.length() in 512L..(8L * 1024L * 1024L)) {
+                return runCatching { img.readBytes() }.getOrNull()
+            }
+        }
+        return null
     }
 }

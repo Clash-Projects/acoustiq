@@ -2,11 +2,21 @@ package com.clashprojects.acoustiq.library
 
 import android.content.Context
 import android.net.Uri
+import com.clashprojects.acoustiq.library.db.ArtistProfileEntity
 import com.clashprojects.acoustiq.library.db.LibraryDatabase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
+
+data class ArtistProfile(
+    val artistKey: String,
+    val displayName: String,
+    val customImageUri: String? = null,
+    val bio: String = "",
+)
 
 /**
  * Unified single entry point for library data consumed by playback and UI layers.
@@ -16,6 +26,7 @@ class LibraryRepository private constructor(context: Context) {
     private val database = LibraryDatabase.getInstance(appContext)
     private val trackDao = database.audioTrackDao()
     private val playlistDao = database.playlistDao()
+    private val artistProfileDao = database.artistProfileDao()
 
     private val indexer = MediaStoreIndexer(appContext, trackDao)
     private val playlistRepo = PlaylistRepository(playlistDao, trackDao)
@@ -25,6 +36,21 @@ class LibraryRepository private constructor(context: Context) {
 
     val tracks: Flow<List<AudioTrack>> =
         trackDao.observeAllTracks().map { entities -> entities.map { it.toDomain() } }
+
+    val likedTracks: Flow<List<AudioTrack>> =
+        trackDao.observeLikedTracks().map { entities -> entities.map { it.toDomain() } }
+
+    val artistProfiles: Flow<Map<String, ArtistProfile>> =
+        artistProfileDao.observeAll().map { rows ->
+            rows.associate { row ->
+                row.artistKey to ArtistProfile(
+                    artistKey = row.artistKey,
+                    displayName = row.displayName,
+                    customImageUri = row.customImageUri,
+                    bio = row.bio,
+                )
+            }
+        }
 
     val scanState: StateFlow<ScanState> = indexer.scanState
 
@@ -55,9 +81,80 @@ class LibraryRepository private constructor(context: Context) {
     fun observePlaylistTracks(playlistId: Long): Flow<List<AudioTrack>> =
         playlistRepo.observePlaylistTracks(playlistId)
 
+    suspend fun setTrackLiked(trackId: Long, liked: Boolean) = withContext(Dispatchers.IO) {
+        trackDao.setLiked(trackId, liked)
+    }
+
+    suspend fun updateTrackDurationIfMissing(trackId: Long, durationMs: Long) = withContext(Dispatchers.IO) {
+        if (durationMs > 0L) {
+            trackDao.updateDurationIfMissing(trackId, durationMs)
+        }
+    }
+
+    suspend fun recordListenStats(
+        trackId: Long,
+        deltaMs: Long,
+        incrementPlayCount: Boolean,
+        playedAtMs: Long = System.currentTimeMillis(),
+    ) = withContext(Dispatchers.IO) {
+        if (deltaMs <= 0L && !incrementPlayCount) return@withContext
+        trackDao.recordListenStats(
+            trackId = trackId,
+            deltaMs = deltaMs.coerceAtLeast(0L),
+            playIncrement = if (incrementPlayCount) 1 else 0,
+            playedAtMs = playedAtMs,
+        )
+    }
+
+    suspend fun recordTrackSkip(
+        trackId: Long,
+        playedAtMs: Long = System.currentTimeMillis(),
+    ) = withContext(Dispatchers.IO) {
+        trackDao.recordSkip(trackId = trackId, playedAtMs = playedAtMs)
+    }
+
+    suspend fun saveArtistProfile(
+        artistKey: String,
+        displayName: String,
+        customImageUri: String?,
+        bio: String,
+    ) = withContext(Dispatchers.IO) {
+        artistProfileDao.upsert(
+            ArtistProfileEntity(
+                artistKey = artistKey,
+                displayName = displayName.trim(),
+                customImageUri = customImageUri?.takeIf { it.isNotBlank() },
+                bio = bio.trim(),
+            )
+        )
+    }
+
+    suspend fun deleteTrackFromLibrary(track: AudioTrack): Boolean = withContext(Dispatchers.IO) {
+        var deleted = false
+        if (track.filePath.isNotBlank() && !track.filePath.startsWith("content://")) {
+            deleted = runCatching { File(track.filePath).delete() }.getOrDefault(false)
+        }
+        if (!deleted && track.uri.startsWith("content://")) {
+            deleted = runCatching {
+                appContext.contentResolver.delete(Uri.parse(track.uri), null, null) > 0
+            }.getOrDefault(false)
+        }
+        if (deleted) {
+            trackDao.deleteByIds(listOf(track.id))
+        }
+        deleted
+    }
+
     suspend fun createPlaylist(name: String): Long = playlistRepo.createPlaylist(name)
 
     suspend fun renamePlaylist(id: Long, name: String) = playlistRepo.renamePlaylist(id, name)
+
+    suspend fun updatePlaylistMetadata(
+        id: Long,
+        name: String,
+        description: String,
+        coverUri: String?,
+    ) = playlistRepo.updatePlaylistMetadata(id, name, description, coverUri)
 
     suspend fun deletePlaylist(id: Long) = playlistRepo.deletePlaylist(id)
 

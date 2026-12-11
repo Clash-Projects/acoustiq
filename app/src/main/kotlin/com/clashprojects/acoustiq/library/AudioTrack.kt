@@ -32,6 +32,13 @@ data class AudioTrack(
     val hasLrcSidecar: Boolean = false,
     val lrcPath: String? = null,
     val audioMd5: String? = null,
+    val isLiked: Boolean = false,
+    val playCount: Int = 0,
+    val totalListenedMs: Long = 0L,
+    val skipCount: Int = 0,
+    val lastPlayedAtMs: Long = 0L,
+    val genre: String = "",
+    val year: Int = 0,
 ) {
     /** Android [Uri] for content resolution and Media3 playback. */
     val contentUri: Uri

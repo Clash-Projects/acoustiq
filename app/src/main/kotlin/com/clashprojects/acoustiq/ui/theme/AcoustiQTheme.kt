@@ -60,6 +60,7 @@ fun AcoustiQTheme(
     ) {
         MaterialTheme(
             colorScheme = materialScheme,
+            typography = AcoustiQTypography.toMaterialTypography(),
             content = content,
         )
     }

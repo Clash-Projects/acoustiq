@@ -13,6 +13,8 @@ data class Playlist(
     val createdAt: Long,
     val updatedAt: Long,
     val trackCount: Int,
+    val coverUri: String? = null,
+    val description: String = "",
 )
 
 data class M3uEntry(
@@ -45,6 +47,24 @@ class PlaylistRepository(
         val cleanName = newName.trim()
         require(cleanName.isNotEmpty()) { "Playlist name cannot be empty" }
         playlistDao.renamePlaylist(id = id, name = cleanName)
+    }
+
+    suspend fun updatePlaylistMetadata(
+        id: Long,
+        newName: String,
+        description: String,
+        coverUri: String?,
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+    ) {
+        val cleanName = newName.trim()
+        require(cleanName.isNotEmpty()) { "Playlist name cannot be empty" }
+        playlistDao.updatePlaylistMetadata(
+            id = id,
+            name = cleanName,
+            description = description.trim(),
+            coverUri = coverUri?.takeIf { it.isNotBlank() },
+            updatedAt = nowSeconds,
+        )
     }
 
     suspend fun deletePlaylist(id: Long) {
@@ -94,6 +114,8 @@ class PlaylistRepository(
         createdAt = createdAt,
         updatedAt = updatedAt,
         trackCount = trackCount,
+        coverUri = coverUri,
+        description = description,
     )
 
     private fun normalizePath(path: String): String =

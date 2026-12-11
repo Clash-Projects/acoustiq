@@ -288,11 +288,12 @@ private fun SelectableChip(
     val border = if (selected) colors.accent else colors.hairline
     val borderWidth = if (selected) 1.5.dp else 0.5.dp
 
+    val chipShape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
-            .clip(CircleShape)
+            .clip(chipShape)
             .background(bg)
-            .border(borderWidth, border, CircleShape)
+            .border(borderWidth, border, chipShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

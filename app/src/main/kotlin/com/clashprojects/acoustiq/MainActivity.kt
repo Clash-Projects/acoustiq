@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -67,6 +68,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val safTreeLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { uri ->
+                if (uri != null) {
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                    playbackController.libraryRepository.addSafUri(uri)
+                }
+            }
+
             var pendingPlayRequest by remember { mutableStateOf<Triple<List<AudioTrack>, Int, Boolean>?>(null) }
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
@@ -74,6 +89,14 @@ class MainActivity : ComponentActivity() {
                 pendingPlayRequest?.let { (tracks, idx, shuffle) ->
                     pendingPlayRequest = null
                     playbackController.playAll(tracks, startIndex = idx, shuffle = shuffle)
+                }
+            }
+
+            val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                if (granted) {
+                    playbackController.refreshAudioOutputs()
                 }
             }
 
@@ -120,6 +143,25 @@ class MainActivity : ComponentActivity() {
                     onToggleDynamicTint = { enabled ->
                         scope.launch { themePreferences.setDynamicTintEnabled(enabled) }
                     },
+                    onChangeLyricsFontScale = { scale ->
+                        scope.launch { themePreferences.setLyricsFontScale(scale) }
+                    },
+                    onChangeLyricsCentered = { centered ->
+                        scope.launch { themePreferences.setLyricsCentered(centered) }
+                    },
+                    onChangeLyricsStyle = { style ->
+                        scope.launch { themePreferences.setLyricsStyle(style) }
+                    },
+                    onRequestBluetoothPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.BLUETOOTH_CONNECT,
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    },
                     onScanOrGrantAudio = {
                         hasAudioPermission = playbackController.libraryRepository.hasAudioPermission()
                         if (hasAudioPermission) {
@@ -129,6 +171,9 @@ class MainActivity : ComponentActivity() {
                                 playbackController.libraryRepository.requiredAudioPermission(),
                             )
                         }
+                    },
+                    onOpenSystemFiles = {
+                        safTreeLauncher.launch(null)
                     },
                     onPlayTracks = { list, index, shuffle ->
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

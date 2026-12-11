@@ -2,6 +2,7 @@ package com.clashprojects.acoustiq.ui.chrome
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -394,9 +395,24 @@ internal fun Modifier.pillPlacement(center: () -> Offset, size: () -> Size): Mod
 internal fun RestingSelectionPill(
     fillColor: Color,
     modifier: Modifier,
+    glassActive: Boolean = false,
 ) {
+    val colors = LocalAcoustiQColors.current
     val shape = remember { RoundedCornerShape(percent = 50) }
-    Box(modifier.background(fillColor, shape))
+    val rimModifier = if (glassActive) {
+        Modifier.border(
+            width = 0.6.dp,
+            color = if (colors.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.80f),
+            shape = shape,
+        )
+    } else {
+        Modifier
+    }
+    Box(
+        modifier
+            .background(fillColor, shape)
+            .then(rimModifier),
+    )
 }
 
 /**

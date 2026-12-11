@@ -27,6 +27,9 @@ data class AppearanceState(
     val progressiveBlurEnabled: Boolean = true,
     val autoFoldDock: Boolean = true,
     val dynamicTintEnabled: Boolean = false,
+    val lyricsFontScale: Float = 1.0f,
+    val lyricsCentered: Boolean = false,
+    val lyricsStyle: String = "flow",
 ) {
     val isLiquidGlass: Boolean
         get() = glassMode != GlassMode.OFF

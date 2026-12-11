@@ -118,7 +118,15 @@ class PlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        MediaButtonReceiver.handleIntent(mediaSession, intent)
+        when (intent?.action) {
+            PlaybackNotificationManager.ACTION_TOGGLE_LIKE -> {
+                controller.toggleLikeCurrentTrack()
+            }
+            PlaybackNotificationManager.ACTION_CYCLE_REPEAT -> {
+                controller.cycleRepeatMode()
+            }
+            else -> MediaButtonReceiver.handleIntent(mediaSession, intent)
+        }
 
         // Immediately fulfill Android's startForeground contract before any async engine transition
         if (!inForeground) {
@@ -130,6 +138,7 @@ class PlaybackService : Service() {
                 artwork = currentArtwork,
                 isPlaying = snap.isPlaying,
                 signalBadge = formatSignalBadge(controller.signalPath.value),
+                repeatMode = controller.queueState.value.repeatMode,
             )
             promoteToForeground(initialNotification)
         }
@@ -157,17 +166,25 @@ class PlaybackService : Service() {
         super.onDestroy()
     }
 
+    private data class ServicePlaybackTuple(
+        val track: AudioTrack?,
+        val snap: NativeAudioEngine.PlaybackSnapshot,
+        val signal: SignalPathReport,
+        val repeatMode: RepeatMode,
+    )
+
     private fun observePlaybackState() {
         serviceScope.launch {
             combine(
                 controller.currentTrack,
                 controller.snapshot,
                 controller.signalPath,
-            ) { track, snap, signal ->
-                Triple(track, snap, signal)
-            }.collect { (track, snap, signal) ->
-                syncMediaSession(track, snap)
-                syncNotificationAndSystemGuards(track, snap, signal)
+                controller.queueState,
+            ) { track, snap, signal, queue ->
+                ServicePlaybackTuple(track, snap, signal, queue.repeatMode)
+            }.collect { (track, snap, signal, repeatMode) ->
+                syncMediaSession(track, snap, repeatMode)
+                syncNotificationAndSystemGuards(track, snap, signal, repeatMode)
             }
         }
     }
@@ -175,6 +192,7 @@ class PlaybackService : Service() {
     private fun syncMediaSession(
         track: AudioTrack?,
         snap: NativeAudioEngine.PlaybackSnapshot,
+        repeatMode: RepeatMode,
     ) {
         val stateCode = when {
             snap.isPaused -> PlaybackStateCompat.STATE_PAUSED
@@ -183,12 +201,23 @@ class PlaybackService : Service() {
             else -> PlaybackStateCompat.STATE_NONE
         }
         val speed = if (snap.isPlaying && !snap.isPaused) 1.0f else 0.0f
-        mediaSession.setPlaybackState(
-            PlaybackStateCompat.Builder()
-                .setActions(SUPPORTED_ACTIONS)
-                .setState(stateCode, snap.positionMs.coerceAtLeast(0L), speed)
-                .build()
-        )
+        val isLiked = track?.isLiked == true
+        val stateBuilder = PlaybackStateCompat.Builder()
+            .setActions(SUPPORTED_ACTIONS)
+            .setState(stateCode, snap.positionMs.coerceAtLeast(0L), speed)
+            .addCustomAction(
+                PlaybackNotificationManager.ACTION_TOGGLE_LIKE,
+                if (isLiked) "Unlike" else "Like",
+                if (isLiked) com.clashprojects.acoustiq.R.drawable.ic_media_heart_filled
+                else com.clashprojects.acoustiq.R.drawable.ic_media_heart_outline,
+            )
+            .addCustomAction(
+                PlaybackNotificationManager.ACTION_CYCLE_REPEAT,
+                "Repeat",
+                if (repeatMode == RepeatMode.ONE) com.clashprojects.acoustiq.R.drawable.ic_media_repeat_one
+                else com.clashprojects.acoustiq.R.drawable.ic_media_repeat,
+            )
+        mediaSession.setPlaybackState(stateBuilder.build())
         mediaSession.isActive = snap.isPlaying || snap.isPaused
 
         if (track != null && track.id != lastMetadataTrackId) {
@@ -207,6 +236,7 @@ class PlaybackService : Service() {
                         artwork = loaded,
                         isPlaying = latestSnap.isPlaying,
                         signalBadge = formatSignalBadge(controller.signalPath.value),
+                        repeatMode = controller.queueState.value.repeatMode,
                     )
                     if (latestSnap.isPlaying) {
                         promoteToForeground(notification)
@@ -243,6 +273,7 @@ class PlaybackService : Service() {
         track: AudioTrack?,
         snap: NativeAudioEngine.PlaybackSnapshot,
         signal: SignalPathReport,
+        repeatMode: RepeatMode,
     ) {
         val badge = formatSignalBadge(signal)
         when {
@@ -256,6 +287,7 @@ class PlaybackService : Service() {
                     artwork = currentArtwork,
                     isPlaying = false,
                     signalBadge = badge,
+                    repeatMode = repeatMode,
                 )
                 notificationManager.updateNotification(notification)
             }
@@ -269,6 +301,7 @@ class PlaybackService : Service() {
                     artwork = currentArtwork,
                     isPlaying = true,
                     signalBadge = badge,
+                    repeatMode = repeatMode,
                 )
                 promoteToForeground(notification)
             }
@@ -380,6 +413,13 @@ class PlaybackService : Service() {
 
         override fun onSeekTo(pos: Long) {
             controller.seekTo(pos)
+        }
+
+        override fun onCustomAction(action: String?, extras: android.os.Bundle?) {
+            when (action) {
+                PlaybackNotificationManager.ACTION_TOGGLE_LIKE -> controller.toggleLikeCurrentTrack()
+                PlaybackNotificationManager.ACTION_CYCLE_REPEAT -> controller.cycleRepeatMode()
+            }
         }
 
         override fun onStop() {

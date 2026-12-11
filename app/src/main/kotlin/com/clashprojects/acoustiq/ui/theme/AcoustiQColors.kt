@@ -58,7 +58,7 @@ object AcoustiQPaletteResolver {
         }
 
         val tintedCanvas = if (state.dynamicTintEnabled && coverSeedColor != null) {
-            blendCanvasWithCover(baseCanvas, coverSeedColor, fraction = 0.16f)
+            blendCanvasWithCover(baseCanvas, coverSeedColor, fraction = if (isDark) 0.10f else 0.14f)
         } else {
             baseCanvas
         }
@@ -78,10 +78,10 @@ object AcoustiQPaletteResolver {
                 surface = Color(0xFF161618),
                 surfaceElevated = Color(0xFF202024),
                 chromeFlat = Color(0xFF1A1A1D),
-                glassTint = Color(0xFF121214).copy(alpha = 0.42f),
-                glassIndicator = Color.White.copy(alpha = 0.16f),
+                glassTint = Color(0xFF28282E).copy(alpha = 0.42f),
+                glassIndicator = Color.White.copy(alpha = 0.20f),
                 flatIndicator = Color.White.copy(alpha = 0.14f),
-                hairline = Color.White.copy(alpha = 0.10f),
+                hairline = Color.White.copy(alpha = 0.12f),
                 textPrimary = Color(0xFFF5F5F7),
                 textSecondary = Color(0xFF949499),
                 accent = accent,
@@ -97,10 +97,10 @@ object AcoustiQPaletteResolver {
                 surface = Color(0xFF0E0E10),
                 surfaceElevated = Color(0xFF18181C),
                 chromeFlat = Color(0xFF17171A),
-                glassTint = Color(0xFF101012).copy(alpha = 0.44f),
-                glassIndicator = Color.White.copy(alpha = 0.16f),
+                glassTint = Color(0xFF242429).copy(alpha = 0.44f),
+                glassIndicator = Color.White.copy(alpha = 0.22f),
                 flatIndicator = Color.White.copy(alpha = 0.14f),
-                hairline = Color.White.copy(alpha = 0.10f),
+                hairline = Color.White.copy(alpha = 0.14f),
                 textPrimary = Color(0xFFFFFFFF),
                 textSecondary = Color(0xFF8E8E93),
                 accent = accent,

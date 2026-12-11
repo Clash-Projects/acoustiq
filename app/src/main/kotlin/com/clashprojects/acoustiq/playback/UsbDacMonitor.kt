@@ -26,11 +26,21 @@ data class ActiveAudioOutput(
     val sampleRatesHz: List<Int> = emptyList(),
 )
 
+data class OutputDeviceOption(
+    val id: Int,
+    val route: OutputRoute,
+    val label: String,
+    val isActive: Boolean,
+    val isUsbDirectCapable: Boolean,
+    val usbPermissionGranted: Boolean = false,
+    val sampleRatesHz: List<Int> = emptyList(),
+    val estimatedLatencyMs: Int = 0,
+)
+
 /**
  * Monitors live Android audio routes (`AudioDeviceCallback`) and USB Audio peripherals
- * (`UsbManager`), merging them cleanly with BitChord's honest output naming rule:
- * - Bluetooth & USB peripherals keep their real hardware product names.
- * - Wired headsets & internal speaker avoid showing raw device model names (e.g. `Acer One 8`).
+ * (`UsbManager`) with clean product names for Bluetooth/USB endpoints and neutral names
+ * for wired headphones and internal speakers.
  */
 class UsbDacMonitor(context: Context) {
 
@@ -41,6 +51,9 @@ class UsbDacMonitor(context: Context) {
 
     private val _activeOutput = MutableStateFlow(probeCurrentOutput())
     val activeOutput: StateFlow<ActiveAudioOutput> = _activeOutput.asStateFlow()
+
+    private val _availableOutputs = MutableStateFlow(probeAvailableOutputs(_activeOutput.value))
+    val availableOutputs: StateFlow<List<OutputDeviceOption>> = _availableOutputs.asStateFlow()
 
     @Volatile
     private var started = false
@@ -94,7 +107,77 @@ class UsbDacMonitor(context: Context) {
     fun refresh(): ActiveAudioOutput {
         val current = probeCurrentOutput()
         _activeOutput.value = current
+        _availableOutputs.value = probeAvailableOutputs(current)
         return current
+    }
+
+    private fun probeAvailableOutputs(active: ActiveAudioOutput): List<OutputDeviceOption> {
+        val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val usbDev = findUsbAudioDevice()
+        val usbPerm = usbDev != null && usbManager?.hasPermission(usbDev) == true
+        val options = mutableListOf<OutputDeviceOption>()
+        val seenKeys = HashSet<String>()
+
+        if (usbDev != null) {
+            val label = usbDev.productName?.takeIf { it.isNotBlank() } ?: "USB DAC"
+            val key = "USB::$label"
+            seenKeys += key
+            options += OutputDeviceOption(
+                id = usbDev.deviceId,
+                route = OutputRoute.USB_DIRECT,
+                label = label,
+                isActive = active.route == OutputRoute.USB_DIRECT,
+                isUsbDirectCapable = true,
+                usbPermissionGranted = usbPerm,
+                sampleRatesHz = active.sampleRatesHz,
+                estimatedLatencyMs = 20,
+            )
+        }
+
+        for (dev in devices) {
+            val (route, label, latencyMs) = when (dev.type) {
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_ACCESSORY,
+                -> Triple(
+                    OutputRoute.USB_DIRECT,
+                    dev.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB DAC",
+                    20,
+                )
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                AudioDeviceInfo.TYPE_BLE_BROADCAST,
+                -> Triple(
+                    OutputRoute.BLUETOOTH_LE,
+                    dev.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth LE Audio",
+                    90,
+                )
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> Triple(
+                    OutputRoute.BLUETOOTH_A2DP,
+                    dev.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Audio",
+                    180,
+                )
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_LINE_ANALOG,
+                -> Triple(OutputRoute.WIRED_HEADSET, "Wired Headphones", 25)
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Triple(OutputRoute.SPEAKER, "Device Speaker", 30)
+                else -> continue
+            }
+            val key = "${route.name}::$label"
+            if (!seenKeys.add(key)) continue
+            options += OutputDeviceOption(
+                id = dev.id,
+                route = route,
+                label = label,
+                isActive = active.route == route && active.label == label,
+                isUsbDirectCapable = route == OutputRoute.USB_DIRECT,
+                usbPermissionGranted = if (route == OutputRoute.USB_DIRECT) usbPerm else false,
+                sampleRatesHz = dev.sampleRates.toList(),
+                estimatedLatencyMs = latencyMs,
+            )
+        }
+        return options
     }
 
     private fun probeCurrentOutput(): ActiveAudioOutput {

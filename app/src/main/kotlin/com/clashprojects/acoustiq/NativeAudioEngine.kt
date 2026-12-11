@@ -23,6 +23,8 @@ import android.os.Looper
 import android.util.Log
 import com.clashprojects.acoustiq.playback.AudioXRayAnalyzer
 import com.clashprojects.acoustiq.playback.AudioXRayMetrics
+import com.clashprojects.acoustiq.playback.FragmentedMp4DataSourceFactory
+import com.clashprojects.acoustiq.playback.MediaDurationResolver
 import com.clashprojects.acoustiq.playback.OutputRoute
 import com.clashprojects.acoustiq.playback.SignalPathEvaluator
 import com.clashprojects.acoustiq.playback.SignalPathInput
@@ -99,6 +101,8 @@ class NativeAudioEngine(
         val sampleRate: Int = 48000,
         val bitDepth: Int = 16,
         val channels: Int = 2,
+        val sampledAtNanos: Long = 0L,
+        val seekGeneration: Long = 0L,
     )
 
     private class ActiveSinks(
@@ -154,6 +158,7 @@ class NativeAudioEngine(
     private val appContext = context.applicationContext
     private val usbPermissionAction = "${appContext.packageName}.USB_PERMISSION"
     private val sessionCounter = AtomicLong(0L)
+    private val seekGenerationCounter = AtomicLong(0L)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val keepAlive = SilentAudioKeepAlive(appContext)
     private val xRayAnalyzer = AudioXRayAnalyzer()
@@ -251,6 +256,8 @@ class NativeAudioEngine(
             sampleRate = currentSampleRate,
             bitDepth = currentBitDepth,
             channels = currentChannels,
+            sampledAtNanos = System.nanoTime(),
+            seekGeneration = seekGenerationCounter.get(),
         )
     }
 
@@ -265,6 +272,7 @@ class NativeAudioEngine(
     }
 
     fun seekTo(positionMs: Long) {
+        seekGenerationCounter.incrementAndGet()
         seekRequestedMs = positionMs.coerceAtLeast(0L)
     }
 
@@ -314,6 +322,7 @@ class NativeAudioEngine(
 
         val previousThread = stopInternal(emitStopSnapshot = false)
         val mySession = sessionCounter.incrementAndGet()
+        seekGenerationCounter.incrementAndGet()
 
         currentSource = source
         currentPositionMs = initialPositionMs.coerceAtLeast(0L)
@@ -391,6 +400,7 @@ class NativeAudioEngine(
                 if (nextGapless != null && isSessionActive && sessionCounter.get() == mySession) {
                     trackToPlay = nextGapless
                     startPosMs = 0L
+                    seekGenerationCounter.incrementAndGet()
                     val cb = nextTrackCallback.get()
                     mainHandler.post {
                         if (sessionCounter.get() == mySession) {
@@ -429,14 +439,30 @@ class NativeAudioEngine(
         sinks: ActiveSinks,
         onStarted: (Result<PlaybackStartInfo>) -> Unit,
     ): TrackSource? {
-        val extractor = MediaExtractor()
+        var virtualDataSource = FragmentedMp4DataSourceFactory.openIfFragmented(
+            context = appContext,
+            filePath = source.filePath,
+            contentUri = source.uri,
+        )
+        var extractor = MediaExtractor()
         try {
-            if (!source.uri.isNullOrBlank() && source.uri.startsWith("content://")) {
-                extractor.setDataSource(appContext, Uri.parse(source.uri), null)
+            if (virtualDataSource != null) {
+                try {
+                    extractor.setDataSource(virtualDataSource)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Virtual sidx fallback to standard extractor: ${e.message}")
+                    runCatching { extractor.release() }
+                    runCatching { virtualDataSource.close() }
+                    virtualDataSource = null
+                    extractor = MediaExtractor()
+                    setStandardExtractorSource(extractor, source)
+                }
             } else {
-                extractor.setDataSource(source.filePath)
+                setStandardExtractorSource(extractor, source)
             }
         } catch (e: Exception) {
+            runCatching { extractor.release() }
+            runCatching { virtualDataSource?.close() }
             mainHandler.post { onStarted(Result.failure(e)) }
             return null
         }
@@ -454,7 +480,8 @@ class NativeAudioEngine(
         }
 
         if (trackIndex == -1 || format == null) {
-            extractor.release()
+            runCatching { extractor.release() }
+            runCatching { virtualDataSource?.close() }
             mainHandler.post {
                 onStarted(Result.failure(IllegalStateException("No audio track in source")))
             }
@@ -471,7 +498,9 @@ class NativeAudioEngine(
         sourceSampleRate = sampleRate
         sourceBitDepth = bitDepth
         currentChannels = channels
-        totalDurationMs = durationUs / 1000
+        totalDurationMs = virtualDataSource?.durationMs?.takeIf { it > 0L }
+            ?: (durationUs / 1000L).takeIf { it > 0L }
+            ?: MediaDurationResolver.resolveDurationMs(appContext, source.filePath, source.uri)
 
         // Reuse already-open hardware sink only when stream geometry matches (gapless transition)
         val canReuseSink = (sinks.openedUsb != null || sinks.openedDirect != null || sinks.openedTrack != null) &&
@@ -493,7 +522,8 @@ class NativeAudioEngine(
                 preferUsb = preferUsb,
             )
             if (!openedOk) {
-                extractor.release()
+                runCatching { extractor.release() }
+                runCatching { virtualDataSource?.close() }
                 if (sessionCounter.get() == mySession) {
                     isSessionActive = false
                     isBitPerfect = false
@@ -585,6 +615,7 @@ class NativeAudioEngine(
                             sinks.resampler?.reset()
                             extractor.seekTo(pausedSeek * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                             currentPositionMs = pausedSeek
+                            seekGenerationCounter.incrementAndGet()
                             sawInputEOS = false
                             sawOutputEOS = false
                             emitSnapshot(force = true)
@@ -615,6 +646,7 @@ class NativeAudioEngine(
                     sinks.resampler?.reset()
                     extractor.seekTo(seekTarget * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                     currentPositionMs = seekTarget
+                    seekGenerationCounter.incrementAndGet()
                     sawInputEOS = false
                     sawOutputEOS = false
                     emitSnapshot(force = true)
@@ -795,6 +827,7 @@ class NativeAudioEngine(
             runCatching { codec.stop() }
             runCatching { codec.release() }
             runCatching { extractor.release() }
+            runCatching { virtualDataSource?.close() }
         }
 
         if (sawOutputEOS && isSessionActive && sessionCounter.get() == mySession) {
@@ -813,6 +846,14 @@ class NativeAudioEngine(
             }
         }
         return null
+    }
+
+    private fun setStandardExtractorSource(extractor: MediaExtractor, source: TrackSource) {
+        if (!source.uri.isNullOrBlank() && source.uri.startsWith("content://")) {
+            extractor.setDataSource(appContext, Uri.parse(source.uri), null)
+        } else {
+            extractor.setDataSource(source.filePath)
+        }
     }
 
     private fun openBestHardwareSink(

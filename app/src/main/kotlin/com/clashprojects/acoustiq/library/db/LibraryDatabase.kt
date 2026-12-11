@@ -4,22 +4,50 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         AudioTrackEntity::class,
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
+        ArtistProfileEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun audioTrackDao(): AudioTrackDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun artistProfileDao(): ArtistProfileDao
 
     companion object {
         private const val DB_NAME = "acoustiq_library.db"
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN is_liked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN total_listened_ms INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN skip_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN last_played_at_ms INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE audio_tracks ADD COLUMN year INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE playlists ADD COLUMN cover_uri TEXT")
+                db.execSQL("ALTER TABLE playlists ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS artist_profiles (
+                        artist_key TEXT NOT NULL PRIMARY KEY,
+                        display_name TEXT NOT NULL,
+                        custom_image_uri TEXT,
+                        bio TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
 
         @Volatile
         private var instance: LibraryDatabase? = null
@@ -31,6 +59,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                     LibraryDatabase::class.java,
                     DB_NAME,
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

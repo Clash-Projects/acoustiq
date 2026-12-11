@@ -81,10 +81,13 @@ fun TrackListRow(
         label = "trackRowScale",
     )
 
-    val specToken = remember(track.id, track.format, track.bitrateKbps, track.durationMs) {
+    val specToken = remember(track.id, track.format, track.sampleRate, track.bitDepth, track.durationMs) {
+        val duration = if (track.durationMs > 0L) formatTimeMmSs(track.durationMs) else ""
         when {
-            track.bitrateKbps > 0 -> "${track.format.label} · ${track.bitrateKbps}k"
-            track.durationMs > 0L -> "${track.format.label} · ${formatTimeMmSs(track.durationMs)}"
+            track.format.isLossless && (track.bitDepth > 16 || track.sampleRate > 48_000) ->
+                if (duration.isNotEmpty()) "${track.format.label} ${track.bitDepth}/${track.sampleRate / 1000}k · $duration"
+                else "${track.format.label} ${track.bitDepth}/${track.sampleRate / 1000}k"
+            duration.isNotEmpty() -> "${track.format.label} · $duration"
             else -> track.format.label
         }
     }

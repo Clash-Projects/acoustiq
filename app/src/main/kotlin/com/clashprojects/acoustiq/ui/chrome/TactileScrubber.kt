@@ -24,9 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
@@ -46,12 +48,25 @@ fun TactileScrubber(
     showTimestamps: Boolean = true,
     idleTrackHeight: Dp = 5.dp,
     activeTrackHeight: Dp = 10.dp,
+    activeTrackColor: Color? = null,
+    inactiveTrackColor: Color? = null,
+    thumbColor: Color? = null,
+    timestampColor: Color? = null,
+    timestampStyle: TextStyle = AcoustiQTypography.MonoTelemetry,
 ) {
     val colors = LocalAcoustiQColors.current
     val haptic = LocalHapticFeedback.current
+    val resolvedActiveTrack = activeTrackColor ?: colors.accent
+    val resolvedInactiveTrack = inactiveTrackColor ?: colors.surfaceElevated
+    val resolvedThumb = thumbColor ?: colors.textPrimary
+    val resolvedTimestamp = timestampColor ?: colors.textSecondary
 
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val externalFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val externalFraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(externalFraction) }
@@ -101,7 +116,7 @@ fun TactileScrubber(
                 val corner = CornerRadius(trackH / 2f, trackH / 2f)
 
                 drawRoundRect(
-                    color = colors.surfaceElevated,
+                    color = resolvedInactiveTrack,
                     topLeft = Offset(0f, trackTop),
                     size = Size(size.width, trackH),
                     cornerRadius = corner,
@@ -110,7 +125,7 @@ fun TactileScrubber(
                 val activeWidth = (size.width * shownFraction).coerceIn(0f, size.width)
                 if (activeWidth > 0f) {
                     drawRoundRect(
-                        color = colors.accent,
+                        color = resolvedActiveTrack,
                         topLeft = Offset(0f, trackTop),
                         size = Size(activeWidth, trackH),
                         cornerRadius = corner,
@@ -121,7 +136,7 @@ fun TactileScrubber(
                 val thumbHeight = if (isDragging) 20.dp.toPx() else 13.dp.toPx()
                 val thumbX = (activeWidth - thumbWidth / 2f).coerceIn(0f, size.width - thumbWidth)
                 drawRoundRect(
-                    color = colors.textPrimary,
+                    color = resolvedThumb,
                     topLeft = Offset(thumbX, cy - thumbHeight / 2f),
                     size = Size(thumbWidth, thumbHeight),
                     cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
@@ -136,13 +151,13 @@ fun TactileScrubber(
             ) {
                 Text(
                     text = formatTimeMmSs(shownPositionMs),
-                    style = AcoustiQTypography.MonoTelemetry,
-                    color = if (isDragging) colors.accent else colors.textSecondary,
+                    style = timestampStyle,
+                    color = if (isDragging) resolvedActiveTrack else resolvedTimestamp,
                 )
                 Text(
-                    text = formatTimeMmSs(durationMs),
-                    style = AcoustiQTypography.MonoTelemetry,
-                    color = colors.textSecondary,
+                    text = if (durationMs > 0L) formatTimeMmSs(durationMs) else "--:--",
+                    style = timestampStyle,
+                    color = resolvedTimestamp,
                 )
             }
         }

@@ -15,4 +15,8 @@ data class PlaylistEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "cover_uri")
+    val coverUri: String? = null,
+    @ColumnInfo(name = "description")
+    val description: String = "",
 )

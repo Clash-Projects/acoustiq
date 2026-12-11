@@ -33,6 +33,8 @@ class PlaybackNotificationManager(context: Context) {
     companion object {
         const val CHANNEL_ID = "acoustiq_playback"
         const val NOTIFICATION_ID = 4102
+        const val ACTION_TOGGLE_LIKE = "com.clashprojects.acoustiq.action.TOGGLE_LIKE"
+        const val ACTION_CYCLE_REPEAT = "com.clashprojects.acoustiq.action.CYCLE_REPEAT"
         private const val MAX_ARTWORK_DIM_PX = 512
     }
 
@@ -74,6 +76,7 @@ class PlaybackNotificationManager(context: Context) {
         artwork: Bitmap?,
         isPlaying: Boolean,
         signalBadge: String = "",
+        repeatMode: RepeatMode = RepeatMode.OFF,
     ): Notification {
         ensureChannel()
 
@@ -104,6 +107,23 @@ class PlaybackNotificationManager(context: Context) {
             PlaybackStateCompat.ACTION_STOP,
         )
 
+        val likeIntent = Intent(appContext, PlaybackService::class.java).setAction(ACTION_TOGGLE_LIKE)
+        val likePending = PendingIntent.getService(
+            appContext,
+            102,
+            likeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val repeatIntent = Intent(appContext, PlaybackService::class.java).setAction(ACTION_CYCLE_REPEAT)
+        val repeatPending = PendingIntent.getService(
+            appContext,
+            103,
+            repeatIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val isLiked = track?.isLiked == true
         val title = track?.title?.ifBlank { "AcoustiQ" } ?: "AcoustiQ"
         val artist = track?.artist?.ifBlank { "Unknown Artist" } ?: "Ready"
         val subText = signalBadge.ifBlank { track?.album.orEmpty() }
@@ -144,6 +164,24 @@ class PlaybackNotificationManager(context: Context) {
                     nextPending,
                 )
             )
+            .addAction(
+                NotificationCompat.Action(
+                    if (isLiked) R.drawable.ic_media_heart_filled else R.drawable.ic_media_heart_outline,
+                    if (isLiked) "Unlike" else "Like",
+                    likePending,
+                )
+            )
+            .addAction(
+                NotificationCompat.Action(
+                    if (repeatMode == RepeatMode.ONE) R.drawable.ic_media_repeat_one else R.drawable.ic_media_repeat,
+                    when (repeatMode) {
+                        RepeatMode.OFF -> "Repeat Off"
+                        RepeatMode.ALL -> "Repeat All"
+                        RepeatMode.ONE -> "Repeat One"
+                    },
+                    repeatPending,
+                )
+            )
             .setStyle(
                 MediaStyle()
                     .setMediaSession(sessionToken)
@@ -171,10 +209,8 @@ class PlaybackNotificationManager(context: Context) {
         if (track.id == cachedTrackId) return cachedArtwork
 
         val loaded = withContext(Dispatchers.IO) {
-            // Prefer per-file embedded artwork before MediaStore album_id (avoids shared album_id collisions)
             decodeFromEmbeddedFlac(track.filePath)
                 ?: decodeWithMediaMetadataRetriever(track)
-                ?: decodeFromContentUri(track.artworkUri)
         }
         cachedTrackId = track.id
         cachedArtwork = loaded

@@ -431,6 +431,7 @@ fun OpticalTabBar(
                 val cx = (clampedPos + 0.5f) * slotWidthPx
                 RestingSelectionPill(
                     fillColor = indicatorColor,
+                    glassActive = glassActive,
                     modifier = Modifier.pillPlacement(
                         center = { Offset(cx, rowHeightPx / 2f) },
                         size = { restSize },

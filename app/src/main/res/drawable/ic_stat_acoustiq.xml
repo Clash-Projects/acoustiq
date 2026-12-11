@@ -3,7 +3,24 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- AcoustiQ Q ring with bottom-right 5-bar waveform tail -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M4,10h2v4H4zM8,7h2v10H8zM12,4h2v16h-2zM16,7h2v10h-2zM20,10h2v4h-2z" />
+        android:pathData="M10.5,3.2C6.47,3.2 3.2,6.47 3.2,10.5C3.2,14.53 6.47,17.8 10.5,17.8C11.15,17.8 11.78,17.71 12.38,17.55L11.65,15.32C11.28,15.44 10.9,15.5 10.5,15.5C7.74,15.5 5.5,13.26 5.5,10.5C5.5,7.74 7.74,5.5 10.5,5.5C13.26,5.5 15.5,7.74 15.5,10.5C15.5,11.12 15.38,11.72 15.17,12.27L17.28,13.15C17.61,12.33 17.8,11.44 17.8,10.5C17.8,6.47 14.53,3.2 10.5,3.2Z" />
+    <!-- 5 waveform bars at bottom-right -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.0,15.6A0.65,0.65 0 0,1 14.3,15.6V17.4A0.65,0.65 0 0,1 13.0,17.4Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.8,14.3A0.65,0.65 0 0,1 16.1,14.3V18.7A0.65,0.65 0 0,1 14.8,18.7Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.6,13.0A0.65,0.65 0 0,1 17.9,13.0V20.0A0.65,0.65 0 0,1 16.6,20.0Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.4,14.3A0.65,0.65 0 0,1 19.7,14.3V18.7A0.65,0.65 0 0,1 18.4,18.7Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20.2,15.6A0.65,0.65 0 0,1 21.5,15.6V17.4A0.65,0.65 0 0,1 20.2,17.4Z" />
 </vector>

@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Application-scoped playback coordinator bridging [LibraryRepository], [LibraryWatcher],
@@ -29,6 +31,8 @@ class PlaybackController private constructor(context: Context) {
     companion object {
         private const val TAG = "PlaybackController"
         private const val POSITION_SAVE_INTERVAL_MS = 5000L
+        private const val COUNTED_PLAY_MS = 30_000L
+        private const val SKIP_THRESHOLD_MS = 20_000L
 
         @Volatile
         private var instance: PlaybackController? = null
@@ -51,13 +55,24 @@ class PlaybackController private constructor(context: Context) {
     private val libraryWatcher = LibraryWatcher(appContext, libraryRepository)
 
     val activeOutput: StateFlow<ActiveAudioOutput> = usbDacMonitor.activeOutput
+    val availableOutputs: StateFlow<List<OutputDeviceOption>> = usbDacMonitor.availableOutputs
     val queueState: StateFlow<QueueState> = queueManager.state
     val snapshot: StateFlow<NativeAudioEngine.PlaybackSnapshot> = audioEngine.snapshotFlow
     val signalPath: StateFlow<SignalPathReport> = audioEngine.signalPathFlow
     val xRayMetrics: StateFlow<AudioXRayMetrics> = audioEngine.xRayMetricsFlow
 
+    private val _lyricsOffsetMs = MutableStateFlow(0L)
+    val lyricsOffsetMs: StateFlow<Long> = _lyricsOffsetMs.asStateFlow()
+
     private val _currentTrack = MutableStateFlow<AudioTrack?>(null)
     val currentTrack: StateFlow<AudioTrack?> = _currentTrack.asStateFlow()
+
+    @Volatile
+    private var activeTrackStartElapsedMs = 0L
+    @Volatile
+    private var accumulatedListenDeltaMs = 0L
+    @Volatile
+    private var currentPlayCountIncremented = false
 
     private val _pendingRestorePositionMs = MutableStateFlow(0L)
     val pendingRestorePositionMs: StateFlow<Long> = _pendingRestorePositionMs.asStateFlow()
@@ -75,6 +90,7 @@ class PlaybackController private constructor(context: Context) {
     @Volatile
     private var hasAttemptedRestore = false
     private var periodicSaveJob: Job? = null
+    private val resolvedDurationCache = ConcurrentHashMap<Long, Long>()
 
     init {
         audioEngine.startMonitoring()
@@ -86,6 +102,19 @@ class PlaybackController private constructor(context: Context) {
     private fun observeQueueRestore() {
         scope.launch {
             libraryRepository.tracks.collect { tracks ->
+                val activeId = _currentTrack.value?.id
+                if (activeId != null) {
+                    val refreshed = tracks.firstOrNull { it.id == activeId }
+                    if (refreshed != null) {
+                        val withCachedDur = applyCachedDuration(refreshed)
+                        if (withCachedDur != _currentTrack.value) {
+                            _currentTrack.value = withCachedDur
+                            if (withCachedDur.durationMs <= 0L) {
+                                resolveDurationAsync(withCachedDur)
+                            }
+                        }
+                    }
+                }
                 if (hasAttemptedRestore || tracks.isEmpty()) return@collect
                 hasAttemptedRestore = true
                 restoreSavedQueue(tracks)
@@ -124,7 +153,11 @@ class PlaybackController private constructor(context: Context) {
             shuffle = saved.shuffleEnabled,
             repeatMode = saved.repeatMode,
         )
-        _currentTrack.value = restoredTrack
+        if (restoredTrack != null) {
+            publishCurrentTrack(restoredTrack)
+        } else {
+            _currentTrack.value = null
+        }
         _pendingRestorePositionMs.value = saved.positionMs.coerceAtLeast(0L)
         Log.i(TAG, "Restored queue: ${restoredItems.size} tracks, index=$safeIndex, pos=${saved.positionMs}ms")
     }
@@ -199,6 +232,13 @@ class PlaybackController private constructor(context: Context) {
     }
 
     fun skipNext(userSkipped: Boolean = true) {
+        if (userSkipped) {
+            val active = _currentTrack.value
+            val pos = audioEngine.getPlaybackSnapshot().positionMs
+            if (active != null && pos in 1L until SKIP_THRESHOLD_MS) {
+                scope.launch { libraryRepository.recordTrackSkip(active.id) }
+            }
+        }
         val nextTrack = queueManager.next(userSkipped = userSkipped)
         if (nextTrack == null) {
             audioEngine.stopPlayback()
@@ -260,6 +300,73 @@ class PlaybackController private constructor(context: Context) {
         persistQueueStateAsync()
     }
 
+    fun jumpToQueueIndex(index: Int) {
+        val track = queueManager.jumpToIndex(index) ?: return
+        _pendingRestorePositionMs.value = 0L
+        startTrackInternal(track, initialPositionMs = 0L)
+    }
+
+    fun moveQueueTrack(fromIndex: Int, toIndex: Int) {
+        queueManager.moveTrack(fromIndex, toIndex)
+        scheduleGaplessNext()
+        persistQueueStateAsync()
+    }
+
+    fun removeQueueTrackAt(index: Int) {
+        val prevCurrent = queueManager.state.value.currentIndex
+        val nextTrack = queueManager.removeTrackAt(index)
+        if (nextTrack == null) {
+            clearSession()
+            return
+        }
+        if (index == prevCurrent) {
+            _pendingRestorePositionMs.value = 0L
+            startTrackInternal(nextTrack, initialPositionMs = 0L)
+        } else {
+            scheduleGaplessNext()
+            persistQueueStateAsync()
+        }
+    }
+
+    fun setLyricsOffsetMs(offsetMs: Long) {
+        _lyricsOffsetMs.value = offsetMs.coerceIn(-5000L, 5000L)
+    }
+
+    fun adjustLyricsOffsetMs(deltaMs: Long) {
+        setLyricsOffsetMs(_lyricsOffsetMs.value + deltaMs)
+    }
+
+    fun refreshAudioOutputs() {
+        usbDacMonitor.refresh()
+    }
+
+    fun toggleLikeTrack(track: AudioTrack) {
+        val targetLiked = !track.isLiked
+        if (_currentTrack.value?.id == track.id) {
+            _currentTrack.value = track.copy(isLiked = targetLiked)
+        }
+        scope.launch {
+            libraryRepository.setTrackLiked(track.id, targetLiked)
+        }
+    }
+
+    fun toggleLikeCurrentTrack() {
+        val track = _currentTrack.value ?: return
+        toggleLikeTrack(track)
+    }
+
+    fun deleteTrack(track: AudioTrack, onResult: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val q = queueManager.state.value
+            val idxInQueue = q.items.indexOfFirst { it.id == track.id }
+            if (idxInQueue >= 0) {
+                removeQueueTrackAt(idxInQueue)
+            }
+            val removed = libraryRepository.deleteTrackFromLibrary(track)
+            onResult(removed)
+        }
+    }
+
     fun stopPlayback() {
         val pos = audioEngine.getPlaybackSnapshot().positionMs
         _pendingRestorePositionMs.value = pos
@@ -275,9 +382,30 @@ class PlaybackController private constructor(context: Context) {
         _currentTrack.value = null
     }
 
+    private fun flushListenStats(forcePlayCount: Boolean = false) {
+        val track = _currentTrack.value ?: return
+        val delta = accumulatedListenDeltaMs
+        accumulatedListenDeltaMs = 0L
+        val shouldCount = !currentPlayCountIncremented && (forcePlayCount || delta >= COUNTED_PLAY_MS)
+        if (shouldCount) currentPlayCountIncremented = true
+        if (delta > 0L || shouldCount) {
+            scope.launch {
+                libraryRepository.recordListenStats(
+                    trackId = track.id,
+                    deltaMs = delta,
+                    incrementPlayCount = shouldCount,
+                )
+            }
+        }
+    }
+
     private fun startTrackInternal(track: AudioTrack, initialPositionMs: Long) {
+        flushListenStats()
+        accumulatedListenDeltaMs = 0L
+        currentPlayCountIncremented = false
+        activeTrackStartElapsedMs = System.currentTimeMillis()
         _lastError.value = null
-        _currentTrack.value = track
+        publishCurrentTrack(track)
         if (!audioFocus.requestFocus()) {
             _lastError.value = "Audio focus denied by system"
             return
@@ -304,6 +432,14 @@ class PlaybackController private constructor(context: Context) {
     }
 
     private fun handleNaturalCompletion() {
+        val finished = _currentTrack.value
+        if (finished != null) {
+            accumulatedListenDeltaMs = maxOf(
+                accumulatedListenDeltaMs,
+                finished.durationMs.coerceAtLeast(30_000L),
+            )
+            flushListenStats(forcePlayCount = true)
+        }
         val next = queueManager.next(userSkipped = false)
         if (next != null) {
             startTrackInternal(next, initialPositionMs = 0L)
@@ -319,9 +455,20 @@ class PlaybackController private constructor(context: Context) {
         val preview = queueManager.state.value.nextTrackPreview()
         audioEngine.setNextTrack(preview?.toTrackSource()) { _ ->
             scope.launch {
+                val finished = _currentTrack.value
+                if (finished != null) {
+                    accumulatedListenDeltaMs = maxOf(
+                        accumulatedListenDeltaMs,
+                        finished.durationMs.coerceAtLeast(30_000L),
+                    )
+                    flushListenStats(forcePlayCount = true)
+                }
                 val advanced = queueManager.next(userSkipped = false)
                 if (advanced != null) {
-                    _currentTrack.value = advanced
+                    accumulatedListenDeltaMs = 0L
+                    currentPlayCountIncremented = false
+                    activeTrackStartElapsedMs = System.currentTimeMillis()
+                    publishCurrentTrack(advanced)
                     scheduleGaplessNext()
                     persistQueueStateAsync(positionOverrideMs = 0L)
                 }
@@ -329,9 +476,37 @@ class PlaybackController private constructor(context: Context) {
         }
     }
 
-    private fun persistQueueStateAsync(positionOverrideMs: Long? = null) {
+    private fun applyCachedDuration(track: AudioTrack): AudioTrack {
+        if (track.durationMs > 0L) return track
+        val cached = resolvedDurationCache[track.id] ?: 0L
+        return if (cached > 0L) track.copy(durationMs = cached) else track
+    }
+
+    private fun publishCurrentTrack(track: AudioTrack) {
+        val enriched = applyCachedDuration(track)
+        _currentTrack.value = enriched
+        if (enriched.durationMs <= 0L) {
+            resolveDurationAsync(enriched)
+        }
+    }
+
+    private fun resolveDurationAsync(track: AudioTrack) {
         scope.launch {
-            persistQueueState(positionOverrideMs)
+            val resolved = withContext(Dispatchers.IO) {
+                MediaDurationResolver.resolveDurationMs(
+                    context = appContext,
+                    filePath = track.filePath,
+                    contentUri = track.uri,
+                )
+            }
+            if (resolved > 0L) {
+                resolvedDurationCache[track.id] = resolved
+                val current = _currentTrack.value
+                if (current?.id == track.id && current.durationMs <= 0L) {
+                    _currentTrack.value = current.copy(durationMs = resolved)
+                }
+                libraryRepository.updateTrackDurationIfMissing(track.id, resolved)
+            }
         }
     }
 
@@ -339,6 +514,10 @@ class PlaybackController private constructor(context: Context) {
         val q = queueManager.state.value
         if (q.items.isEmpty()) return
         val snap = audioEngine.getPlaybackSnapshot()
+        if (snap.isPlaying) {
+            accumulatedListenDeltaMs += POSITION_SAVE_INTERVAL_MS
+            flushListenStats()
+        }
         val pos = positionOverrideMs
             ?: if (snap.isPlaying || snap.isPaused) snap.positionMs else _pendingRestorePositionMs.value
 
@@ -352,6 +531,12 @@ class PlaybackController private constructor(context: Context) {
                     repeatMode = q.repeatMode,
                 )
             )
+        }
+    }
+
+    private fun persistQueueStateAsync(positionOverrideMs: Long? = null) {
+        scope.launch {
+            persistQueueState(positionOverrideMs)
         }
     }
 

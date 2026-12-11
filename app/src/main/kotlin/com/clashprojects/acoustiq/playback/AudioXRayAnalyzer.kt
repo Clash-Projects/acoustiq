@@ -90,6 +90,9 @@ class AudioXRayAnalyzer(
                 if (decoderHas24BitPrecision) {
                     val int24 = (s * 8388608.0f).toInt().coerceIn(-8388608, 8388607)
                     bitOrMask = bitOrMask or (int24 and 0xFFFFFF)
+                } else {
+                    val int16 = (s * 32768.0f).toInt().coerceIn(-32768, 32767)
+                    bitOrMask = bitOrMask or ((int16 shl 8) and 0xFFFF00)
                 }
 
                 sampleCounter++
@@ -117,11 +120,13 @@ class AudioXRayAnalyzer(
         synchronized(lock) {
             buffer.position(offset)
             for (i in 0 until sampleCount) {
-                val s = buffer.short / 32768.0f
+                val raw16 = buffer.short.toInt()
+                val s = raw16 / 32768.0f
                 val absS = abs(s)
                 if (absS > peakSample) peakSample = absS
                 sumSamples += s
                 sumSquares += s * s
+                bitOrMask = bitOrMask or ((raw16 shl 8) and 0xFFFF00)
 
                 sampleCounter++
                 if (sampleCounter >= analyzeWindowSamples) {
@@ -168,12 +173,15 @@ class AudioXRayAnalyzer(
         }
 
         if (!windowSaw24BitPrecision) {
+            val mask16 = bitOrMask and 0xFFFF00
+            val grid16 = BooleanArray(24) { bit -> ((mask16 ushr bit) and 1) == 1 }
             return AudioXRayMetrics(
                 hasMeasuredSamples = false,
                 hasDynamicsSample = sampleCounter > 0,
                 effectiveBitDepth = 16,
                 isPadded16Bit = false,
-                activeBitsMask = 0,
+                activeBitsMask = mask16,
+                bitGrid = grid16,
                 dcOffsetPercent = dcOffset,
                 crestFactorDb = crestFactor,
                 theoreticalSnrDb = 96.0f,

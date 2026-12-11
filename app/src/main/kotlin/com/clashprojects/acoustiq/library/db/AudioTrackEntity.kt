@@ -68,6 +68,20 @@ data class AudioTrackEntity(
     val audioMd5: String?,
     @ColumnInfo(name = "date_indexed")
     val dateIndexed: Long,
+    @ColumnInfo(name = "is_liked")
+    val isLiked: Boolean = false,
+    @ColumnInfo(name = "play_count")
+    val playCount: Int = 0,
+    @ColumnInfo(name = "total_listened_ms")
+    val totalListenedMs: Long = 0L,
+    @ColumnInfo(name = "skip_count")
+    val skipCount: Int = 0,
+    @ColumnInfo(name = "last_played_at_ms")
+    val lastPlayedAtMs: Long = 0L,
+    @ColumnInfo(name = "genre")
+    val genre: String = "",
+    @ColumnInfo(name = "year")
+    val year: Int = 0,
 ) {
     fun toDomain(): AudioTrack = AudioTrack(
         id = id,
@@ -93,6 +107,13 @@ data class AudioTrackEntity(
         hasLrcSidecar = hasLrcSidecar,
         lrcPath = lrcPath,
         audioMd5 = audioMd5,
+        isLiked = isLiked,
+        playCount = playCount,
+        totalListenedMs = totalListenedMs,
+        skipCount = skipCount,
+        lastPlayedAtMs = lastPlayedAtMs,
+        genre = genre,
+        year = year,
     )
 
     companion object {
@@ -121,6 +142,13 @@ data class AudioTrackEntity(
             lrcPath = track.lrcPath,
             audioMd5 = track.audioMd5,
             dateIndexed = indexedAtSeconds,
+            isLiked = track.isLiked,
+            playCount = track.playCount,
+            totalListenedMs = track.totalListenedMs,
+            skipCount = track.skipCount,
+            lastPlayedAtMs = track.lastPlayedAtMs,
+            genre = track.genre,
+            year = track.year,
         )
     }
 }

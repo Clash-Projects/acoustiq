@@ -105,16 +105,7 @@ fun AcoustiQMiniPlayer(
 
     val current = track ?: return
 
-    val subtitleText = if (isCompactInline) {
-        current.artist
-    } else {
-        val routeShort = when (signalPath.verdict) {
-            SignalPathVerdict.BIT_PERFECT -> "USB Bit-Perfect"
-            SignalPathVerdict.DIRECT_TO_HAL -> "Direct HAL"
-            SignalPathVerdict.MIXED_OR_LOSSY -> activeOutput.label
-        }
-        "${current.artist} · ${current.format.label} · $routeShort"
-    }
+    val subtitleText = current.artist
 
     var dismissDragPx by remember(current.id) { mutableFloatStateOf(0f) }
     var isDismissing by remember(current.id) { mutableStateOf(false) }
@@ -155,6 +146,7 @@ fun AcoustiQMiniPlayer(
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
 
                     var lockedVertical = false
+                    var lockedDirectionDown = false
                     var axisLocked = false
                     var accumX = 0f
                     var accumY = 0f
@@ -185,8 +177,9 @@ fun AcoustiQMiniPlayer(
                                 lastPos = change.position
                                 continue
                             }
-                            if (moved.y > 0f && abs(moved.y) > abs(moved.x) * 1.1f) {
+                            if (abs(moved.y) > abs(moved.x) * 1.1f) {
                                 lockedVertical = true
+                                lockedDirectionDown = moved.y > 0f
                                 axisLocked = true
                                 change.consume()
                             } else if (abs(moved.x) >= abs(moved.y)) {
@@ -203,8 +196,12 @@ fun AcoustiQMiniPlayer(
                         val delta = change.position - lastPos
                         lastPos = change.position
                         if (lockedVertical) {
-                            accumY = (accumY + delta.y).coerceAtLeast(0f)
-                            dismissDragPx = accumY * 0.82f
+                            if (lockedDirectionDown) {
+                                accumY = (accumY + delta.y).coerceAtLeast(0f)
+                                dismissDragPx = accumY * 0.82f
+                            } else {
+                                accumY += delta.y
+                            }
                         } else {
                             accumX += delta.x
                         }
@@ -212,7 +209,13 @@ fun AcoustiQMiniPlayer(
 
                     if (!axisLocked) return@awaitEachGesture
 
-                    if (lockedVertical) {
+                    if (lockedVertical && !lockedDirectionDown) {
+                        if (!cancelled && accumY <= -dismissThresholdPx) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenNowPlaying()
+                        }
+                        dismissDragPx = 0f
+                    } else if (lockedVertical) {
                         val velocityY = velocityTracker.calculateVelocity().y
                         val shouldDismiss = !cancelled && (
                             dismissDragPx >= dismissThresholdPx ||
@@ -301,12 +304,8 @@ fun AcoustiQMiniPlayer(
                 )
                 Text(
                     text = subtitleText,
-                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp),
-                    color = if (!isCompactInline && signalPath.verdict == SignalPathVerdict.BIT_PERFECT) {
-                        colors.genuineEmerald
-                    } else {
-                        colors.textSecondary
-                    },
+                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

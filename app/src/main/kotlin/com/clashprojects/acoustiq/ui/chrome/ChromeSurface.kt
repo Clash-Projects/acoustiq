@@ -74,14 +74,14 @@ fun Modifier.chromeSurface(
     val isOptical = glassMode == GlassMode.OPTICAL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val blurPx = with(density) {
         when {
-            isOptical && betterPerformance -> 7.5.dp
+            isOptical && betterPerformance -> 8.dp
             isOptical -> 9.dp
-            betterPerformance -> 10.dp
-            else -> 14.dp
+            betterPerformance -> 12.dp
+            else -> 16.dp
         }.toPx()
     }
-    val lensHeightPx = with(density) { (if (betterPerformance) 12.dp else 18.dp).toPx() }
-    val lensAmountPx = with(density) { (if (betterPerformance) 14.dp else 22.dp).toPx() }
+    val lensHeightPx = with(density) { (if (betterPerformance) 14.dp else 22.dp).toPx() }
+    val lensAmountPx = with(density) { (if (betterPerformance) 16.dp else 24.dp).toPx() }
     val tintColor = colors.glassTint
     val isDark = colors.isDark
 
@@ -89,32 +89,32 @@ fun Modifier.chromeSurface(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            if (!betterPerformance) vibrancy()
+            vibrancy()
             blur(blurPx)
             if (isOptical) {
                 lens(
                     refractionHeight = lensHeightPx,
                     refractionAmount = lensAmountPx,
-                    depthEffect = false,
-                    chromaticAberration = false,
+                    depthEffect = !betterPerformance,
+                    chromaticAberration = !betterPerformance,
                 )
             }
         },
         highlight = {
-            Highlight.Default.copy(alpha = if (isDark) 0.90f else 0.86f)
+            Highlight.Default.copy(alpha = if (isDark) 0.94f else 0.88f)
         },
         shadow = {
             if (isDark) {
                 Shadow(
-                    radius = 14.dp,
-                    offset = DpOffset(0.dp, 3.dp),
-                    color = Color.Black.copy(alpha = 0.24f),
+                    radius = 16.dp,
+                    offset = DpOffset(0.dp, 4.dp),
+                    color = Color.Black.copy(alpha = 0.28f),
                 )
             } else {
                 Shadow(
                     radius = 8.dp,
                     offset = DpOffset(0.dp, 2.dp),
-                    color = Color.Black.copy(alpha = 0.05f),
+                    color = Color.Black.copy(alpha = 0.06f),
                 )
             }
         },
@@ -123,6 +123,111 @@ fun Modifier.chromeSurface(
             drawRect(color = tintColor, size = size)
         },
     )
+        .border(
+            width = 0.5.dp,
+            color = if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.10f),
+            shape = shape,
+        )
+}
+
+/**
+ * Over-artwork luminous surface specifically calibrated for expanded Now Playing controls:
+ * - [GlassMode.OPTICAL]/[GlassMode.FROST]: Refractions & blur over live artwork mesh with luminous
+ *   clear rim highlight, avoiding dark muddy smudges.
+ * - [GlassMode.OFF]: Clean translucent dark-tonal matte surface with fine specular hairline.
+ */
+@Composable
+fun Modifier.playerGlassSurface(
+    shape: CornerBasedShape,
+    glassMode: GlassMode = LocalGlassMode.current,
+    tintColor: Color = Color.White.copy(alpha = 0.13f),
+    flatColor: Color = Color(0xFF151518).copy(alpha = 0.72f),
+    borderColor: Color = Color.White.copy(alpha = 0.18f),
+): Modifier {
+    val backdrop = LocalAppBackdrop.current
+
+    if (glassMode == GlassMode.OFF || !isLiquidGlassSupported() || backdrop == null) {
+        return this
+            .clip(shape)
+            .background(flatColor, shape)
+            .border(0.6.dp, borderColor.copy(alpha = 0.16f), shape)
+    }
+
+    val density = LocalDensity.current
+    val blurPx = with(density) { 16.dp.toPx() }
+
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(blurPx)
+        },
+        highlight = {
+            Highlight.Default.copy(alpha = 0.78f)
+        },
+        shadow = {
+            Shadow(
+                radius = 10.dp,
+                offset = DpOffset(0.dp, 3.dp),
+                color = Color.Black.copy(alpha = 0.22f),
+            )
+        },
+        onDrawSurface = {
+            drawRect(color = tintColor, size = size)
+        },
+    )
+        .border(0.6.dp, borderColor, shape)
+}
+
+/**
+ * Heavy frosted charcoal/alabaster glass surface for floating popup menus, sort popovers,
+ * and audio pipeline overlays (high blur + vibrancy, zero edge lens distortion for legibility).
+ */
+@Composable
+fun Modifier.frostedPopupSurface(
+    shape: CornerBasedShape,
+    glassMode: GlassMode = LocalGlassMode.current,
+    opaqueOverride: Boolean = false,
+): Modifier {
+    val colors = LocalAcoustiQColors.current
+    val backdrop = LocalAppBackdrop.current
+    val isDark = colors.isDark
+    val flatFill = if (isDark) Color(0xFF1C1C1F) else Color(0xFFF7F7FA)
+
+    if (opaqueOverride || glassMode == GlassMode.OFF || !isLiquidGlassSupported() || backdrop == null) {
+        return this
+            .clip(shape)
+            .background(flatFill, shape)
+            .border(0.5.dp, colors.hairline, shape)
+    }
+
+    val density = LocalDensity.current
+    val blurPx = with(density) { 22.dp.toPx() }
+    val fill = flatFill.copy(alpha = if (isDark) 0.72f else 0.80f)
+
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(blurPx)
+        },
+        highlight = {
+            Highlight.Default.copy(alpha = if (isDark) 0.35f else 0.50f)
+        },
+        shadow = {
+            Shadow(
+                radius = 22.dp,
+                offset = DpOffset(0.dp, 8.dp),
+                color = Color.Black.copy(alpha = if (isDark) 0.38f else 0.14f),
+            )
+        },
+        onDrawSurface = {
+            drawRect(color = fill, size = size)
+        },
+    )
+        .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.12f) else colors.hairline, shape)
 }
 
 /**

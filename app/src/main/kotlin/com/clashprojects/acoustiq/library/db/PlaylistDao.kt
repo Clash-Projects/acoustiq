@@ -13,6 +13,8 @@ data class PlaylistSummaryRow(
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "cover_uri") val coverUri: String?,
+    @ColumnInfo(name = "description") val description: String,
     @ColumnInfo(name = "track_count") val trackCount: Int,
 )
 
@@ -24,7 +26,7 @@ interface PlaylistDao {
 
     @Query(
         """
-        SELECT p.id, p.name, p.created_at, p.updated_at, COUNT(pt.track_id) AS track_count
+        SELECT p.id, p.name, p.created_at, p.updated_at, p.cover_uri, p.description, COUNT(pt.track_id) AS track_count
         FROM playlists p
         LEFT JOIN playlist_tracks pt ON p.id = pt.playlist_id
         GROUP BY p.id
@@ -51,6 +53,15 @@ interface PlaylistDao {
 
     @Query("UPDATE playlists SET name = :name, updated_at = :updatedAt WHERE id = :id")
     suspend fun updatePlaylistName(id: Long, name: String, updatedAt: Long)
+
+    @Query("UPDATE playlists SET name = :name, description = :description, cover_uri = :coverUri, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updatePlaylistMetadata(
+        id: Long,
+        name: String,
+        description: String,
+        coverUri: String?,
+        updatedAt: Long,
+    )
 
     @Query("UPDATE playlists SET updated_at = :updatedAt WHERE id = :id")
     suspend fun touchPlaylist(id: Long, updatedAt: Long)

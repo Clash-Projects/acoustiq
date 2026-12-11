@@ -5,14 +5,19 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.clashprojects.acoustiq.forensics.FlacParser
 import com.clashprojects.acoustiq.library.db.AudioTrackDao
 import com.clashprojects.acoustiq.library.db.AudioTrackEntity
 import com.clashprojects.acoustiq.library.db.TrackStamp
+import com.clashprojects.acoustiq.playback.MediaDurationResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,12 +97,38 @@ class MediaStoreIndexer(
 
             for (track in scannedTracks) {
                 val prev = existingById[track.id]
+                val needsHeaderProbe = prev == null ||
+                    prev.dateModified != track.dateModified ||
+                    prev.sampleRate <= 0 ||
+                    prev.bitDepth <= 0 ||
+                    prev.durationMs <= 0L
+
                 if (prev == null) {
                     addedCount++
-                    toUpsert += AudioTrackEntity.fromDomain(track, indexedAtSeconds = nowSec)
-                } else if (prev.dateModified != track.dateModified || prev.hasLrcSidecar != track.hasLrcSidecar) {
+                    val enriched = enrichTrackSpecs(track)
+                    toUpsert += AudioTrackEntity.fromDomain(enriched, indexedAtSeconds = nowSec)
+                } else if (needsHeaderProbe || prev.hasLrcSidecar != track.hasLrcSidecar) {
                     updatedCount++
-                    toUpsert += AudioTrackEntity.fromDomain(track, indexedAtSeconds = nowSec)
+                    val enriched = if (needsHeaderProbe) {
+                        enrichTrackSpecs(track)
+                    } else {
+                        track.copy(
+                            sampleRate = prev.sampleRate,
+                            bitDepth = prev.bitDepth,
+                            genre = prev.genre,
+                            year = prev.year,
+                            audioMd5 = prev.audioMd5,
+                            hasCover = prev.hasCover,
+                        )
+                    }
+                    val preserved = enriched.copy(
+                        isLiked = prev.isLiked,
+                        playCount = prev.playCount,
+                        totalListenedMs = prev.totalListenedMs,
+                        skipCount = prev.skipCount,
+                        lastPlayedAtMs = prev.lastPlayedAtMs,
+                    )
+                    toUpsert += AudioTrackEntity.fromDomain(preserved, indexedAtSeconds = nowSec)
                 }
             }
 
@@ -290,10 +321,124 @@ class MediaStoreIndexer(
             folderPath = folderPath,
             albumId = albumId,
             artworkUri = artworkUri,
-            hasCover = albumId > 0L,
+            hasCover = false,
             hasLrcSidecar = lrcCandidate != null,
             lrcPath = lrcCandidate,
             audioMd5 = null,
+        )
+    }
+
+    private fun enrichTrackSpecs(track: AudioTrack): AudioTrack {
+        var sampleRate = track.sampleRate
+        var bitDepth = track.bitDepth
+        var durationMs = track.durationMs
+        var hasCover = track.hasCover
+        var audioMd5 = track.audioMd5
+        var bitrateKbps = track.bitrateKbps
+        var genre = track.genre
+        var year = track.year
+
+        val path = track.filePath
+        if (durationMs <= 0L) {
+            val probedDuration = runCatching {
+                MediaDurationResolver.resolveDurationMs(appContext, path, track.uri)
+            }.getOrDefault(0L)
+            if (probedDuration > 0L) {
+                durationMs = probedDuration
+                if (bitrateKbps <= 0 && track.fileSizeBytes > 0L) {
+                    bitrateKbps = ((track.fileSizeBytes * 8L) / durationMs).toInt()
+                }
+            }
+        }
+        if (track.format == AudioFormat.FLAC && path.isNotBlank() && !path.startsWith("content://")) {
+            val file = File(path)
+            if (file.isFile) {
+                val flacInfo = runCatching {
+                    FlacParser.parseMetadataSync(file = file, filePath = path, readCoverBytes = false)
+                }.getOrNull()
+                if (flacInfo != null && flacInfo.error == null) {
+                    if (flacInfo.sampleRate > 0) sampleRate = flacInfo.sampleRate
+                    if (flacInfo.bitDepth > 0) bitDepth = flacInfo.bitDepth
+                    if (flacInfo.bitrateKbps > 0) bitrateKbps = flacInfo.bitrateKbps
+                    hasCover = flacInfo.hasCover
+                    audioMd5 = flacInfo.audioMd5
+                }
+            }
+        }
+
+        if (sampleRate <= 0 || bitDepth <= 0) {
+            val extractor = MediaExtractor()
+            try {
+                if (track.uri.startsWith("content://")) {
+                    extractor.setDataSource(appContext, Uri.parse(track.uri), null)
+                } else if (path.isNotBlank() && File(path).isFile) {
+                    extractor.setDataSource(path)
+                }
+                for (i in 0 until extractor.trackCount) {
+                    val fmt = extractor.getTrackFormat(i)
+                    val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                    if (!mime.startsWith("audio/")) continue
+                    if (sampleRate <= 0 && fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                    if (bitDepth <= 0) {
+                        bitDepth = when {
+                            fmt.containsKey("bits-per-sample") ->
+                                fmt.getInteger("bits-per-sample").coerceIn(8, 32)
+                            fmt.containsKey(MediaFormat.KEY_PCM_ENCODING) -> when (fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
+                                android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+                                android.media.AudioFormat.ENCODING_PCM_32BIT,
+                                android.media.AudioFormat.ENCODING_PCM_FLOAT -> 32
+                                else -> 16
+                            }
+                            else -> 16
+                        }
+                    }
+                    break
+                }
+            } catch (_: Exception) {
+                // Keep defaults when container cannot be probed
+            } finally {
+                runCatching { extractor.release() }
+            }
+        }
+
+        if (genre.isBlank() || year <= 0 || !hasCover) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (track.uri.startsWith("content://")) {
+                    retriever.setDataSource(appContext, Uri.parse(track.uri))
+                } else if (path.isNotBlank() && File(path).isFile) {
+                    retriever.setDataSource(path)
+                }
+                if (genre.isBlank()) {
+                    genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                        ?.trim()
+                        .orEmpty()
+                }
+                if (year <= 0) {
+                    val rawYear = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.trim()
+                    year = rawYear?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 } ?: 0
+                }
+                if (!hasCover) {
+                    hasCover = retriever.embeddedPicture != null
+                }
+            } catch (_: Exception) {
+                // Ignore retriever errors on exotic files
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+
+        return track.copy(
+            durationMs = durationMs,
+            sampleRate = sampleRate,
+            bitDepth = bitDepth,
+            bitrateKbps = bitrateKbps,
+            hasCover = hasCover,
+            audioMd5 = audioMd5,
+            genre = genre,
+            year = year,
         )
     }
 
