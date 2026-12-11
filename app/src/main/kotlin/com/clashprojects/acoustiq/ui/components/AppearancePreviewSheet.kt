@@ -21,7 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -102,15 +105,22 @@ fun AppearancePreviewSheet(
                     style = AcoustiQTypography.ScreenTitle,
                     color = colors.textPrimary,
                 )
-                Text(
-                    text = "Done",
-                    style = AcoustiQTypography.RowTitle,
-                    color = colors.accent,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(colors.textPrimary.copy(alpha = 0.08f))
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
 
             SectionBlock(title = "THEME") {

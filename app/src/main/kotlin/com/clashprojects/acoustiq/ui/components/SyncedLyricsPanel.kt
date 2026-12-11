@@ -168,62 +168,54 @@ fun SyncedLyricsPanel(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        when (document) {
-            is LyricsDocument.Synced -> {
-                val hasWordSync = remember(document) { document.lines.any { it.words.isNotEmpty() } }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+        if (!isFullscreen) {
+            when (document) {
+                is LyricsDocument.Synced -> {
+                    val hasWordSync = remember(document) { document.lines.any { it.words.isNotEmpty() } }
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.85f)),
-                    )
-                    Text(
-                        text = if (hasWordSync) "WORD SYNC" else "LINE SYNC",
-                        style = AcoustiQTypography.PlayerSpec.copy(
-                            fontSize = 10.sp,
-                            letterSpacing = 0.8.sp,
-                        ),
-                        color = colors.textPrimary,
-                    )
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (hasWordSync) "WORD SYNC" else "LINE SYNC",
+                            style = AcoustiQTypography.DockLabel.copy(
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.7.sp,
+                            ),
+                            color = colors.textPrimary.copy(alpha = 0.92f),
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-            }
 
-            is LyricsDocument.Unsynced -> {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SyncDisabled,
-                        contentDescription = null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = "Lyrics not time-synced",
-                        style = AcoustiQTypography.PlayerSpec.copy(fontSize = 11.sp),
-                        color = colors.textSecondary,
-                    )
+                is LyricsDocument.Unsynced -> {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SyncDisabled,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "Lyrics not time-synced",
+                            style = AcoustiQTypography.PlayerSpec.copy(fontSize = 11.sp),
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-            }
 
-            is LyricsDocument.Empty -> Unit
+                is LyricsDocument.Empty -> Unit
+            }
         }
 
         when (document) {

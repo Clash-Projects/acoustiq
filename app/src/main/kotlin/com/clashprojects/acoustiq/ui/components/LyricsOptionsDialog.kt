@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FormatAlignCenter
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,12 +55,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clashprojects.acoustiq.lyrics.LyricsDocument
 import com.clashprojects.acoustiq.ui.chrome.LocalGlassMode
+import com.clashprojects.acoustiq.ui.chrome.frostedPopupSurface
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.GlassMode
+import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -81,15 +87,19 @@ fun LyricsOptionsDialog(
     onDismiss: () -> Unit,
 ) {
     val glassMode = LocalGlassMode.current
+    val baseColors = LocalAcoustiQColors.current
     val clipboard = LocalClipboardManager.current
     val isSynced = document is LyricsDocument.Synced
 
-    val panelBg = if (glassMode != GlassMode.OFF) {
-        Color(0xFF14161D).copy(alpha = 0.84f)
-    } else {
-        Color(0xFF111216)
+    val darkPopupColors = remember(baseColors) {
+        baseColors.copy(
+            isDark = true,
+            textPrimary = Color.White,
+            textSecondary = Color.White.copy(alpha = 0.64f),
+            hairline = Color.White.copy(alpha = 0.14f),
+        )
     }
-    val cardBorder = Color.White.copy(alpha = if (glassMode != GlassMode.OFF) 0.16f else 0.10f)
+    val cardBorder = Color.White.copy(alpha = if (glassMode != GlassMode.OFF) 0.16f else 0.12f)
     val inkPrimary = Color.White
     val inkSecondary = Color.White.copy(alpha = 0.64f)
     val surfaceTile = Color.White.copy(alpha = 0.08f)
@@ -139,7 +149,7 @@ fun LyricsOptionsDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.50f * alpha))
+            .background(Color.Black.copy(alpha = 0.56f * alpha))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -149,52 +159,68 @@ fun LyricsOptionsDialog(
             .padding(horizontal = 24.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 350.dp)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                }
-                .clip(RoundedCornerShape(22.dp))
-                .background(panelBg)
-                .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        CompositionLocalProvider(LocalAcoustiQColors provides darkPopupColors) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 350.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                    }
+                    .frostedPopupSurface(shape = RoundedCornerShape(22.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = "Lyrics Options",
-                    style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
-                    color = inkPrimary,
-                )
-                val tag = if (isSynced) {
-                    document.sourceLabel.uppercase()
-                } else {
-                    "UNSYNCED · ${document.sourceLabel.uppercase()}"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Lyrics Options",
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
+                            color = inkPrimary,
+                            maxLines = 1,
+                        )
+                        val syncKind = if (isSynced) "Synced" else "Unsynced"
+                        Text(
+                            text = "${document.sourceLabel} · $syncKind",
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                            color = inkSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(surfaceTile)
+                            .border(0.5.dp, cardBorder, CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = inkPrimary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
-                Text(
-                    text = tag,
-                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 10.sp),
-                    color = inkPrimary.copy(alpha = 0.88f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(surfaceTile)
-                        .border(0.5.dp, cardBorder, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                )
-            }
 
             // Text Size
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -209,7 +235,10 @@ fun LyricsOptionsDialog(
                     )
                     Text(
                         text = "${(fontScale * 100).roundToInt()}%",
-                        style = AcoustiQTypography.MonoBadge,
+                        style = AcoustiQTypography.RowTitle.copy(
+                            fontSize = 12.5.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = inkPrimary,
                     )
                 }
@@ -217,13 +246,21 @@ fun LyricsOptionsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("A", fontSize = 12.sp, color = inkSecondary)
+                    Text(
+                        text = "A",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                        color = inkSecondary,
+                    )
                     TactileFontSizeSlider(
                         value = fontScale,
                         onValueChange = onChangeFontScale,
                         modifier = Modifier.weight(1f),
                     )
-                    Text("A", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = inkPrimary)
+                    Text(
+                        text = "A",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
+                        color = inkPrimary,
+                    )
                 }
             }
 
@@ -318,7 +355,10 @@ fun LyricsOptionsDialog(
                         StepIconButton(icon = Icons.Rounded.Remove) { onAdjustOffset(-100L) }
                         Text(
                             text = if (lyricsOffsetMs == 0L) "0 ms" else "${if (lyricsOffsetMs > 0) "+" else ""}$lyricsOffsetMs ms",
-                            style = AcoustiQTypography.MonoBadge,
+                            style = AcoustiQTypography.RowTitle.copy(
+                                fontSize = 12.5.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
                             color = if (lyricsOffsetMs == 0L) inkSecondary else inkPrimary,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -361,21 +401,7 @@ fun LyricsOptionsDialog(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .clickable(onClick = onDismiss)
-                    .padding(vertical = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Done",
-                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
-                    color = Color(0xFF101114),
-                )
-            }
+        }
         }
     }
 }

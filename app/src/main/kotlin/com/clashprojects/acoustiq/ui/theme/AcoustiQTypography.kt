@@ -108,7 +108,7 @@ object AcoustiQTypography {
     )
 
     val MonoBadge = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = GsMedium,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Refresh
@@ -133,15 +134,22 @@ fun DirectoryPickerSheet(
                         color = colors.textPrimary,
                     )
                 }
-                Text(
-                    text = "Done",
-                    style = AcoustiQTypography.RowTitle,
-                    color = colors.accent,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(colors.textPrimary.copy(alpha = 0.08f))
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
 
             // Clickable breadcrumb bar

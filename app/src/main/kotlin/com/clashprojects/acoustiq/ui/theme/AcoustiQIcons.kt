@@ -478,6 +478,91 @@ object AcoustiQIcons {
         }
     }
 
+    val QualityHiRes: ImageVector by lazy {
+        vector("AcoustiQQualityHiRes") {
+            path(
+                fill = Ink,
+                pathFillType = PathFillType.EvenOdd,
+            ) {
+                // Outer rounded squircle frame
+                moveTo(6.4f, 4.2f)
+                horizontalLineTo(17.6f)
+                curveTo(19.92f, 4.2f, 21.8f, 6.08f, 21.8f, 8.4f)
+                verticalLineTo(15.6f)
+                curveTo(21.8f, 17.92f, 19.92f, 19.8f, 17.6f, 19.8f)
+                horizontalLineTo(6.4f)
+                curveTo(4.08f, 19.8f, 2.2f, 17.92f, 2.2f, 15.6f)
+                verticalLineTo(8.4f)
+                curveTo(2.2f, 6.08f, 4.08f, 4.2f, 6.4f, 4.2f)
+                close()
+                // Knocked-out 4-bar waveform with crisp sub-pixel-safe width & gaps
+                addCutoutBar(left = 5.4f, top = 9.9f, right = 7.5f, bottom = 14.1f, radius = 1.05f)
+                addCutoutBar(left = 9.1f, top = 7.2f, right = 11.2f, bottom = 16.8f, radius = 1.05f)
+                addCutoutBar(left = 12.8f, top = 8.4f, right = 14.9f, bottom = 15.6f, radius = 1.05f)
+                addCutoutBar(left = 16.5f, top = 10.4f, right = 18.6f, bottom = 13.6f, radius = 1.05f)
+            }
+        }
+    }
+
+    val QualityLossless: ImageVector by lazy {
+        vector("AcoustiQQualityLossless") {
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(6.6f, 4.5f)
+                horizontalLineTo(17.4f)
+                curveTo(19.61f, 4.5f, 21.4f, 6.29f, 21.4f, 8.5f)
+                verticalLineTo(15.5f)
+                curveTo(21.4f, 17.71f, 19.61f, 19.5f, 17.4f, 19.5f)
+                horizontalLineTo(6.6f)
+                curveTo(4.39f, 19.5f, 2.6f, 17.71f, 2.6f, 15.5f)
+                verticalLineTo(8.5f)
+                curveTo(2.6f, 6.29f, 4.39f, 4.5f, 6.6f, 4.5f)
+                close()
+            }
+            path(fill = Ink) {
+                addCutoutBar(left = 5.8f, top = 10.1f, right = 7.7f, bottom = 13.9f, radius = 0.95f)
+                addCutoutBar(left = 9.3f, top = 7.6f, right = 11.2f, bottom = 16.4f, radius = 0.95f)
+                addCutoutBar(left = 12.8f, top = 8.7f, right = 14.7f, bottom = 15.3f, radius = 0.95f)
+                addCutoutBar(left = 16.3f, top = 10.5f, right = 18.2f, bottom = 13.5f, radius = 0.95f)
+            }
+        }
+    }
+
+    val QualityStandard: ImageVector by lazy {
+        vector("AcoustiQQualityStandard") {
+            path(fill = Ink) {
+                addCutoutBar(left = 4.6f, top = 9.6f, right = 6.8f, bottom = 14.4f, radius = 1.1f)
+                addCutoutBar(left = 8.8f, top = 6.0f, right = 11.0f, bottom = 18.0f, radius = 1.1f)
+                addCutoutBar(left = 13.0f, top = 7.6f, right = 15.2f, bottom = 16.4f, radius = 1.1f)
+                addCutoutBar(left = 17.2f, top = 10.1f, right = 19.4f, bottom = 13.9f, radius = 1.1f)
+            }
+        }
+    }
+
+    private fun androidx.compose.ui.graphics.vector.PathBuilder.addCutoutBar(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        radius: Float,
+    ) {
+        val r = radius.coerceAtMost((right - left) / 2f).coerceAtMost((bottom - top) / 2f)
+        moveTo(left + r, top)
+        horizontalLineTo(right - r)
+        curveTo(right, top, right, top + r, right, top + r)
+        verticalLineTo(bottom - r)
+        curveTo(right, bottom, right - r, bottom, right - r, bottom)
+        horizontalLineTo(left + r)
+        curveTo(left, bottom, left, bottom - r, left, bottom - r)
+        verticalLineTo(top + r)
+        curveTo(left, top, left + r, top, left + r, top)
+        close()
+    }
+
     private inline fun vector(
         name: String,
         block: ImageVector.Builder.() -> Unit,

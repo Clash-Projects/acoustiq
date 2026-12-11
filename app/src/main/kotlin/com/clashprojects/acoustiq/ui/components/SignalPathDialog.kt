@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -173,25 +174,52 @@ fun SignalPathDialog(
                 ),
         ) {
             // Header
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Text(
-                    text = "Audio Pipeline",
-                    style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = verdictLine,
-                    style = AcoustiQTypography.MonoBadge,
-                    color = verdictColor,
-                    textAlign = TextAlign.Center,
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "Audio Pipeline",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = verdictLine,
+                        style = AcoustiQTypography.RowSubtitle.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = verdictColor,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(colors.textPrimary.copy(alpha = 0.08f))
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
 
             HorizontalDivider(color = colors.hairline, thickness = 0.5.dp)
@@ -312,21 +340,6 @@ fun SignalPathDialog(
                 }
             }
 
-            HorizontalDivider(color = colors.hairline, thickness = 0.5.dp)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onDismiss)
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Done",
-                    style = AcoustiQTypography.RowTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                )
-            }
         }
     }
 }
@@ -435,7 +448,10 @@ fun AudioXRayPanel(
                     metrics.hasMeasuredSamples -> "${metrics.effectiveBitDepth}-bit Active"
                     else -> "16-bit PCM"
                 },
-                style = AcoustiQTypography.MonoBadge,
+                style = AcoustiQTypography.RowTitle.copy(
+                    fontSize = 11.5.sp,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = if (metrics.isPadded16Bit) colors.suspiciousAmber else colors.genuineEmerald,
             )
         }

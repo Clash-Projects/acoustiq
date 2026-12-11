@@ -72,7 +72,8 @@ All track lists (`Library`, `Audit`, `Search`, `Queue`, `Album/Artist Detail`, `
   - Section & Row Titles use `FontWeight.w600` (`SemiBold`).
   - Descriptions, metadata, and subtitles use `FontWeight.w400` (`Regular`) in `subTextColor`.
   - Do not force `w800`/`w900` Bold on every heading or card label — reserve heavier weight strictly for top-level screen titles and large numeric telemetry readouts.
-- **Mono for Technical Telemetry Only:** Sample rates (`48.0 kHz`), bit depth (`24-bit`), bitrates (`1758 kbps`), MD5 hashes, and hardware HUD readouts use monospace (`tabularFigures`) so numbers never jitter while updating.
+- **Mono for Technical Telemetry Only:** Live-ticking timers, MD5 hashes, and numeric Audio X-Ray dB readouts use monospace (`tabularFigures`) so numbers never jitter while updating. General UI badges, track specs, folder paths, and dialog percentages use `Google Sans Flex` with `tnum` (`fontFeatureSettings = "tnum"`).
+- **Zero Teleportation / Zero Flash-Pop (Motion Invariant):** Whenever an existing UI element changes alignment/slot, enters/exits, or swaps with another control, animate the transition smoothly (progress-driven alpha/scale/slide, `AnimatedVisibility`, or `animateDpAsState`). Never switch layout `Arrangement` or toggle nested visibility on a raw boolean mid-transition.
 - **Zero Emojis, Zero AI-Copy, Zero Redundant Icons:**
   - **Zero emojis anywhere in app UI** (no emojis in titles, cards, buttons, snackbars, or dialogs).
   - **Zero AI-ish marketing copy** (no promo feature cards on empty states, no inflated buzzwords — crisp, direct labels like `FLAC · 24/96`, `USB Direct`, `AAudio Mixer`).
