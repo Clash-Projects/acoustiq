@@ -92,8 +92,12 @@ class DockScrollState {
     private var accumDelta = 0f
 
     val nestedScrollConnection = object : NestedScrollConnection {
-        override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: NestedScrollSource): androidx.compose.ui.geometry.Offset {
-            val dy = available.y
+        override fun onPostScroll(
+            consumed: androidx.compose.ui.geometry.Offset,
+            available: androidx.compose.ui.geometry.Offset,
+            source: NestedScrollSource,
+        ): androidx.compose.ui.geometry.Offset {
+            val dy = consumed.y
             if (abs(dy) < 0.5f) return androidx.compose.ui.geometry.Offset.Zero
 
             if ((accumDelta > 0 && dy < 0) || (accumDelta < 0 && dy > 0)) {

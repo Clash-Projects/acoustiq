@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -200,15 +201,22 @@ fun AcoustiQAppShell(
             }
         }
     }
+    val dockScrollState = remember { DockScrollState() }
     val topBlurFraction by animateFloatAsState(
         targetValue = rawScrollBlurFraction,
         label = "topEdgeBlurFraction",
+    )
+    val settingsHeaderVisible = detailRoute == null &&
+        !isSearchActive &&
+        (rawScrollBlurFraction < 0.25f || !dockScrollState.folded)
+    val settingsReveal by animateFloatAsState(
+        targetValue = if (settingsHeaderVisible) 1f else 0f,
+        label = "settingsHeaderReveal",
     )
 
     val glassActive = appearance.isLiquidGlass && isLiquidGlassSupported()
     val backdrop = rememberLayerBackdrop()
     val playerBackdrop = rememberLayerBackdrop()
-    val dockScrollState = remember { DockScrollState() }
 
     val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -519,7 +527,7 @@ fun AcoustiQAppShell(
             ProgressiveEdgeScrim(
                 enabled = appearance.progressiveBlurEnabled,
                 isTop = true,
-                height = statusTopDp + 52.dp,
+                height = statusTopDp + 58.dp,
                 glassMode = appearance.glassMode,
                 topBlurFraction = topBlurFraction,
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -532,7 +540,7 @@ fun AcoustiQAppShell(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
 
-            if (detailRoute == null && !isSearchActive) {
+            if (settingsReveal > 0.02f) {
                 AcoustiQChromeCircleButton(
                     onClick = { showSettingsSheet = true },
                     glassMode = appearance.glassMode,
@@ -540,7 +548,11 @@ fun AcoustiQAppShell(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
-                        .padding(top = 10.dp, end = 18.dp),
+                        .padding(top = 10.dp, end = 18.dp)
+                        .graphicsLayer {
+                            alpha = settingsReveal
+                            translationY = -(1f - settingsReveal) * 14.dp.toPx()
+                        },
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,

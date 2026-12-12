@@ -59,29 +59,34 @@ object DirectoryBrowser {
             .filter { !it.name.startsWith(".") }
 
         val folders = children
-            .filter { it.isDirectory && it.canRead() }
+            .filter { it.isDirectory && it.canRead() && !it.name.equals("Android", ignoreCase = true) }
             .sortedBy { it.name.lowercase(Locale.US) }
-            .map { sub ->
+            .mapNotNull { sub ->
                 val subFiles = sub.listFiles().orEmpty()
                 val audioCount = subFiles.count { f ->
-                    f.isFile && f.extension.lowercase(Locale.US) in audioExtensions
+                    f.isFile && isRelevantFile(f, includePlaylists)
                 }
-                val dirCount = subFiles.count { f -> f.isDirectory && !f.name.startsWith(".") }
-                DirectoryEntry(
-                    path = sub.absolutePath,
-                    name = sub.name,
-                    isDirectory = true,
-                    audioFileCount = audioCount,
-                    subFolderCount = dirCount,
-                )
+                val relevantSubDirs = subFiles.count { f ->
+                    f.isDirectory &&
+                        !f.name.startsWith(".") &&
+                        f.canRead() &&
+                        containsRelevantContent(f, includePlaylists, maxDepth = 2)
+                }
+                if (audioCount == 0 && relevantSubDirs == 0) {
+                    null
+                } else {
+                    DirectoryEntry(
+                        path = sub.absolutePath,
+                        name = sub.name,
+                        isDirectory = true,
+                        audioFileCount = audioCount,
+                        subFolderCount = relevantSubDirs,
+                    )
+                }
             }
 
         val files = children
-            .filter { f ->
-                if (!f.isFile) return@filter false
-                val ext = f.extension.lowercase(Locale.US)
-                ext in audioExtensions || (includePlaylists && (ext == "m3u" || ext == "m3u8"))
-            }
+            .filter { f -> f.isFile && isRelevantFile(f, includePlaylists) }
             .sortedBy { it.name.lowercase(Locale.US) }
             .map { file ->
                 DirectoryEntry(
@@ -98,5 +103,22 @@ object DirectoryBrowser {
             entries = folders + files,
             canRead = true,
         )
+    }
+
+    private fun isRelevantFile(file: File, includePlaylists: Boolean): Boolean {
+        val ext = file.extension.lowercase(Locale.US)
+        return ext in audioExtensions || (includePlaylists && (ext == "m3u" || ext == "m3u8"))
+    }
+
+    private fun containsRelevantContent(dir: File, includePlaylists: Boolean, maxDepth: Int): Boolean {
+        if (!dir.isDirectory || !dir.canRead() || dir.name.startsWith(".")) return false
+        val children = dir.listFiles() ?: return false
+        if (children.any { it.isFile && isRelevantFile(it, includePlaylists) }) return true
+        if (maxDepth <= 0) return false
+        return children.any { sub ->
+            sub.isDirectory &&
+                !sub.name.startsWith(".") &&
+                containsRelevantContent(sub, includePlaylists, maxDepth - 1)
+        }
     }
 }

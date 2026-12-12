@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,10 +90,15 @@ fun HomeScreen(
     val signalPath by controller.signalPath.collectAsStateWithLifecycle()
 
     val albums = remember(tracks) { LibraryOrganizer.buildAlbums(tracks) }
-    val health = remember(tracks) { LibraryOrganizer.computeHealth(tracks) }
     val likedTracks = remember(tracks) { tracks.filter { it.isLiked } }
-    val mixFeed = remember(tracks, currentTrack?.id) {
-        OfflineRecommendationEngine.buildHomeFeed(tracks, currentTrack)
+    // Session-stable Home feed: rebuild only when library track membership changes,
+    // never mutating or removing visible items mid-session on play/history updates.
+    val feedTrackIds = remember(tracks) { tracks.map { it.id } }
+    val mixFeed = remember(feedTrackIds) {
+        OfflineRecommendationEngine.buildHomeFeed(tracks, currentTrack = null)
+    }
+    val lastSessionTrack = remember(tracks) {
+        tracks.filter { it.lastPlayedAtMs > 0L }.maxByOrNull { it.lastPlayedAtMs }
     }
     val recentAlbums = remember(albums) {
         albums.sortedByDescending { album -> album.tracks.maxOfOrNull { it.dateModified } ?: 0L }.take(10)
@@ -104,6 +108,10 @@ fun HomeScreen(
     }
 
     val cardSize = if (widthClass.isTabletOrWide) 152.dp else 134.dp
+    val quickPickColumns = remember(mixFeed.quickPicks) {
+        mixFeed.quickPicks.chunked(3)
+    }
+    val quickPickColumnWidth = if (widthClass.isTabletOrWide) 280.dp else 252.dp
 
     LazyColumn(
         state = listState,
@@ -166,8 +174,8 @@ fun HomeScreen(
             }
         }
 
-        // Continue Listening ONLY when paused/resumable (never duplicate active Mini-Player)
-        if (currentTrack != null && !isPlaying) {
+        // Continue Listening ONLY on cold-start when Mini-Player is absent (never duplicate Mini-Player)
+        if (currentTrack == null && lastSessionTrack != null) {
             item {
                 Row(
                     modifier = Modifier
@@ -175,7 +183,9 @@ fun HomeScreen(
                         .padding(horizontal = 20.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.surface)
-                        .clickable(onClick = onOpenNowPlaying)
+                        .clickable {
+                            onPlayTracks(listOf(lastSessionTrack), 0, false)
+                        }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,9 +204,9 @@ fun HomeScreen(
                             modifier = Modifier.size(22.dp),
                         )
                         AsyncImage(
-                            model = currentTrack.toArtworkModel(),
+                            model = lastSessionTrack.toArtworkModel(),
                             imageLoader = imageLoader,
-                            contentDescription = currentTrack.album,
+                            contentDescription = lastSessionTrack.album,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -211,14 +221,14 @@ fun HomeScreen(
                             color = colors.accent,
                         )
                         Text(
-                            text = currentTrack.title,
+                            text = lastSessionTrack.title,
                             style = AcoustiQTypography.RowTitle,
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = currentTrack.artist,
+                            text = lastSessionTrack.artist,
                             style = AcoustiQTypography.RowSubtitle,
                             color = colors.textSecondary,
                             maxLines = 1,
@@ -230,7 +240,7 @@ fun HomeScreen(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(colors.accent)
-                            .clickable { controller.togglePlayPause() },
+                            .clickable { onPlayTracks(listOf(lastSessionTrack), 0, false) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -311,66 +321,29 @@ fun HomeScreen(
                 }
             }
 
-            // Sleek Lossless Proportion Strip
-            if (health.totalCount > 0) {
+            // Compact Quick Picks Song Shelf (3-row horizontal columns, distinct from album cards)
+            if (quickPickColumns.isNotEmpty()) {
                 item {
-                    val losslessRatio = (health.losslessCount.toFloat() / health.totalCount.toFloat()).coerceIn(0f, 1f)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "LIBRARY INTEGRITY",
-                                style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
-                                color = colors.textSecondary,
-                            )
-                            Text(
-                                text = "${health.losslessCount} lossless · ${health.lossyCount} lossy",
-                                style = AcoustiQTypography.MonoBadge,
-                                color = colors.textSecondary,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(colors.hairline),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(losslessRatio)
-                                    .background(colors.genuineEmerald),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Quick Picks (Offline Taste Scoring)
-            if (mixFeed.quickPicks.isNotEmpty()) {
-                item {
-                    SectionHeading(title = "QUICK PICKS", modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
+                    SectionHeading(title = "QUICK PICKS", modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        itemsIndexed(mixFeed.quickPicks, key = { _, t -> "qp_${t.id}" }) { idx, track ->
-                            BorderlessArtTile(
-                                title = track.title,
-                                subtitle = track.artist,
-                                artTrack = track,
-                                size = cardSize,
-                                imageLoader = imageLoader,
-                                onClick = { onPlayTracks(mixFeed.quickPicks, idx, false) },
-                            )
+                        itemsIndexed(quickPickColumns, key = { colIdx, _ -> "qp_col_$colIdx" }) { colIdx, columnTracks ->
+                            Column(
+                                modifier = Modifier.width(quickPickColumnWidth),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                columnTracks.forEachIndexed { rowIdx, track ->
+                                    val flatIndex = colIdx * 3 + rowIdx
+                                    CompactQuickPickRow(
+                                        track = track,
+                                        isCurrentTrack = currentTrack?.id == track.id,
+                                        imageLoader = imageLoader,
+                                        onClick = { onPlayTracks(mixFeed.quickPicks, flatIndex, false) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -499,6 +472,66 @@ private fun QuickAccessTile(
 }
 
 @Composable
+private fun CompactQuickPickRow(
+    track: AudioTrack,
+    isCurrentTrack: Boolean,
+    imageLoader: coil.ImageLoader,
+    onClick: () -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(colors.surfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Album,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+            AsyncImage(
+                model = track.toArtworkModel(),
+                imageLoader = imageLoader,
+                contentDescription = track.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = track.title,
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                color = if (isCurrentTrack) colors.accent else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artist,
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun BorderlessArtTile(
     title: String,
     subtitle: String,
@@ -512,9 +545,8 @@ private fun BorderlessArtTile(
     Column(
         modifier = Modifier
             .width(size)
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             modifier = Modifier
@@ -540,19 +572,21 @@ private fun BorderlessArtTile(
                 )
             }
         }
-        Text(
-            text = title,
-            style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = subtitle,
-            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
-            color = colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

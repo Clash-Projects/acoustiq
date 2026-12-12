@@ -217,13 +217,14 @@ fun QueueListContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Dedicated vertical drag handle (`=`) for instant one-finger reorder
+                val currentIdx by rememberUpdatedState(idx)
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .pointerInput(track.id, idx) {
+                        .pointerInput(track.id) {
                             detectVerticalDragGestures(
                                 onDragStart = {
-                                    draggingIndex = idx
+                                    draggingIndex = currentIdx
                                     dragTranslationY = 0f
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 },
@@ -260,6 +261,10 @@ fun QueueListContent(
                                         dragTranslationY += rowHeight
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
+                                    val updatedIdx = draggingIndex
+                                    val minY = if (updatedIdx <= 0) 0f else -(rowHeight * 1.1f)
+                                    val maxY = if (updatedIdx >= latestItemsSize - 1) 0f else (rowHeight * 1.1f)
+                                    dragTranslationY = dragTranslationY.coerceIn(minY, maxY)
                                 },
                             )
                         },

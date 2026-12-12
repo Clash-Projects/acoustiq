@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -46,11 +47,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.ui.chrome.formatTimeMmSs
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 
 /**
  * Uniform flat zero-blur list row obeying ui-invariants.md Section 3:
@@ -70,6 +73,7 @@ fun TrackListRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAcoustiQColors.current
+    val widthClass = LocalWindowWidthClass.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
@@ -81,16 +85,26 @@ fun TrackListRow(
         label = "trackRowScale",
     )
 
-    val specToken = remember(track.id, track.format, track.sampleRate, track.bitDepth, track.durationMs) {
-        val duration = if (track.durationMs > 0L) formatTimeMmSs(track.durationMs) else ""
-        when {
-            track.format.isLossless && (track.bitDepth > 16 || track.sampleRate > 48_000) ->
-                if (duration.isNotEmpty()) "${track.format.label} ${track.bitDepth}/${track.sampleRate / 1000}k · $duration"
-                else "${track.format.label} ${track.bitDepth}/${track.sampleRate / 1000}k"
-            duration.isNotEmpty() -> "${track.format.label} · $duration"
-            else -> track.format.label
+    val showDetailedSpecs = widthClass.isTabletOrWide
+    val specChipLabel = remember(track.id, track.format, track.sampleRate, track.bitDepth, track.bitrateKbps, showDetailedSpecs) {
+        if (!showDetailedSpecs) {
+            track.format.label
+        } else {
+            when {
+                track.format.isLossless && track.sampleRate > 0 -> {
+                    val bits = if (track.bitDepth > 0) track.bitDepth else 16
+                    "${track.format.label} $bits/${track.sampleRate / 1000}k"
+                }
+                !track.format.isLossless && track.bitrateKbps > 0 ->
+                    "${track.format.label} ${track.bitrateKbps}k"
+                else -> track.format.label
+            }
         }
     }
+    val durationLabel = remember(track.id, track.durationMs) {
+        if (track.durationMs > 0L) formatTimeMmSs(track.durationMs) else ""
+    }
+    val isHiResSpec = track.format.isLossless && (track.bitDepth > 16 || track.sampleRate > 48_000)
 
     Column(
         modifier = modifier
@@ -175,13 +189,31 @@ fun TrackListRow(
                 )
             }
 
-            Text(
-                text = specToken,
-                style = AcoustiQTypography.MonoBadge,
-                color = colors.textSecondary,
-                maxLines = 1,
+            Row(
                 modifier = Modifier.padding(start = 8.dp),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = specChipLabel,
+                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 10.5.sp),
+                    color = if (isHiResSpec) colors.textPrimary.copy(alpha = 0.88f) else colors.textSecondary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.surfaceElevated)
+                        .border(0.5.dp, colors.hairline, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                if (durationLabel.isNotEmpty()) {
+                    Text(
+                        text = durationLabel,
+                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp),
+                        color = colors.textSecondary.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
+            }
 
             IconButton(
                 onClick = { onOptionsClick?.invoke() ?: onClick() },

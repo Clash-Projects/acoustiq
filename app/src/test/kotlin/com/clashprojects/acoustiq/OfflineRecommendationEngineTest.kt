@@ -124,6 +124,20 @@ class OfflineRecommendationEngineTest {
     }
 
     @Test
+    fun becauseYouListenToStaysAnchoredOnListeningHistoryAcrossTrackChanges() {
+        val now = 1_750_000_000_000L
+        val fav1 = track(1L, "Fav 1", "Top History Artist", playCount = 8, totalListenedMs = 900_000L, isLiked = true)
+        val fav2 = track(2L, "Fav 2", "Top History Artist", playCount = 4, totalListenedMs = 400_000L)
+        val other = track(3L, "Other", "Random Current Artist", playCount = 0)
+
+        val feedIdle = OfflineRecommendationEngine.buildHomeFeed(listOf(fav1, fav2, other), currentTrack = null, nowMs = now)
+        val feedPlayingOther = OfflineRecommendationEngine.buildHomeFeed(listOf(fav1, fav2, other), currentTrack = other, nowMs = now)
+
+        assertEquals("Top History Artist", feedIdle.becauseArtistName)
+        assertEquals("Top History Artist", feedPlayingOther.becauseArtistName)
+    }
+
+    @Test
     fun upNextMixMatchesCollaborationsAndExcludesSeed() {
         val seed = track(1L, "Seed Track", "Artist X, Artist Y", genre = "Indie", year = 2023)
         val collab = track(2L, "Collab", "Artist Y", genre = "Indie", year = 2022)

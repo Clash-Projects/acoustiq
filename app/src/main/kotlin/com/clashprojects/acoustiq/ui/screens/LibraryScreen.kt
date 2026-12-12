@@ -716,9 +716,7 @@ private fun AlbumGridCard(
 ) {
     val colors = LocalAcoustiQColors.current
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(

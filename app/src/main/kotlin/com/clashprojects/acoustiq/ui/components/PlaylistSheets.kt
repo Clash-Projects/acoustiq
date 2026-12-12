@@ -120,13 +120,14 @@ fun EditPlaylistMetadataDialog(
     var name by remember(playlist.id) { mutableStateOf(playlist.name) }
     var description by remember(playlist.id) { mutableStateOf(playlist.description) }
     var coverUri by remember(playlist.id) { mutableStateOf(playlist.coverUri) }
+    var pendingCropUri by remember(playlist.id) { mutableStateOf<Uri?>(null) }
     val canSave = name.trim().isNotEmpty()
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            coverUri = uri.toString()
+            pendingCropUri = uri
         }
     }
 
@@ -224,6 +225,19 @@ fun EditPlaylistMetadataDialog(
             }
         },
     )
+
+    pendingCropUri?.let { cropUri ->
+        ImageCropperDialog(
+            sourceUri = cropUri,
+            title = "Crop Playlist Cover",
+            circleGuide = false,
+            onCropped = { cropped ->
+                coverUri = cropped.toString()
+                pendingCropUri = null
+            },
+            onDismiss = { pendingCropUri = null },
+        )
+    }
 }
 
 @Composable

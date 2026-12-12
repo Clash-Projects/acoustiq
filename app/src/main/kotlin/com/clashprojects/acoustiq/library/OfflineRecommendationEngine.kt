@@ -103,8 +103,8 @@ object OfflineRecommendationEngine {
 
         val quickPicks = capPerArtist(scored, limit = 12, maxPerArtist = ARTIST_CAP)
 
-        // Anchor "Because you listen to X" on highest-affinity artist or current artist
-        val anchorArtist = pickAnchorArtist(deduped, currentTrack, artistAffinity)
+        // Anchor "Because you listen to X" strictly on listening history (stable across track taps)
+        val anchorArtist = pickAnchorArtist(deduped, artistAffinity)
         val anchorTracks = if (anchorArtist != null) {
             val anchorLower = anchorArtist.lowercase(Locale.US)
             val related = deduped.filter { t ->
@@ -205,12 +205,8 @@ object OfflineRecommendationEngine {
 
     private fun pickAnchorArtist(
         tracks: List<AudioTrack>,
-        currentTrack: AudioTrack?,
         artistAffinity: Map<String, Float>,
     ): String? {
-        if (currentTrack != null && !currentTrack.artist.equals("Unknown Artist", ignoreCase = true)) {
-            return currentTrack.artist.substringBefore(",").trim()
-        }
         val topKey = artistAffinity.maxByOrNull { it.value }?.key
         if (topKey != null) {
             return tracks.firstOrNull { normalizeToken(it.artist) == topKey }
