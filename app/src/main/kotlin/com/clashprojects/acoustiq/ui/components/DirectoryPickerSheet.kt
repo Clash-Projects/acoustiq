@@ -37,13 +37,10 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,8 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,7 +72,6 @@ import java.io.File
  * In-app filesystem folder browser with clickable breadcrumbs, persistent scan status banner
  * (never auto-closes on scan), explicit Android SAF "System Files" button, and `.m3u` import.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DirectoryPickerSheet(
     scanState: ScanState = ScanState.Idle,
@@ -82,7 +81,6 @@ fun DirectoryPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentPath by remember { mutableStateOf(DirectoryBrowser.defaultRootPath()) }
     val listing = remember(currentPath) { DirectoryBrowser.listDirectory(currentPath) }
 
@@ -90,18 +88,13 @@ fun DirectoryPickerSheet(
         buildBreadcrumbs(currentPath)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    AcoustiQModalSheet(
+        onDismiss = onDismiss,
+        maxWidth = 540.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .guardSheetFromContentTouches(sheetState)
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -300,7 +293,7 @@ fun DirectoryPickerSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (!listing.canRead) "Folder inaccessible — use System Files" else "No audio folders or playlists here",
+                        text = if (!listing.canRead) "Folder inaccessible. Use System Files." else "No audio folders or playlists here",
                         style = AcoustiQTypography.RowSubtitle,
                         color = colors.textSecondary,
                     )
@@ -392,141 +385,105 @@ private fun buildBreadcrumbs(path: String): List<Pair<String, String>> {
 }
 
 /**
- * Frosted floating popover for Library sort & format filter.
+ * Frosted floating popover for Library sort & format filter, anchored under the Sort chip.
  */
 @Composable
 fun SortFilterSheet(
     sortOption: LibrarySortOption,
     ascending: Boolean,
     formatFilter: LibraryFormatFilter,
+    anchorBounds: Rect? = null,
     showFormatFilter: Boolean = true,
     onSelectSort: (LibrarySortOption, Boolean) -> Unit,
     onSelectFormatFilter: (LibraryFormatFilter) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
-    val enterScale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.94f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
-        label = "sortMenuScale",
-    )
-    val enterAlpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
-        label = "sortMenuAlpha",
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.48f * enterAlpha))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
-        contentAlignment = Alignment.Center,
+    AnchoredFrostPopover(
+        anchorBoundsInWindow = anchorBounds,
+        onDismiss = onDismiss,
+        width = 256.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 330.dp)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = enterScale
-                    scaleY = enterScale
-                    alpha = enterAlpha
-                }
-                .frostedPopupSurface(shape = RoundedCornerShape(20.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
+        Text(
+            text = "Sort by",
+            style = AcoustiQTypography.SectionHeader.copy(fontSize = 11.5.sp),
+            color = colors.textSecondary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        LibrarySortOption.entries.forEach { option ->
+            val selected = option == sortOption
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable {
+                        val nextAsc = if (selected) !ascending else (option != LibrarySortOption.DATE_ADDED && option != LibrarySortOption.QUALITY)
+                        onSelectSort(option, nextAsc)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = option.label,
+                    style = AcoustiQTypography.RowTitle.copy(
+                        fontSize = 14.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = if (selected) colors.accent else colors.textPrimary,
                 )
-                .padding(vertical = 8.dp),
-        ) {
-            Text(
-                text = "SORT BY",
-                style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
-                color = colors.textSecondary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                if (selected) {
+                    Icon(
+                        imageVector = if (ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                        contentDescription = if (ascending) "Ascending" else "Descending",
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+
+        if (showFormatFilter) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                color = colors.hairline,
+                thickness = 0.5.dp,
             )
-            LibrarySortOption.entries.forEach { option ->
-                val selected = option == sortOption
+            Text(
+                text = "Format",
+                style = AcoustiQTypography.SectionHeader.copy(fontSize = 11.5.sp),
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            LibraryFormatFilter.entries.forEach { filter ->
+                val selected = filter == formatFilter
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerHoverIcon(PointerIcon.Hand)
                         .clickable {
-                            val nextAsc = if (selected) !ascending else (option != LibrarySortOption.DATE_ADDED && option != LibrarySortOption.QUALITY)
-                            onSelectSort(option, nextAsc)
+                            onSelectFormatFilter(filter)
+                            onDismiss()
                         }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = option.label,
+                        text = filter.label,
                         style = AcoustiQTypography.RowTitle.copy(
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
                         color = if (selected) colors.accent else colors.textPrimary,
                     )
                     if (selected) {
                         Icon(
-                            imageVector = if (ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
-                            contentDescription = if (ascending) "Ascending" else "Descending",
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
                             tint = colors.accent,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                    }
-                }
-            }
-
-            if (showFormatFilter) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    color = colors.hairline,
-                    thickness = 0.5.dp,
-                )
-                Text(
-                    text = "FORMAT FILTER",
-                    style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-                LibraryFormatFilter.entries.forEach { filter ->
-                    val selected = filter == formatFilter
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onSelectFormatFilter(filter)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = filter.label,
-                            style = AcoustiQTypography.RowTitle.copy(
-                                fontSize = 14.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            ),
-                            color = if (selected) colors.accent else colors.textPrimary,
-                        )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
                     }
                 }
             }

@@ -102,8 +102,8 @@ data class SignalPathReport(
 /**
  * Evaluates an honest end-to-end audio signal chain.
  *
- * Rules borrowed and unified across LastWave, Tryptify, BitChord, and ClashPlayer:
- * 1. Unknown telemetry always renders [EM_DASH] — never invented numbers.
+ * Rules:
+ * 1. Unknown telemetry always renders [EM_DASH] rather than invented numbers.
  * 2. [SignalPathVerdict.BIT_PERFECT] requires USB Direct exclusive output with clock lock,
  *    no resampling, no active DSP/EQ, unity app gain, and non-upscaled lossless source.
  * 3. Internal Oboe MMAP bypasses Android's mixer -> [SignalPathVerdict.DIRECT_TO_HAL], NOT Bit-Perfect,
@@ -159,9 +159,9 @@ object SignalPathEvaluator {
                     },
                     detail = when {
                         !srcKnown -> "No active audio stream"
-                        input.isAuditUpscaledSuspect -> "Audited lossy upscale inside lossless container"
-                        input.isLosslessSource -> "${input.channelCount} ch lossless container"
-                        else -> "${input.channelCount} ch lossy source"
+                        input.isAuditUpscaledSuspect -> "Upscaled from lossy source"
+                        input.isLosslessSource -> "${input.channelCount} ch lossless"
+                        else -> "${input.channelCount} ch lossy"
                     },
                     state = when {
                         !srcKnown -> StageState.UNKNOWN
@@ -179,33 +179,33 @@ object SignalPathEvaluator {
                     title = "Decoder",
                     value = input.decoderName?.takeIf { it.isNotBlank() } ?: EM_DASH,
                     detail = input.decodedEncodingLabel?.takeIf { it.isNotBlank() }
-                        ?: "Output encoding unprobed",
+                        ?: "Encoding unknown",
                     state = if (input.decoderName.isNullOrBlank()) StageState.UNKNOWN else StageState.PASSED,
                 )
             )
 
-            // 3. Live PCM Audio X-Ray
+            // 3. Live PCM Bit Depth Check
             val xray = input.xRayMetrics
             add(
                 SignalStage(
                     kind = SignalStageKind.AUDIO_XRAY,
-                    title = "PCM X-Ray",
+                    title = "Bit Check",
                     value = when {
                         xray == null -> EM_DASH
-                        xray.hasMeasuredSamples && xray.isPadded16Bit -> "Padded 16-bit (in 24-bit)"
-                        xray.hasMeasuredSamples -> "Active ${xray.effectiveBitDepth}-bit PCM"
-                        xray.hasDynamicsSample -> "16-bit Int PCM"
+                        xray.hasMeasuredSamples && xray.isPadded16Bit -> "Padded 16-bit"
+                        xray.hasMeasuredSamples -> "True ${xray.effectiveBitDepth}-bit PCM"
+                        xray.hasDynamicsSample -> "16-bit PCM"
                         else -> EM_DASH
                     },
                     detail = when {
                         xray == null || (!xray.hasMeasuredSamples && !xray.hasDynamicsSample) ->
-                            "Measuring decoded PCM stream"
+                            "Checking audio depth"
                         xray.hasMeasuredSamples && xray.isPadded16Bit ->
-                            "Bottom 8 LSB bits zeroed · Crest ${formatOneDecimal(xray.crestFactorDb)} dB"
+                            "16-bit audio padded into 24-bit"
                         xray.hasMeasuredSamples ->
-                            "SNR ~${xray.theoreticalSnrDb.toInt()} dBFS · Crest ${formatOneDecimal(xray.crestFactorDb)} dB"
+                            "Real ${xray.effectiveBitDepth}-bit detail (${formatOneDecimal(xray.crestFactorDb)} dB range)"
                         else ->
-                            "Crest ${formatOneDecimal(xray.crestFactorDb)} dB · LSB analysis needs >=24-bit decoder"
+                            "Standard 16-bit audio (${formatOneDecimal(xray.crestFactorDb)} dB range)"
                     },
                     state = when {
                         xray == null || (!xray.hasMeasuredSamples && !xray.hasDynamicsSample) -> StageState.UNKNOWN
@@ -228,7 +228,7 @@ object SignalPathEvaluator {
                     },
                     detail = when {
                         !srcKnown || !rateKnown -> "Rate match unknown"
-                        !resampled -> "Source clock matches output stream 1:1"
+                        !resampled -> "Sample rate matches output"
                         else -> "Sample rate conversion active"
                     },
                     state = when {
@@ -246,7 +246,7 @@ object SignalPathEvaluator {
                     title = "DSP",
                     value = if (input.dspActive) (input.dspSummary ?: "Active") else "Bypassed",
                     detail = if (input.dspActive) {
-                        "User DSP alters PCM samples"
+                        "EQ or effects active"
                     } else {
                         "No EQ, ReplayGain, or crossfeed applied"
                     },
@@ -280,12 +280,12 @@ object SignalPathEvaluator {
                     title = "Gain & Volume",
                     value = volValue,
                     detail = when {
-                        !unityAppGain -> "Audio focus ducking or software fade active"
-                        input.isUsbDirectActive && input.isUsbHardwareVolume -> "DAC Feature Unit handles attenuation cleanly"
-                        input.isUsbDirectActive -> "Host software gain scaling active"
+                        !unityAppGain -> "System or fade attenuation active"
+                        input.isUsbDirectActive && input.isUsbHardwareVolume -> "USB DAC hardware volume active"
+                        input.isUsbDirectActive -> "Software volume scaling active"
                         !sysVolKnown -> "System volume level unknown"
-                        sysVolAtMax || input.systemVolumeFixed -> "Unity digital ceiling before mixer/HAL"
-                        else -> "Android digital volume attenuation active"
+                        sysVolAtMax || input.systemVolumeFixed -> "Full digital output level"
+                        else -> "System digital volume active"
                     },
                     state = volState,
                 )

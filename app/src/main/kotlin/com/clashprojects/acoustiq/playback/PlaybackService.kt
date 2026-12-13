@@ -213,9 +213,16 @@ class PlaybackService : Service() {
             )
             .addCustomAction(
                 PlaybackNotificationManager.ACTION_CYCLE_REPEAT,
-                "Repeat",
-                if (repeatMode == RepeatMode.ONE) com.clashprojects.acoustiq.R.drawable.ic_media_repeat_one
-                else com.clashprojects.acoustiq.R.drawable.ic_media_repeat,
+                when (repeatMode) {
+                    RepeatMode.OFF -> "Repeat Off"
+                    RepeatMode.ALL -> "Repeat All"
+                    RepeatMode.ONE -> "Repeat One"
+                },
+                when (repeatMode) {
+                    RepeatMode.OFF -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat_off
+                    RepeatMode.ALL -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat
+                    RepeatMode.ONE -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat_one
+                },
             )
         mediaSession.setPlaybackState(stateBuilder.build())
         mediaSession.isActive = snap.isPlaying || snap.isPaused

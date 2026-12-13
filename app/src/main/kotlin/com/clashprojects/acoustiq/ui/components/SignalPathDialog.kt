@@ -1,11 +1,6 @@
 package com.clashprojects.acoustiq.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,9 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Output
@@ -42,9 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,112 +45,85 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.clashprojects.acoustiq.playback.AudioXRayMetrics
+import com.clashprojects.acoustiq.playback.EM_DASH
 import com.clashprojects.acoustiq.playback.SignalPathReport
 import com.clashprojects.acoustiq.playback.SignalPathVerdict
 import com.clashprojects.acoustiq.playback.SignalStage
 import com.clashprojects.acoustiq.playback.SignalStageKind
+import com.clashprojects.acoustiq.playback.StageState
 import com.clashprojects.acoustiq.ui.chrome.frostedPopupSurface
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
-import kotlinx.coroutines.isActive
-import kotlin.math.abs
 
 /**
- * Centered frosted Audio Pipeline modal with monochrome stage badges, animated timeline flow
- * pulse during active playback, honest bit-exact verdict, and collapsible live Audio X-Ray.
+ * AcoustiQ Signal Path inspection popup:
+ * displays an honest verdict card with aligned hardware telemetry, a clean connected stage rail,
+ * collapsible Bit Depth Check diagnostics, and a quick link into the Inspect tab.
  */
 @Composable
 fun SignalPathDialog(
     signalPath: SignalPathReport,
     isPlaying: Boolean = true,
     xRayMetrics: AudioXRayMetrics? = null,
+    onInspectTrack: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val density = LocalDensity.current
-
-    var appeared by remember { mutableStateOf(false) }
-    var showXRayExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
-    val scale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.94f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
-        label = "pipelineScale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
-        label = "pipelineAlpha",
-    )
-
-    val flowAlpha by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = tween(durationMillis = 360),
-        label = "pipelineFlowAlpha",
-    )
-    var pulseProgress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) {
-            pulseProgress = 0f
-            return@LaunchedEffect
-        }
-        val anim = Animatable(0f)
-        while (isActive) {
-            anim.snapTo(0f)
-            anim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 2400, easing = LinearEasing),
-            ) {
-                pulseProgress = value
-            }
-        }
-    }
+    val overlayActive = LocalOverlayActive.current
+    val progress = rememberOverlayProgress()
+    val scale = lerp(0.94f, 1f, progress)
+    val alpha = progress.coerceIn(0f, 1f)
+    BackHandler(enabled = overlayActive, onBack = onDismiss)
 
     var columnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val stageCenters = remember { mutableStateMapOf<Int, Offset>() }
-    val interactionRadiusPx = with(density) { 26.dp.toPx() }
 
-    val verdictLine = when (signalPath.verdict) {
-        SignalPathVerdict.BIT_PERFECT -> "Bit-Exact · ${signalPath.outputBitDepth}-bit / ${signalPath.outputRateHz / 1000.0} kHz"
-        SignalPathVerdict.DIRECT_TO_HAL -> "Direct HAL · ${signalPath.outputBitDepth}-bit / ${signalPath.outputRateHz / 1000.0} kHz"
-        SignalPathVerdict.MIXED_OR_LOSSY -> "System Mixer · ${signalPath.outputBitDepth}-bit / ${signalPath.outputRateHz / 1000.0} kHz"
+    val verdictTitle = when (signalPath.verdict) {
+        SignalPathVerdict.BIT_PERFECT -> "Bit-Exact"
+        SignalPathVerdict.DIRECT_TO_HAL -> "Direct HAL"
+        SignalPathVerdict.MIXED_OR_LOSSY -> "System Mixer"
     }
     val verdictColor = when (signalPath.verdict) {
         SignalPathVerdict.BIT_PERFECT -> colors.genuineEmerald
         SignalPathVerdict.DIRECT_TO_HAL -> colors.accent
         SignalPathVerdict.MIXED_OR_LOSSY -> colors.textSecondary
     }
+    val outputRateLabel = if (signalPath.outputRateHz > 0) {
+        "${signalPath.outputBitDepth}-bit / ${signalPath.outputRateHz / 1000.0} kHz"
+    } else {
+        EM_DASH
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.50f * alpha))
+            .background(Color.Black.copy(alpha = 0.52f * alpha))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = { if (overlayActive) onDismiss() },
             )
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 20.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 350.dp)
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = scale
@@ -174,42 +138,32 @@ fun SignalPathDialog(
                 ),
         ) {
             // Header
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 36.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Audio Pipeline",
+                        text = "Signal Path",
                         style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
                         color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = verdictLine,
-                        style = AcoustiQTypography.RowSubtitle.copy(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = verdictColor,
-                        textAlign = TextAlign.Center,
+                        text = if (isPlaying) "Playing" else "Paused",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                        color = colors.textSecondary,
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(colors.textPrimary.copy(alpha = 0.08f))
                         .border(0.5.dp, colors.hairline, CircleShape)
+                        .pointerHoverIcon(PointerIcon.Hand)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -217,58 +171,73 @@ fun SignalPathDialog(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
 
             HorizontalDivider(color = colors.hairline, thickness = 0.5.dp)
 
-            // Scrolling spine + stages
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 500.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // Summary telemetry ledger card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.textPrimary.copy(alpha = 0.05f))
+                        .border(0.5.dp, colors.hairline, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = verdictTitle,
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                            color = verdictColor,
+                        )
+                        Text(
+                            text = outputRateLabel,
+                            style = AcoustiQTypography.MonoBadge,
+                            color = colors.textPrimary,
+                        )
+                    }
+                    HorizontalDivider(color = colors.hairline, thickness = 0.5.dp)
+                    SignalSummaryRow(label = "Route", value = signalPath.route.displayName)
+                    SignalSummaryRow(label = "Driver", value = signalPath.driverLabel)
+                    SignalSummaryRow(label = "Output", value = signalPath.endpointLabel)
+                    SignalSummaryRow(label = "Source", value = signalPath.sourceFormatLabel)
+                    if (signalPath.hardwareVolumeActive) {
+                        SignalSummaryRow(label = "DAC Gain", value = "Hardware volume active")
+                    }
+                }
+
+                // Connected stage rail
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Spacer(
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer {}
                             .drawBehind {
                                 if (stageCenters.size >= 2) {
                                     val ordered = stageCenters.entries.sortedBy { it.key }.map { it.value }
-                                    val startY = ordered.first().y
-                                    val endY = ordered.last().y
                                     val x = ordered.first().x
                                     drawLine(
                                         color = colors.hairline,
-                                        start = Offset(x, startY),
-                                        end = Offset(x, endY),
+                                        start = Offset(x, ordered.first().y),
+                                        end = Offset(x, ordered.last().y),
                                         strokeWidth = 1.5.dp.toPx(),
+                                        cap = StrokeCap.Round,
                                     )
-                                    if (flowAlpha > 0.01f && endY > startY) {
-                                        val pulseY = startY + (endY - startY) * pulseProgress
-                                        val span = 34.dp.toPx()
-                                        drawLine(
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(
-                                                    Color.Transparent,
-                                                    Color.White.copy(alpha = 0.85f * flowAlpha),
-                                                    Color.Transparent,
-                                                ),
-                                                startY = pulseY - span,
-                                                endY = pulseY + span,
-                                            ),
-                                            start = Offset(x, (pulseY - span).coerceAtLeast(startY)),
-                                            end = Offset(x, (pulseY + span).coerceAtMost(endY)),
-                                            strokeWidth = 2.5.dp.toPx(),
-                                            cap = StrokeCap.Round,
-                                        )
-                                    }
                                 }
                             },
                     )
@@ -277,22 +246,12 @@ fun SignalPathDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned { columnCoords = it },
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         signalPath.stages.forEachIndexed { idx, stage ->
-                            val center = stageCenters[idx]
-                            val activation = if (center != null && stageCenters.size >= 2 && flowAlpha > 0f) {
-                                val minY = stageCenters.values.minOf { it.y }
-                                val maxY = stageCenters.values.maxOf { it.y }
-                                val pulseY = minY + (maxY - minY) * pulseProgress
-                                val dist = abs(pulseY - center.y)
-                                ((1f - dist / interactionRadiusPx).coerceIn(0f, 1f)) * flowAlpha
-                            } else 0f
-
-                            MonochromePipelineStageRow(
+                            SignalStageRow(
                                 stage = stage,
                                 stageIndex = idx,
-                                activation = activation,
                                 parentCoords = columnCoords,
                                 onPositioned = { i, pt ->
                                     if (stageCenters[i] != pt) stageCenters[i] = pt
@@ -302,53 +261,100 @@ fun SignalPathDialog(
                     }
                 }
 
-                // Collapsible Audio X-Ray Diagnostic inside Pipeline
+                // Simple 1-line Bit Depth Check
                 if (xRayMetrics != null && (xRayMetrics.hasMeasuredSamples || xRayMetrics.hasDynamicsSample)) {
-                    Column(
+                    val bitSummary = when {
+                        xRayMetrics.hasMeasuredSamples && xRayMetrics.isPadded16Bit -> "Padded 16-bit in 24-bit file"
+                        xRayMetrics.hasMeasuredSamples -> "True ${xRayMetrics.effectiveBitDepth}-bit audio"
+                        else -> "Standard 16-bit audio"
+                    }
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(colors.surfaceElevated.copy(alpha = 0.55f)),
+                            .background(colors.textPrimary.copy(alpha = 0.05f))
+                            .border(0.5.dp, colors.hairline, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showXRayExpanded = !showXRayExpanded }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Live PCM Bit X-Ray",
-                                style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
-                                color = colors.textPrimary,
-                            )
-                            Icon(
-                                imageVector = if (showXRayExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        AnimatedVisibility(visible = showXRayExpanded) {
-                            AudioXRayPanel(
-                                metrics = xRayMetrics,
-                                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
-                            )
-                        }
+                        Text(
+                            text = "Bit Depth Check",
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = bitSummary,
+                            style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp),
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+
+                if (onInspectTrack != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.textPrimary.copy(alpha = 0.05f))
+                            .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                onDismiss()
+                                onInspectTrack()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Inspect this track",
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                            color = colors.accent,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }
-
         }
     }
 }
 
 @Composable
-private fun MonochromePipelineStageRow(
+private fun SignalSummaryRow(
+    label: String,
+    value: String,
+) {
+    val colors = LocalAcoustiQColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+            color = colors.textSecondary,
+        )
+        Text(
+            text = value,
+            style = AcoustiQTypography.MonoBadge.copy(fontSize = 12.sp),
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SignalStageRow(
     stage: SignalStage,
     stageIndex: Int,
-    activation: Float,
     parentCoords: LayoutCoordinates?,
     onPositioned: (Int, Offset) -> Unit,
 ) {
@@ -361,8 +367,13 @@ private fun MonochromePipelineStageRow(
         SignalStageKind.GAIN_VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
         SignalStageKind.TRANSPORT, SignalStageKind.OUTPUT -> Icons.Rounded.Output
     }
-    val ringAlpha = 0.12f + activation * 0.28f
-    val iconTint = Color.White.copy(alpha = (0.65f + activation * 0.35f).coerceIn(0f, 1f))
+    val (tokenLabel, tokenColor) = when (stage.state) {
+        StageState.PASSED -> "Exact" to colors.textPrimary
+        StageState.ACTIVE -> "Active" to colors.textPrimary
+        StageState.BYPASSED -> "Bypassed" to colors.textSecondary
+        StageState.LOSSY -> "Altered" to colors.textSecondary
+        StageState.UNKNOWN -> EM_DASH to colors.textSecondary
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -371,22 +382,22 @@ private fun MonochromePipelineStageRow(
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(26.dp)
                 .onGloballyPositioned { coords ->
                     val root = parentCoords ?: return@onGloballyPositioned
                     val pos = root.localPositionOf(coords, Offset.Zero)
                     val center = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
                     onPositioned(stageIndex, center)
                 }
-                .clip(CircleShape)
-                .background(if (colors.isDark) Color(0xFF26262A) else colors.surfaceElevated)
-                .border(0.5.dp, Color.White.copy(alpha = ringAlpha), CircleShape),
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (colors.isDark) Color(0xFF232327) else colors.surfaceElevated)
+                .border(0.5.dp, colors.hairline, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (colors.isDark) iconTint else colors.textPrimary,
+                tint = colors.textPrimary.copy(alpha = 0.85f),
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -394,15 +405,33 @@ private fun MonochromePipelineStageRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = stage.title.uppercase(),
-                style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
-                color = colors.textSecondary,
-                maxLines = 1,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stage.title,
+                    style = AcoustiQTypography.RowSubtitle.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = tokenLabel,
+                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 10.5.sp),
+                    color = tokenColor,
+                    maxLines = 1,
+                )
+            }
             Text(
                 text = stage.value,
-                style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                style = AcoustiQTypography.RowTitle.copy(
+                    fontSize = 13.5.sp,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -438,8 +467,11 @@ fun AudioXRayPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "24-BIT ACTIVITY MASK",
-                style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
+                text = "24-bit activity",
+                style = AcoustiQTypography.RowSubtitle.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
                 color = colors.textSecondary,
             )
             Text(
@@ -489,7 +521,7 @@ fun AudioXRayPanel(
                 color = colors.textSecondary,
             )
             Text(
-                text = "Floor ${"%.1f".format(metrics.theoreticalSnrDb)} dB SNR",
+                text = "Noise floor ${"%.1f".format(metrics.theoreticalSnrDb)} dB",
                 style = AcoustiQTypography.MonoBadge,
                 color = colors.textSecondary,
             )

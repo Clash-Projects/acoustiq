@@ -1,7 +1,7 @@
 #!/bin/bash
 # AcoustiQ Native Local Deploy
 # Builds Android APK locally via Gradle and installs to connected USB/wireless ADB device(s).
-# Usage: ./deploy.sh [--debug]
+# Usage: ./deploy.sh [--fast | --debug]
 
 set -euo pipefail
 
@@ -22,6 +22,10 @@ if [ "${1:-}" = "--debug" ]; then
   VARIANT="debug"
   GRADLE_TASK="assembleDebug"
   APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+elif [ "${1:-}" = "--fast" ]; then
+  VARIANT="fast"
+  GRADLE_TASK="assembleFast"
+  APK_PATH="app/build/outputs/apk/fast/app-fast.apk"
 fi
 
 echo "=========================================="
@@ -38,10 +42,23 @@ fi
 echo "Target device(s):"
 adb devices | grep "device$"
 
+EXTRA_GRADLE_ARGS=()
+if [ "$VARIANT" != "release" ]; then
+  ABIS=$(for SERIAL in $SERIALS; do adb -s "$SERIAL" shell getprop ro.product.cpu.abi | tr -d '\r'; done | sort -u | paste -sd, -)
+  if [ -n "$ABIS" ]; then
+    echo "Target ABI(s): $ABIS"
+    EXTRA_GRADLE_ARGS+=("-PdevAbi=$ABIS")
+  fi
+fi
+
 echo ""
-echo "[1/3] Building $VARIANT APK via Gradle (capped workers & low CPU/IO priority)..."
-nice -n 10 ionice -c 3 ./gradlew "$GRADLE_TASK" --max-workers=1
-./gradlew --stop >/dev/null 2>&1 || true
+echo "[1/3] Building $VARIANT APK via Gradle..."
+if [ "$VARIANT" = "release" ]; then
+  nice -n 10 ionice -c 3 ./gradlew "$GRADLE_TASK" --max-workers=1
+  ./gradlew --stop >/dev/null 2>&1 || true
+else
+  ./gradlew "$GRADLE_TASK" "${EXTRA_GRADLE_ARGS[@]}"
+fi
 
 if [ ! -f "$APK_PATH" ]; then
   echo "Error: APK not found at $APK_PATH"

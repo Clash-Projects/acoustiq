@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,14 +36,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +77,8 @@ fun TrackListRow(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onOptionsClick: (() -> Unit)? = null,
+    onAnchoredOptionsClick: ((Rect) -> Unit)? = null,
+    onHoldOptions: (() -> Unit)? = null,
     showDivider: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -79,6 +89,8 @@ fun TrackListRow(
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    var menuAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.985f else 1f,
         animationSpec = tween(durationMillis = 120),
@@ -114,18 +126,32 @@ fun TrackListRow(
                 scaleY = pressScale
             },
     ) {
+        val holdAction = onHoldOptions ?: onOptionsClick
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (isCurrentTrack) colors.surface.copy(alpha = 0.72f) else Color.Transparent)
+                .background(
+                    when {
+                        isCurrentTrack -> colors.surface.copy(alpha = 0.72f)
+                        isHovered -> colors.textPrimary.copy(alpha = 0.04f)
+                        else -> Color.Transparent
+                    },
+                )
+                .then(
+                    if (holdAction != null) {
+                        Modifier.onSecondaryClick(track.id) { holdAction() }
+                    } else {
+                        Modifier
+                    },
+                )
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = ripple(),
                     onClick = onClick,
-                    onLongClick = onOptionsClick?.let { openOptions ->
+                    onLongClick = holdAction?.let { openHold ->
                         {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            openOptions()
+                            openHold()
                         }
                     },
                 )
@@ -216,8 +242,21 @@ fun TrackListRow(
             }
 
             IconButton(
-                onClick = { onOptionsClick?.invoke() ?: onClick() },
-                modifier = Modifier.size(40.dp),
+                onClick = {
+                    val anchor = menuAnchorBounds
+                    when {
+                        onAnchoredOptionsClick != null && anchor != null -> onAnchoredOptionsClick(anchor)
+                        onOptionsClick != null -> onOptionsClick()
+                        onHoldOptions != null -> onHoldOptions()
+                        else -> onClick()
+                    }
+                },
+                modifier = Modifier
+                    .size(40.dp)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .onGloballyPositioned { coords ->
+                        menuAnchorBounds = coords.boundsInWindow()
+                    },
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,

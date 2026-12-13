@@ -21,7 +21,7 @@ class ThemeContrastTest {
     fun monochromeWhiteAccentComputesDarkInk() {
         val colors = AcoustiQPaletteResolver.resolve(
             AppearanceState(
-                themeMode = ThemeMode.AMOLED,
+                themeMode = ThemeMode.DARK,
                 accentPreset = AccentPreset.MONOCHROME,
             )
         )

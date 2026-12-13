@@ -49,6 +49,13 @@ android {
         buildConfigField("int", "ACOUSTIQ_BUILD_NUMBER", acoustiqBuildNumber.toString())
         buildConfigField("String", "ACOUSTIQ_CHANNEL", "\"$acoustiqChannel\"")
 
+        val devAbi = (project.findProperty("devAbi") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        if (devAbi != null) {
+            ndk {
+                abiFilters += devAbi.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            }
+        }
+
         externalNativeBuild {
             cmake {
                 arguments += "-DANDROID_STL=c++_shared"
@@ -99,6 +106,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        // Release-speed local testing without slow R8 shrinking
+        create("fast") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isProfileable = true
+            isMinifyEnabled = false
+            matchingFallbacks += listOf("release", "debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

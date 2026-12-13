@@ -1,9 +1,12 @@
 package com.clashprojects.acoustiq.playback
 
+import android.Manifest
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -13,6 +16,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.clashprojects.acoustiq.LastWaveUsbOutput
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,20 +64,25 @@ class UsbDacMonitor(context: Context) {
 
     private val audioCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-            refresh()
+            refreshWithSettle()
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-            refresh()
+            refreshWithSettle()
         }
     }
 
-    private val usbReceiver = object : BroadcastReceiver() {
+    private val routeReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED,
                 UsbManager.ACTION_USB_DEVICE_DETACHED,
-                -> refresh()
+                AudioManager.ACTION_AUDIO_BECOMING_NOISY,
+                AudioManager.ACTION_HEADSET_PLUG,
+                AudioManager.ACTION_HDMI_AUDIO_PLUG,
+                BluetoothDevice.ACTION_ACL_CONNECTED,
+                BluetoothDevice.ACTION_ACL_DISCONNECTED,
+                -> refreshWithSettle()
             }
         }
     }
@@ -85,13 +94,18 @@ class UsbDacMonitor(context: Context) {
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            addAction(AudioManager.ACTION_HEADSET_PLUG)
+            addAction(AudioManager.ACTION_HDMI_AUDIO_PLUG)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                appContext.registerReceiver(routeReceiver, filter, Context.RECEIVER_EXPORTED)
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
-                appContext.registerReceiver(usbReceiver, filter)
+                appContext.registerReceiver(routeReceiver, filter)
             }
         }
         refresh()
@@ -100,8 +114,19 @@ class UsbDacMonitor(context: Context) {
     fun stop() {
         if (!started) return
         started = false
+        mainHandler.removeCallbacksAndMessages(null)
         runCatching { audioManager?.unregisterAudioDeviceCallback(audioCallback) }
-        runCatching { appContext.unregisterReceiver(usbReceiver) }
+        runCatching { appContext.unregisterReceiver(routeReceiver) }
+    }
+
+    fun refreshWithSettle(): ActiveAudioOutput {
+        val current = refresh()
+        mainHandler.removeCallbacksAndMessages(null)
+        // Re-probe after Bluetooth A2DP/USB negotiation settles so active device names stay accurate
+        SETTLE_DELAYS_MS.forEach { delayMs ->
+            mainHandler.postDelayed({ if (started) refresh() }, delayMs)
+        }
+        return current
     }
 
     fun refresh(): ActiveAudioOutput {
@@ -109,6 +134,17 @@ class UsbDacMonitor(context: Context) {
         _activeOutput.value = current
         _availableOutputs.value = probeAvailableOutputs(current)
         return current
+    }
+
+    companion object {
+        private val SETTLE_DELAYS_MS = longArrayOf(350L, 1_200L, 2_500L)
+
+        fun hasBluetoothNamePermission(context: Context): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun probeAvailableOutputs(active: ActiveAudioOutput): List<OutputDeviceOption> {

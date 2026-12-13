@@ -2,6 +2,7 @@ package com.clashprojects.acoustiq
 
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.playback.QueueManager
 import com.clashprojects.acoustiq.playback.RepeatMode
 import org.junit.Assert.assertEquals
@@ -108,5 +109,38 @@ class QueueManagerTest {
 
         val afterCurrentRemoval = mgr.removeTrackAt(1) // Remove playing Track 3
         assertEquals(4L, afterCurrentRemoval?.id)
+    }
+
+    @Test
+    fun shuffleWithNegativeStartPicksRandomTrack() {
+        val mgr = QueueManager(random = Random(42))
+        val tracks = fakeTracks(20)
+        val started = mgr.setQueue(tracks, startIndex = -1, shuffle = true)
+        val state = mgr.state.value
+
+        assertTrue(started != null)
+        assertTrue(state.currentIndex in tracks.indices)
+        assertEquals(state.currentIndex, state.shuffleOrder.first())
+        assertEquals(tracks.indices.toSet(), state.shuffleOrder.toSet())
+    }
+
+    @Test
+    fun updateTrackLikedUpdatesQueueItems() {
+        val mgr = QueueManager()
+        val tracks = fakeTracks(3)
+        mgr.setQueue(tracks, startIndex = 0)
+
+        mgr.updateTrackLiked(trackId = 2L, isLiked = true)
+        assertTrue(mgr.state.value.items[1].isLiked)
+
+        mgr.updateTrackLiked(trackId = 2L, isLiked = false)
+        assertTrue(!mgr.state.value.items[1].isLiked)
+    }
+
+    @Test
+    fun sleepFadeGainRampsSmoothly() {
+        assertEquals(1.0f, PlaybackController.computeSleepFadeGain(4_000L, 4_000L), 0.001f)
+        assertEquals(0.5f, PlaybackController.computeSleepFadeGain(2_000L, 4_000L), 0.001f)
+        assertEquals(0.05f, PlaybackController.computeSleepFadeGain(0L, 4_000L), 0.001f)
     }
 }

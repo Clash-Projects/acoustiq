@@ -82,7 +82,11 @@ class QueueManager(
             _state.value = QueueState(shuffleEnabled = shuffle, repeatMode = repeatMode)
             return null
         }
-        val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
+        val safeStart = if (startIndex < 0 && shuffle) {
+            random.nextInt(tracks.size)
+        } else {
+            startIndex.coerceIn(0, tracks.lastIndex)
+        }
         val order = if (shuffle) buildShuffleOrder(tracks.size, safeStart) else emptyList()
         _state.value = QueueState(
             items = tracks.toList(),
@@ -238,6 +242,17 @@ class QueueManager(
             emptyList()
         }
         _state.value = current.copy(items = mutable, shuffleOrder = newOrder)
+        }
+    }
+
+    fun updateTrackLiked(trackId: Long, isLiked: Boolean) {
+        synchronized(lock) {
+            val current = _state.value
+            if (current.items.none { it.id == trackId }) return
+            val updated = current.items.map { item ->
+                if (item.id == trackId) item.copy(isLiked = isLiked) else item
+            }
+            _state.value = current.copy(items = updated)
         }
     }
 

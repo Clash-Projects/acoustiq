@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clashprojects.acoustiq.library.AlbumSummary
+import com.clashprojects.acoustiq.library.ArtistSummary
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
@@ -62,6 +65,9 @@ import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQBottomChrome
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQChromeCircleButton
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
@@ -76,17 +82,22 @@ import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.chrome.computeBottomChromeInsetDp
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AddToPlaylistSheet
+import com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay
+import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.AppearancePreviewSheet
 import com.clashprojects.acoustiq.ui.components.AudioOutputSheet
+import com.clashprojects.acoustiq.ui.components.CollectionContextMenu
 import com.clashprojects.acoustiq.ui.components.ConfirmActionDialog
 import com.clashprojects.acoustiq.ui.components.CreateOrRenamePlaylistDialog
 import com.clashprojects.acoustiq.ui.components.DirectoryPickerSheet
 import com.clashprojects.acoustiq.ui.components.EditPlaylistMetadataDialog
 import com.clashprojects.acoustiq.ui.components.PickTrackForPlaylistSheet
+import com.clashprojects.acoustiq.ui.components.ProvideOverArtPolarity
 import com.clashprojects.acoustiq.ui.components.QueueSheet
 import com.clashprojects.acoustiq.ui.components.SignalPathDialog
 import com.clashprojects.acoustiq.ui.components.SortFilterSheet
 import com.clashprojects.acoustiq.ui.components.TrackOptionsSheet
+import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
 import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
 import com.clashprojects.acoustiq.ui.screens.FolderDetailView
@@ -105,6 +116,7 @@ import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -130,7 +142,6 @@ fun AcoustiQAppShell(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectAccent: (AccentPreset) -> Unit,
     onSelectGlassMode: (GlassMode) -> Unit,
-    onToggleBetterGlassPerformance: (Boolean) -> Unit,
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
@@ -173,7 +184,12 @@ fun AcoustiQAppShell(
     var showSignalPathModal by remember { mutableStateOf(false) }
     var showDirectoryPicker by remember { mutableStateOf(false) }
     var showSortFilterSheet by remember { mutableStateOf(false) }
-    var selectedTrackForOptions by remember { mutableStateOf<AudioTrack?>(null) }
+    var sortFilterAnchor by remember { mutableStateOf<Rect?>(null) }
+    var selectedTrackForOptions by remember { mutableStateOf<Pair<AudioTrack, Rect?>?>(null) }
+    var heldAlbum by remember { mutableStateOf<AlbumSummary?>(null) }
+    var heldArtist by remember { mutableStateOf<ArtistSummary?>(null) }
+    var heldPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var trackPendingDelete by remember { mutableStateOf<AudioTrack?>(null) }
     var trackForPlaylistAdd by remember { mutableStateOf<AudioTrack?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -303,7 +319,7 @@ fun AcoustiQAppShell(
                         onOpenFolder = {},
                         onOpenPlaylist = {},
                         onPlayTracks = onPlayTracks,
-                        onTrackOptions = { track -> selectedTrackForOptions = track },
+                        onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                     )
 
                     selectedTab == AcoustiQTab.HOME -> HomeScreen(
@@ -322,21 +338,16 @@ fun AcoustiQAppShell(
                             detailRoute = LibraryDetailRoute.LikedSongs
                             dockScrollState.expand()
                         },
-                        onOpenFolders = {
-                            selectedTab = AcoustiQTab.LIBRARY
-                            librarySubTab = LibrarySubTab.FOLDERS
-                            detailRoute = null
-                            dockScrollState.expand()
-                        },
                         onOpenAlbum = { album ->
                             selectedTab = AcoustiQTab.LIBRARY
                             librarySubTab = LibrarySubTab.ALBUMS
                             detailRoute = LibraryDetailRoute.Album(album.key)
                             dockScrollState.expand()
                         },
+                        onAlbumHold = { album -> heldAlbum = album },
                         onScanOrGrant = onScanOrGrantAudio,
                         onPlayTracks = onPlayTracks,
-                        onTrackOptions = { track -> selectedTrackForOptions = track },
+                        onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                     )
 
                     selectedTab == AcoustiQTab.LIBRARY -> {
@@ -350,7 +361,7 @@ fun AcoustiQAppShell(
                                 topInset = statusTopDp,
                                 onBack = { detailRoute = null },
                                 onPlayTracks = onPlayTracks,
-                                onTrackOptions = { track -> selectedTrackForOptions = track },
+                                onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                             )
 
                             is LibraryDetailRoute.Album -> {
@@ -364,7 +375,7 @@ fun AcoustiQAppShell(
                                         topInset = statusTopDp,
                                         onBack = { detailRoute = null },
                                         onPlayTracks = onPlayTracks,
-                                        onTrackOptions = { track -> selectedTrackForOptions = track },
+                                        onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                                     )
                                 } else {
                                     detailRoute = null
@@ -396,7 +407,7 @@ fun AcoustiQAppShell(
                                             detailRoute = LibraryDetailRoute.Album(album.key)
                                         },
                                         onPlayTracks = onPlayTracks,
-                                        onTrackOptions = { track -> selectedTrackForOptions = track },
+                                        onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                                     )
                                 } else {
                                     detailRoute = null
@@ -425,7 +436,7 @@ fun AcoustiQAppShell(
                                             detailRoute = LibraryDetailRoute.Folder(activeDetail.stack + sub.path)
                                         },
                                         onPlayTracks = onPlayTracks,
-                                        onTrackOptions = { track -> selectedTrackForOptions = track },
+                                        onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                                     )
                                 } else {
                                     detailRoute = null
@@ -466,7 +477,7 @@ fun AcoustiQAppShell(
                                             }
                                         },
                                         onPlayTracks = onPlayTracks,
-                                        onTrackOptions = { track -> selectedTrackForOptions = track },
+                                        onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                                     )
                                 } else {
                                     detailRoute = null
@@ -495,23 +506,29 @@ fun AcoustiQAppShell(
                                 onRescan = onScanOrGrantAudio,
                                 onOpenDirectoryPicker = { showDirectoryPicker = true },
                                 onOpenSystemFiles = onOpenSystemFiles,
-                                onOpenSortSheet = { showSortFilterSheet = true },
+                                onOpenSortSheet = { anchor ->
+                                    sortFilterAnchor = anchor
+                                    showSortFilterSheet = true
+                                },
                                 onCreatePlaylist = { showCreatePlaylistDialog = true },
                                 onOpenLikedSongs = { detailRoute = LibraryDetailRoute.LikedSongs },
                                 onOpenAlbum = { album ->
                                     detailRoute = LibraryDetailRoute.Album(album.key)
                                 },
+                                onAlbumHold = { album -> heldAlbum = album },
                                 onOpenArtist = { artist ->
                                     detailRoute = LibraryDetailRoute.Artist(artist.key)
                                 },
+                                onArtistHold = { artist -> heldArtist = artist },
                                 onOpenFolder = { folder ->
                                     detailRoute = LibraryDetailRoute.Folder(listOf(folder.path))
                                 },
                                 onOpenPlaylist = { playlist ->
                                     detailRoute = LibraryDetailRoute.PlaylistDetail(playlist.id)
                                 },
+                                onPlaylistHold = { playlist -> heldPlaylist = playlist },
                                 onPlayTracks = onPlayTracks,
-                                onTrackOptions = { track -> selectedTrackForOptions = track },
+                                onTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                             )
                         }
                     }
@@ -612,251 +629,388 @@ fun AcoustiQAppShell(
                         showAudioOutputSheet = true
                     },
                     onOpenQueueSheet = { showQueueSheet = true },
-                    onOpenTrackOptions = { track -> selectedTrackForOptions = track },
+                    onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                     onClose = { showNowPlaying = false },
                 )
             }
         }
-    }
 
-    if (showSettingsSheet) {
-        AppearancePreviewSheet(
-            appearance = appearance,
-            onSelectTheme = onSelectThemeMode,
-            onSelectAccent = onSelectAccent,
-            onSelectGlassMode = onSelectGlassMode,
-            onToggleBetterGlassPerformance = onToggleBetterGlassPerformance,
-            onToggleProgressiveBlur = onToggleProgressiveBlur,
-            onToggleAutoFoldDock = onToggleAutoFoldDock,
-            onToggleDynamicTint = onToggleDynamicTint,
-            onDismiss = { showSettingsSheet = false },
-        )
-    }
+        AnimatedOverlayPresence(visible = showSettingsSheet) {
+            AppearancePreviewSheet(
+                appearance = appearance,
+                onSelectTheme = onSelectThemeMode,
+                onSelectAccent = onSelectAccent,
+                onSelectGlassMode = onSelectGlassMode,
+                onToggleProgressiveBlur = onToggleProgressiveBlur,
+                onToggleAutoFoldDock = onToggleAutoFoldDock,
+                onToggleDynamicTint = onToggleDynamicTint,
+                onDismiss = { showSettingsSheet = false },
+            )
+        }
 
-    if (showAudioOutputSheet) {
-        val availableOutputs by controller.availableOutputs.collectAsStateWithLifecycle()
-        val signalPath by controller.signalPath.collectAsStateWithLifecycle()
-        AudioOutputSheet(
-            availableOutputs = availableOutputs,
-            signalPath = signalPath,
-            onRefreshOutputs = {
-                onRequestBluetoothPermission()
-                controller.refreshAudioOutputs()
-            },
-            onOpenPipeline = {
-                showAudioOutputSheet = false
-                showSignalPathModal = true
-            },
-            onDismiss = { showAudioOutputSheet = false },
-        )
-    }
+        val overNowPlaying = showNowPlaying && currentTrack != null
 
-    if (showSignalPathModal) {
-        val snapshot by controller.snapshot.collectAsStateWithLifecycle()
-        val signalPath by controller.signalPath.collectAsStateWithLifecycle()
-        val xRayMetrics by controller.xRayMetrics.collectAsStateWithLifecycle()
-        SignalPathDialog(
-            signalPath = signalPath,
-            isPlaying = snapshot.isPlaying,
-            xRayMetrics = xRayMetrics,
-            onDismiss = { showSignalPathModal = false },
-        )
-    }
+        ProvideOverArtPolarity(
+            overNowPlaying = overNowPlaying,
+            accentPreset = appearance.accentPreset,
+        ) {
+            AnimatedOverlayPresence(visible = showAudioOutputSheet) {
+                val availableOutputs by controller.availableOutputs.collectAsStateWithLifecycle()
+                val signalPath by controller.signalPath.collectAsStateWithLifecycle()
+                AudioOutputSheet(
+                    availableOutputs = availableOutputs,
+                    signalPath = signalPath,
+                    onRefreshOutputs = {
+                        onRequestBluetoothPermission()
+                        controller.refreshAudioOutputs()
+                    },
+                    onOpenSignalPath = {
+                        showAudioOutputSheet = false
+                        showSignalPathModal = true
+                    },
+                    onDismiss = { showAudioOutputSheet = false },
+                )
+            }
 
-    if (showQueueSheet) {
-        val queueState by controller.queueState.collectAsStateWithLifecycle()
-        QueueSheet(
-            queueState = queueState,
-            onJumpToIndex = { controller.jumpToQueueIndex(it) },
-            onMoveItem = { from, to -> controller.moveQueueTrack(from, to) },
-            onRemoveItem = { controller.removeQueueTrackAt(it) },
-            onToggleShuffle = { controller.toggleShuffle() },
-            onCycleRepeat = { controller.cycleRepeatMode() },
-            onDismiss = { showQueueSheet = false },
-        )
-    }
+            AnimatedOverlayPresence(visible = showSignalPathModal) {
+                val snapshot by controller.snapshot.collectAsStateWithLifecycle()
+                val signalPath by controller.signalPath.collectAsStateWithLifecycle()
+                val xRayMetrics by controller.xRayMetrics.collectAsStateWithLifecycle()
+                SignalPathDialog(
+                    signalPath = signalPath,
+                    isPlaying = snapshot.isPlaying,
+                    xRayMetrics = xRayMetrics,
+                    onInspectTrack = {
+                        showSignalPathModal = false
+                        showNowPlaying = false
+                        isSearchActive = false
+                        selectedTab = AcoustiQTab.INSPECT
+                        dockScrollState.expand()
+                    },
+                    onDismiss = { showSignalPathModal = false },
+                )
+            }
 
-    if (showDirectoryPicker) {
-        DirectoryPickerSheet(
-            scanState = scanState,
-            onRescanFolder = onScanOrGrantAudio,
-            onImportM3u = { m3uFile ->
-                scope.launch {
-                    val (plId, _) = controller.libraryRepository.importM3uFile(m3uFile)
-                    selectedTab = AcoustiQTab.LIBRARY
-                    librarySubTab = LibrarySubTab.PLAYLISTS
-                    detailRoute = LibraryDetailRoute.PlaylistDetail(plId)
+            AnimatedOverlayPresence(visible = showQueueSheet) {
+                val queueState by controller.queueState.collectAsStateWithLifecycle()
+                QueueSheet(
+                    queueState = queueState,
+                    onJumpToIndex = { controller.jumpToQueueIndex(it) },
+                    onMoveItem = { from, to -> controller.moveQueueTrack(from, to) },
+                    onRemoveItem = { controller.removeQueueTrackAt(it) },
+                    onToggleShuffle = { controller.toggleShuffle() },
+                    onCycleRepeat = { controller.cycleRepeatMode() },
+                    onDismiss = { showQueueSheet = false },
+                )
+            }
+        }
+
+        AnimatedOverlayPresence(visible = showDirectoryPicker) {
+            DirectoryPickerSheet(
+                scanState = scanState,
+                onRescanFolder = onScanOrGrantAudio,
+                onImportM3u = { m3uFile ->
+                    scope.launch {
+                        val (plId, _) = controller.libraryRepository.importM3uFile(m3uFile)
+                        selectedTab = AcoustiQTab.LIBRARY
+                        librarySubTab = LibrarySubTab.PLAYLISTS
+                        detailRoute = LibraryDetailRoute.PlaylistDetail(plId)
+                    }
+                },
+                onOpenSystemFiles = onOpenSystemFiles,
+                onDismiss = { showDirectoryPicker = false },
+            )
+        }
+
+        AnimatedOverlayPresence(visible = showSortFilterSheet) {
+            SortFilterSheet(
+                sortOption = sortOption,
+                ascending = sortAscending,
+                formatFilter = formatFilter,
+                anchorBounds = sortFilterAnchor,
+                showFormatFilter = librarySubTab == LibrarySubTab.TRACKS && !isSearchActive,
+                onSelectSort = { opt, asc ->
+                    sortOption = opt
+                    sortAscending = asc
+                },
+                onSelectFormatFilter = { formatFilter = it },
+                onDismiss = { showSortFilterSheet = false },
+            )
+        }
+
+        ProvideOverArtPolarity(
+            overNowPlaying = overNowPlaying,
+            accentPreset = appearance.accentPreset,
+        ) {
+            AnimatedNullableOverlay(value = selectedTrackForOptions) { (track, anchorBounds) ->
+                val liveTrack = tracks.firstOrNull { it.id == track.id } ?: track
+                val matchingAlbum = remember(liveTrack.id, albums) {
+                    albums.firstOrNull { album -> album.tracks.any { it.id == liveTrack.id } }
                 }
-            },
-            onOpenSystemFiles = onOpenSystemFiles,
-            onDismiss = { showDirectoryPicker = false },
-        )
-    }
+                val matchingArtist = remember(liveTrack.id, artists) {
+                    artists.firstOrNull { artist -> artist.tracks.any { it.id == liveTrack.id } }
+                }
+                TrackOptionsSheet(
+                    track = liveTrack,
+                    isCurrentlyPlaying = liveTrack.id == currentTrack?.id,
+                    anchorBounds = anchorBounds,
+                    onPlay = {
+                        val idx = tracks.indexOfFirst { it.id == liveTrack.id }.coerceAtLeast(0)
+                        onPlayTracks(tracks, idx, false)
+                        selectedTrackForOptions = null
+                    },
+                    onToggleLike = {
+                        controller.toggleLikeTrack(liveTrack)
+                        selectedTrackForOptions = null
+                    },
+                    onPlayNext = {
+                        controller.enqueueNext(liveTrack)
+                        selectedTrackForOptions = null
+                    },
+                    onAddToQueue = {
+                        controller.enqueueEnd(liveTrack)
+                        selectedTrackForOptions = null
+                    },
+                    onAddToPlaylist = {
+                        selectedTrackForOptions = null
+                        trackForPlaylistAdd = liveTrack
+                    },
+                    onOpenAlbum = matchingAlbum?.let { album ->
+                        {
+                            selectedTrackForOptions = null
+                            showNowPlaying = false
+                            isSearchActive = false
+                            selectedTab = AcoustiQTab.LIBRARY
+                            librarySubTab = LibrarySubTab.ALBUMS
+                            detailRoute = LibraryDetailRoute.Album(album.key)
+                            dockScrollState.expand()
+                        }
+                    },
+                    onOpenArtist = matchingArtist?.let { artist ->
+                        {
+                            selectedTrackForOptions = null
+                            showNowPlaying = false
+                            isSearchActive = false
+                            selectedTab = AcoustiQTab.LIBRARY
+                            librarySubTab = LibrarySubTab.ARTISTS
+                            detailRoute = LibraryDetailRoute.Artist(artist.key)
+                            dockScrollState.expand()
+                        }
+                    },
+                    onInspectDetails = {
+                        selectedTrackForOptions = null
+                        showNowPlaying = false
+                        isSearchActive = false
+                        selectedTab = AcoustiQTab.INSPECT
+                        dockScrollState.expand()
+                    },
+                    onDeleteTrack = {
+                        selectedTrackForOptions = null
+                        trackPendingDelete = liveTrack
+                    },
+                    onDismiss = { selectedTrackForOptions = null },
+                )
+            }
 
-    if (showSortFilterSheet) {
-        SortFilterSheet(
-            sortOption = sortOption,
-            ascending = sortAscending,
-            formatFilter = formatFilter,
-            showFormatFilter = librarySubTab == LibrarySubTab.TRACKS && !isSearchActive,
-            onSelectSort = { opt, asc ->
-                sortOption = opt
-                sortAscending = asc
-            },
-            onSelectFormatFilter = { formatFilter = it },
-            onDismiss = { showSortFilterSheet = false },
-        )
-    }
+            trackPendingDelete?.let { pending ->
+                ConfirmActionDialog(
+                    title = "Delete audio file?",
+                    message = "\"${pending.title}\" will be removed from your library and deleted from storage if permitted.",
+                    confirmLabel = "Delete",
+                    destructive = true,
+                    onConfirm = {
+                        controller.deleteTrack(pending)
+                    },
+                    onDismiss = { trackPendingDelete = null },
+                )
+            }
+        }
 
-    selectedTrackForOptions?.let { track ->
-        val liveTrack = tracks.firstOrNull { it.id == track.id } ?: track
-        val matchingAlbum = remember(liveTrack.id, albums) {
-            albums.firstOrNull { album -> album.tracks.any { it.id == liveTrack.id } }
-        }
-        val matchingArtist = remember(liveTrack.id, artists) {
-            artists.firstOrNull { artist -> artist.tracks.any { it.id == liveTrack.id } }
-        }
-        TrackOptionsSheet(
-            track = liveTrack,
-            onPlay = {
-                val idx = tracks.indexOfFirst { it.id == liveTrack.id }.coerceAtLeast(0)
-                onPlayTracks(tracks, idx, false)
-                selectedTrackForOptions = null
-            },
-            onToggleLike = {
-                controller.toggleLikeTrack(liveTrack)
-                selectedTrackForOptions = null
-            },
-            onPlayNext = {
-                controller.enqueueNext(liveTrack)
-                selectedTrackForOptions = null
-            },
-            onAddToQueue = {
-                controller.enqueueEnd(liveTrack)
-                selectedTrackForOptions = null
-            },
-            onAddToPlaylist = {
-                selectedTrackForOptions = null
-                trackForPlaylistAdd = liveTrack
-            },
-            onOpenAlbum = matchingAlbum?.let { album ->
-                {
-                    selectedTrackForOptions = null
-                    showNowPlaying = false
+        AnimatedNullableOverlay(value = heldAlbum) { album ->
+            val trackWord = if (album.trackCount == 1) "track" else "tracks"
+            CollectionContextMenu(
+                title = album.title,
+                subtitle = "${album.albumArtist} · ${album.trackCount} $trackWord",
+                artworkModel = album.tracks.firstOrNull()?.toArtworkModel(),
+                fallbackIcon = Icons.Rounded.Album,
+                onPlay = { onPlayTracks(album.tracks, 0, false) },
+                onShuffle = { onPlayTracks(album.tracks, -1, true) },
+                onAddToQueue = { album.tracks.forEach { controller.enqueueEnd(it) } },
+                onOpen = {
                     isSearchActive = false
                     selectedTab = AcoustiQTab.LIBRARY
                     librarySubTab = LibrarySubTab.ALBUMS
                     detailRoute = LibraryDetailRoute.Album(album.key)
                     dockScrollState.expand()
-                }
-            },
-            onOpenArtist = matchingArtist?.let { artist ->
-                {
-                    selectedTrackForOptions = null
-                    showNowPlaying = false
+                },
+                onDismiss = { heldAlbum = null },
+            )
+        }
+
+        AnimatedNullableOverlay(value = heldArtist) { artist ->
+            val trackWord = if (artist.trackCount == 1) "track" else "tracks"
+            val profile = artistProfiles[artist.key]
+            val artModel: Any? = profile?.customImageUri?.takeIf { it.isNotBlank() }
+                ?: artist.tracks.firstOrNull { it.hasCover }?.toArtworkModel()
+            CollectionContextMenu(
+                title = artist.name,
+                subtitle = "${artist.trackCount} $trackWord",
+                artworkModel = artModel,
+                fallbackIcon = Icons.Rounded.Person,
+                isCircleArt = true,
+                onPlay = { onPlayTracks(artist.tracks, 0, false) },
+                onShuffle = { onPlayTracks(artist.tracks, -1, true) },
+                onAddToQueue = { artist.tracks.forEach { controller.enqueueEnd(it) } },
+                onOpen = {
                     isSearchActive = false
                     selectedTab = AcoustiQTab.LIBRARY
                     librarySubTab = LibrarySubTab.ARTISTS
                     detailRoute = LibraryDetailRoute.Artist(artist.key)
                     dockScrollState.expand()
-                }
-            },
-            onInspectDetails = {
-                selectedTrackForOptions = null
-                showNowPlaying = false
-                isSearchActive = false
-                selectedTab = AcoustiQTab.INSPECT
-                dockScrollState.expand()
-            },
-            onDeleteTrack = {
-                selectedTrackForOptions = null
-                trackPendingDelete = liveTrack
-            },
-            onDismiss = { selectedTrackForOptions = null },
-        )
-    }
+                },
+                onDismiss = { heldArtist = null },
+            )
+        }
 
-    trackPendingDelete?.let { pending ->
-        ConfirmActionDialog(
-            title = "Delete audio file?",
-            message = "\"${pending.title}\" will be removed from your library and deleted from storage if permitted.",
-            confirmLabel = "Delete",
-            destructive = true,
-            onConfirm = {
-                controller.deleteTrack(pending)
-            },
-            onDismiss = { trackPendingDelete = null },
-        )
-    }
-
-    trackForPlaylistAdd?.let { track ->
-        AddToPlaylistSheet(
-            track = track,
-            playlists = playlists,
-            onSelectPlaylist = { pl ->
-                scope.launch {
-                    controller.libraryRepository.addTracksToPlaylist(pl.id, listOf(track.id))
-                }
-            },
-            onCreateNewAndAdd = {
-                pendingTrackForNewPlaylist = track
-                showCreatePlaylistDialog = true
-            },
-            onDismiss = { trackForPlaylistAdd = null },
-        )
-    }
-
-    if (showCreatePlaylistDialog) {
-        CreateOrRenamePlaylistDialog(
-            title = "New Playlist",
-            confirmLabel = "Create",
-            onConfirm = { name ->
-                scope.launch {
-                    val newId = controller.libraryRepository.createPlaylist(name)
-                    pendingTrackForNewPlaylist?.let { t ->
-                        controller.libraryRepository.addTracksToPlaylist(newId, listOf(t.id))
-                        pendingTrackForNewPlaylist = null
+        AnimatedNullableOverlay(value = heldPlaylist) { playlist ->
+            val playlistTracks by remember(playlist.id) {
+                controller.libraryRepository.observePlaylistTracks(playlist.id)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            val trackWord = if (playlist.trackCount == 1) "track" else "tracks"
+            CollectionContextMenu(
+                title = playlist.name,
+                subtitle = "${playlist.trackCount} $trackWord",
+                artworkModel = playlist.coverUri?.takeIf { it.isNotBlank() },
+                fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                onPlay = {
+                    scope.launch {
+                        val loaded = playlistTracks.ifEmpty {
+                            controller.libraryRepository.observePlaylistTracks(playlist.id).first()
+                        }
+                        if (loaded.isNotEmpty()) onPlayTracks(loaded, 0, false)
                     }
+                },
+                onShuffle = {
+                    scope.launch {
+                        val loaded = playlistTracks.ifEmpty {
+                            controller.libraryRepository.observePlaylistTracks(playlist.id).first()
+                        }
+                        if (loaded.isNotEmpty()) onPlayTracks(loaded, -1, true)
+                    }
+                },
+                onAddToQueue = {
+                    scope.launch {
+                        val loaded = playlistTracks.ifEmpty {
+                            controller.libraryRepository.observePlaylistTracks(playlist.id).first()
+                        }
+                        loaded.forEach { controller.enqueueEnd(it) }
+                    }
+                },
+                onOpen = {
+                    isSearchActive = false
                     selectedTab = AcoustiQTab.LIBRARY
                     librarySubTab = LibrarySubTab.PLAYLISTS
-                    detailRoute = LibraryDetailRoute.PlaylistDetail(newId)
-                }
-            },
-            onDismiss = {
-                pendingTrackForNewPlaylist = null
-                showCreatePlaylistDialog = false
-            },
-        )
-    }
+                    detailRoute = LibraryDetailRoute.PlaylistDetail(playlist.id)
+                    dockScrollState.expand()
+                },
+                onEdit = { editingPlaylist = playlist },
+                onDelete = { playlistPendingDelete = playlist },
+                onDismiss = { heldPlaylist = null },
+            )
+        }
 
-    editingPlaylist?.let { pl ->
-        EditPlaylistMetadataDialog(
-            playlist = pl,
-            onSave = { newName, description, coverUri ->
-                scope.launch {
-                    controller.libraryRepository.updatePlaylistMetadata(
-                        id = pl.id,
-                        name = newName,
-                        description = description,
-                        coverUri = coverUri,
-                    )
-                }
-            },
-            onDismiss = { editingPlaylist = null },
-        )
-    }
+        playlistPendingDelete?.let { pending ->
+            ConfirmActionDialog(
+                title = "Delete playlist?",
+                message = "This will permanently remove \"${pending.name}\". Audio files on your device will not be deleted.",
+                confirmLabel = "Delete",
+                destructive = true,
+                onConfirm = {
+                    scope.launch {
+                        controller.libraryRepository.deletePlaylist(pending.id)
+                        if ((detailRoute as? LibraryDetailRoute.PlaylistDetail)?.playlistId == pending.id) {
+                            detailRoute = null
+                        }
+                    }
+                },
+                onDismiss = { playlistPendingDelete = null },
+            )
+        }
 
-    pickTracksPlaylist?.let { pl ->
-        PickTrackForPlaylistSheet(
-            playlistName = pl.name,
-            allTracks = tracks,
-            onAddTrack = { track ->
-                scope.launch {
-                    controller.libraryRepository.addTracksToPlaylist(pl.id, listOf(track.id))
-                }
-            },
-            onDismiss = { pickTracksPlaylist = null },
-        )
+        ProvideOverArtPolarity(
+            overNowPlaying = overNowPlaying,
+            accentPreset = appearance.accentPreset,
+        ) {
+            AnimatedNullableOverlay(value = trackForPlaylistAdd) { track ->
+                AddToPlaylistSheet(
+                    track = track,
+                    playlists = playlists,
+                    onSelectPlaylist = { pl ->
+                        scope.launch {
+                            controller.libraryRepository.addTracksToPlaylist(pl.id, listOf(track.id))
+                        }
+                    },
+                    onCreateNewAndAdd = {
+                        pendingTrackForNewPlaylist = track
+                        showCreatePlaylistDialog = true
+                    },
+                    onDismiss = { trackForPlaylistAdd = null },
+                )
+            }
+
+            if (showCreatePlaylistDialog) {
+                CreateOrRenamePlaylistDialog(
+                    title = "New Playlist",
+                    confirmLabel = "Create",
+                    onConfirm = { name ->
+                        scope.launch {
+                            val newId = controller.libraryRepository.createPlaylist(name)
+                            pendingTrackForNewPlaylist?.let { t ->
+                                controller.libraryRepository.addTracksToPlaylist(newId, listOf(t.id))
+                                pendingTrackForNewPlaylist = null
+                            }
+                            selectedTab = AcoustiQTab.LIBRARY
+                            librarySubTab = LibrarySubTab.PLAYLISTS
+                            detailRoute = LibraryDetailRoute.PlaylistDetail(newId)
+                        }
+                    },
+                    onDismiss = {
+                        pendingTrackForNewPlaylist = null
+                        showCreatePlaylistDialog = false
+                    },
+                )
+            }
+        }
+
+        editingPlaylist?.let { pl ->
+            EditPlaylistMetadataDialog(
+                playlist = pl,
+                onSave = { newName, description, coverUri ->
+                    scope.launch {
+                        controller.libraryRepository.updatePlaylistMetadata(
+                            id = pl.id,
+                            name = newName,
+                            description = description,
+                            coverUri = coverUri,
+                        )
+                    }
+                },
+                onDismiss = { editingPlaylist = null },
+            )
+        }
+
+        AnimatedNullableOverlay(value = pickTracksPlaylist) { pl ->
+            PickTrackForPlaylistSheet(
+                playlistName = pl.name,
+                allTracks = tracks,
+                onAddTrack = { track ->
+                    scope.launch {
+                        controller.libraryRepository.addTracksToPlaylist(pl.id, listOf(track.id))
+                    }
+                },
+                onDismiss = { pickTracksPlaylist = null },
+            )
+        }
     }
 }
 

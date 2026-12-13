@@ -131,9 +131,6 @@ class MainActivity : ComponentActivity() {
                     onSelectGlassMode = { mode ->
                         scope.launch { themePreferences.setGlassMode(mode) }
                     },
-                    onToggleBetterGlassPerformance = { enabled ->
-                        scope.launch { themePreferences.setBetterGlassPerformance(enabled) }
-                    },
                     onToggleProgressiveBlur = { enabled ->
                         scope.launch { themePreferences.setProgressiveBlurEnabled(enabled) }
                     },

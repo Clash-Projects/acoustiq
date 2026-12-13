@@ -173,7 +173,11 @@ class PlaybackNotificationManager(context: Context) {
             )
             .addAction(
                 NotificationCompat.Action(
-                    if (repeatMode == RepeatMode.ONE) R.drawable.ic_media_repeat_one else R.drawable.ic_media_repeat,
+                    when (repeatMode) {
+                        RepeatMode.OFF -> R.drawable.ic_media_repeat_off
+                        RepeatMode.ALL -> R.drawable.ic_media_repeat
+                        RepeatMode.ONE -> R.drawable.ic_media_repeat_one
+                    },
                     when (repeatMode) {
                         RepeatMode.OFF -> "Repeat Off"
                         RepeatMode.ALL -> "Repeat All"

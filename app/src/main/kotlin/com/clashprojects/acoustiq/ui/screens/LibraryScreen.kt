@@ -5,9 +5,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,14 +53,24 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,6 +89,7 @@ import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
 import com.clashprojects.acoustiq.ui.components.TrackListRow
+import com.clashprojects.acoustiq.ui.components.onSecondaryClick
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
@@ -90,6 +103,7 @@ enum class LibrarySubTab(val label: String) {
     PLAYLISTS("Playlists"),
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     title: String,
@@ -113,21 +127,26 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     onOpenDirectoryPicker: () -> Unit,
     onOpenSystemFiles: () -> Unit,
-    onOpenSortSheet: () -> Unit,
+    onOpenSortSheet: (Rect?) -> Unit,
     onCreatePlaylist: () -> Unit,
     onOpenLikedSongs: () -> Unit = {},
     onOpenAlbum: (AlbumSummary) -> Unit,
+    onAlbumHold: (AlbumSummary) -> Unit = {},
     onOpenArtist: (ArtistSummary) -> Unit,
+    onArtistHold: (ArtistSummary) -> Unit = {},
     onOpenFolder: (AudioFolder) -> Unit,
     onOpenPlaylist: (Playlist) -> Unit,
+    onPlaylistHold: (Playlist) -> Unit = {},
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val widthClass = LocalWindowWidthClass.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
     val searchFocus = remember { FocusRequester() }
+    var sortAnchorBounds by remember { mutableStateOf<Rect?>(null) }
 
     LaunchedEffect(showSearchInput) {
         if (showSearchInput) {
@@ -313,7 +332,9 @@ fun LibraryScreen(
                             .clip(CircleShape)
                             .background(colors.surface)
                             .border(0.5.dp, colors.hairline, CircleShape)
-                            .clickable(onClick = onOpenSortSheet)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .onGloballyPositioned { coords -> sortAnchorBounds = coords.boundsInWindow() }
+                            .clickable { onOpenSortSheet(sortAnchorBounds) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -393,7 +414,8 @@ fun LibraryScreen(
                     isCurrentTrack = currentTrackId == track.id,
                     isPlaying = isPlaying,
                     onClick = { onPlayTracks(organizedTracks, idx, false) },
-                    onOptionsClick = { onTrackOptions(track) },
+                    onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                    onHoldOptions = { onTrackOptions(track, null) },
                     showDivider = idx < organizedTracks.lastIndex,
                 )
             }
@@ -414,6 +436,10 @@ fun LibraryScreen(
                                         album = album,
                                         imageLoader = imageLoader,
                                         onClick = { onOpenAlbum(album) },
+                                        onHold = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onAlbumHold(album)
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                 } else {
@@ -431,7 +457,17 @@ fun LibraryScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenArtist(artist) },
+                                .onSecondaryClick(artist.key) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onArtistHold(artist)
+                                }
+                                .combinedClickable(
+                                    onClick = { onOpenArtist(artist) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onArtistHold(artist)
+                                    },
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -630,7 +666,17 @@ fun LibraryScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onOpenPlaylist(playlist) },
+                                    .onSecondaryClick(playlist.id) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onPlaylistHold(playlist)
+                                    }
+                                    .combinedClickable(
+                                        onClick = { onOpenPlaylist(playlist) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onPlaylistHold(playlist)
+                                        },
+                                    ),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -707,16 +753,23 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumGridCard(
     album: AlbumSummary,
     imageLoader: coil.ImageLoader,
     onClick: () -> Unit,
+    onHold: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAcoustiQColors.current
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .onSecondaryClick(album.key) { onHold() }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onHold,
+            ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(

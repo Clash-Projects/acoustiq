@@ -50,8 +50,7 @@ fun isLiquidGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
  * 1. [GlassMode.OPTICAL]: Crisp blur + vibrancy + single-pass edge refraction lens (API 33+).
  *    Heavy depth & chromatic dispersion are reserved for the active dragged tab lens and gated
  *    further when [LocalGlassPerformanceMode] is enabled.
- * 2. [GlassMode.FROST]: Lightweight frosted blur + tint without lens refraction.
- * 3. [GlassMode.OFF]: Solid neutral matte surface + crisp hairline border (zero GPU blur).
+ * 2. [GlassMode.OFF]: Solid neutral matte surface + crisp hairline border (zero GPU blur).
  */
 @Composable
 fun Modifier.chromeSurface(
@@ -132,7 +131,7 @@ fun Modifier.chromeSurface(
 
 /**
  * Over-artwork luminous surface specifically calibrated for expanded Now Playing controls:
- * - [GlassMode.OPTICAL]/[GlassMode.FROST]: Refractions & blur over live artwork mesh with luminous
+ * - [GlassMode.OPTICAL]: Refractions & blur over live artwork mesh with luminous
  *   clear rim highlight, avoiding dark muddy smudges.
  * - [GlassMode.OFF]: Clean translucent dark-tonal matte surface with fine specular hairline.
  */
@@ -193,7 +192,7 @@ fun Modifier.frostedPopupSurface(
     val colors = LocalAcoustiQColors.current
     val backdrop = LocalAppBackdrop.current
     val isDark = colors.isDark
-    val flatFill = if (isDark) Color(0xFF1C1C1F) else Color(0xFFF7F7FA)
+    val flatFill = colors.surface
 
     if (opaqueOverride || glassMode == GlassMode.OFF || !isLiquidGlassSupported() || backdrop == null) {
         return this
@@ -204,7 +203,7 @@ fun Modifier.frostedPopupSurface(
 
     val density = LocalDensity.current
     val blurPx = with(density) { 22.dp.toPx() }
-    val fill = flatFill.copy(alpha = if (isDark) 0.72f else 0.80f)
+    val fill = flatFill.copy(alpha = if (isDark) 0.76f else 0.82f)
 
     return drawBackdrop(
         backdrop = backdrop,

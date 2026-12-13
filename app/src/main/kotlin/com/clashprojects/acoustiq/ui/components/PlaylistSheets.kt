@@ -28,14 +28,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -283,7 +280,6 @@ fun ConfirmActionDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddToPlaylistSheet(
     track: AudioTrack,
@@ -293,19 +289,14 @@ fun AddToPlaylistSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
+    AcoustiQModalSheet(
+        onDismiss = onDismiss,
+        maxWidth = 520.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .guardSheetFromContentTouches(sheetState)
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -399,7 +390,6 @@ fun AddToPlaylistSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PickTrackForPlaylistSheet(
     playlistName: String,
@@ -408,19 +398,14 @@ fun PickTrackForPlaylistSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
+    AcoustiQModalSheet(
+        onDismiss = onDismiss,
+        maxWidth = 520.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .guardSheetFromContentTouches(sheetState)
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

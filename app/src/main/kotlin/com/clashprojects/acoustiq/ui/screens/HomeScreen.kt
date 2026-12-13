@@ -1,7 +1,9 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +22,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Usb
@@ -39,9 +41,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,11 +65,14 @@ import com.clashprojects.acoustiq.playback.SignalPathVerdict
 import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
 import com.clashprojects.acoustiq.ui.components.TrackListRow
+import com.clashprojects.acoustiq.ui.components.horizontalMouseWheelScroll
+import com.clashprojects.acoustiq.ui.components.onSecondaryClick
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     controller: PlaybackController,
@@ -75,16 +85,19 @@ fun HomeScreen(
     onOpenSignalPath: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenLikedSongs: () -> Unit,
-    onOpenFolders: () -> Unit,
     onOpenAlbum: (AlbumSummary) -> Unit,
+    onAlbumHold: (AlbumSummary) -> Unit = {},
     onScanOrGrant: () -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val widthClass = LocalWindowWidthClass.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
+    val quickPicksRowState = rememberLazyListState()
+    val recentAlbumsRowState = rememberLazyListState()
 
     val activeOutput by controller.activeOutput.collectAsStateWithLifecycle()
     val signalPath by controller.signalPath.collectAsStateWithLifecycle()
@@ -216,8 +229,11 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "RESUME SESSION",
-                            style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
+                            text = "Resume",
+                            style = AcoustiQTypography.RowSubtitle.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                             color = colors.accent,
                         )
                         Text(
@@ -283,7 +299,7 @@ fun HomeScreen(
                 }
             }
         } else {
-            // Quick Access Tiles (Liked Songs · Daily Mix · Folders)
+            // Quick Access Tiles (Liked · Daily Mix)
             item {
                 Row(
                     modifier = Modifier
@@ -306,16 +322,8 @@ fun HomeScreen(
                         accentTint = colors.accent,
                         onClick = {
                             val list = mixFeed.quickPicks.ifEmpty { tracks }
-                            onPlayTracks(list, 0, true)
+                            onPlayTracks(list, -1, true)
                         },
-                        modifier = Modifier.weight(1f),
-                    )
-                    QuickAccessTile(
-                        icon = Icons.Rounded.Folder,
-                        title = "Folders",
-                        subtitle = "Browse",
-                        accentTint = colors.textPrimary,
-                        onClick = onOpenFolders,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -324,8 +332,10 @@ fun HomeScreen(
             // Compact Quick Picks Song Shelf (3-row horizontal columns, distinct from album cards)
             if (quickPickColumns.isNotEmpty()) {
                 item {
-                    SectionHeading(title = "QUICK PICKS", modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+                    SectionHeading(title = "Quick Picks", modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
                     LazyRow(
+                        state = quickPicksRowState,
+                        modifier = Modifier.horizontalMouseWheelScroll(quickPicksRowState),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -341,6 +351,10 @@ fun HomeScreen(
                                         isCurrentTrack = currentTrack?.id == track.id,
                                         imageLoader = imageLoader,
                                         onClick = { onPlayTracks(mixFeed.quickPicks, flatIndex, false) },
+                                        onHold = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onTrackOptions(track, null)
+                                        },
                                     )
                                 }
                             }
@@ -352,8 +366,10 @@ fun HomeScreen(
             // Recently Added Albums (Borderless Full-Bleed Square Covers)
             if (recentAlbums.isNotEmpty()) {
                 item {
-                    SectionHeading(title = "RECENTLY ADDED", modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
+                    SectionHeading(title = "Recently Added", modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
                     LazyRow(
+                        state = recentAlbumsRowState,
+                        modifier = Modifier.horizontalMouseWheelScroll(recentAlbumsRowState),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -366,6 +382,10 @@ fun HomeScreen(
                                 imageLoader = imageLoader,
                                 isAlbum = true,
                                 onClick = { onOpenAlbum(album) },
+                                onHold = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onAlbumHold(album)
+                                },
                             )
                         }
                     }
@@ -377,7 +397,7 @@ fun HomeScreen(
             if (!becauseArtist.isNullOrBlank() && mixFeed.becauseArtistTracks.isNotEmpty()) {
                 item {
                     SectionHeading(
-                        title = "BECAUSE YOU LISTEN TO ${becauseArtist.uppercase()}",
+                        title = "Because you listen to $becauseArtist",
                         modifier = Modifier.padding(top = 20.dp, bottom = 6.dp),
                     )
                 }
@@ -387,7 +407,8 @@ fun HomeScreen(
                         isCurrentTrack = currentTrack?.id == track.id,
                         isPlaying = isPlaying,
                         onClick = { onPlayTracks(mixFeed.becauseArtistTracks, idx, false) },
-                        onOptionsClick = { onTrackOptions(track) },
+                        onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                        onHoldOptions = { onTrackOptions(track, null) },
                         showDivider = idx < minOf(4, mixFeed.becauseArtistTracks.lastIndex),
                     )
                 }
@@ -395,7 +416,7 @@ fun HomeScreen(
 
             // Recent Tracks List
             item {
-                SectionHeading(title = "RECENT TRACKS", modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
+                SectionHeading(title = "Recent Tracks", modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
             }
             itemsIndexed(recentTracks, key = { _, t -> "recent_${t.id}" }) { idx, track ->
                 TrackListRow(
@@ -403,7 +424,8 @@ fun HomeScreen(
                     isCurrentTrack = currentTrack?.id == track.id,
                     isPlaying = isPlaying,
                     onClick = { onPlayTracks(recentTracks, idx, false) },
-                    onOptionsClick = { onTrackOptions(track) },
+                    onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                    onHoldOptions = { onTrackOptions(track, null) },
                     showDivider = idx < recentTracks.lastIndex,
                 )
             }
@@ -419,7 +441,7 @@ private fun SectionHeading(
     val colors = LocalAcoustiQColors.current
     Text(
         text = title,
-        style = AcoustiQTypography.SectionHeader,
+        style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
         color = colors.textSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -441,6 +463,7 @@ private fun QuickAccessTile(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(colors.surface)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -471,19 +494,25 @@ private fun QuickAccessTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactQuickPickRow(
     track: AudioTrack,
     isCurrentTrack: Boolean,
     imageLoader: coil.ImageLoader,
     onClick: () -> Unit,
+    onHold: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .onSecondaryClick(track.id) { onHold() }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onHold,
+            )
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -531,6 +560,7 @@ private fun CompactQuickPickRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BorderlessArtTile(
     title: String,
@@ -540,12 +570,17 @@ private fun BorderlessArtTile(
     imageLoader: coil.ImageLoader,
     isAlbum: Boolean = false,
     onClick: () -> Unit,
+    onHold: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     Column(
         modifier = Modifier
             .width(size)
-            .clickable(onClick = onClick),
+            .onSecondaryClick(title) { onHold() }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onHold,
+            ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(

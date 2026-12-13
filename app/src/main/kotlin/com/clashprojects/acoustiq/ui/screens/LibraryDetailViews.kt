@@ -42,8 +42,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,10 +60,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -86,7 +89,11 @@ import com.clashprojects.acoustiq.library.StorageVolumeResolver
 import com.clashprojects.acoustiq.ui.components.ImageCropperDialog
 import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.chrome.formatTimeMmSs
+import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
+import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.ConfirmActionDialog
+import com.clashprojects.acoustiq.ui.components.PopupMenuActionRow
+import com.clashprojects.acoustiq.ui.components.PopupMenuDivider
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
 import com.clashprojects.acoustiq.ui.components.TrackListRow
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
@@ -102,7 +109,7 @@ fun AlbumDetailView(
     topInset: Dp,
     onBack: () -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val context = LocalContext.current
@@ -184,7 +191,7 @@ fun AlbumDetailView(
         item {
             DetailPlayShuffleRow(
                 onPlayAll = { onPlayTracks(album.tracks, 0, false) },
-                onShuffle = { onPlayTracks(album.tracks, 0, true) },
+                onShuffle = { onPlayTracks(album.tracks, -1, true) },
             )
         }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { idx, track ->
@@ -193,7 +200,8 @@ fun AlbumDetailView(
                 isCurrentTrack = currentTrackId == track.id,
                 isPlaying = isPlaying,
                 onClick = { onPlayTracks(album.tracks, idx, false) },
-                onOptionsClick = { onTrackOptions(track) },
+                onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                onHoldOptions = { onTrackOptions(track, null) },
                 showDivider = idx < album.tracks.lastIndex,
             )
         }
@@ -212,7 +220,7 @@ fun ArtistDetailView(
     onSaveProfile: (customImageUri: String?, bio: String) -> Unit = { _, _ -> },
     onOpenAlbum: (AlbumSummary) -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val context = LocalContext.current
@@ -313,8 +321,11 @@ fun ArtistDetailView(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "ABOUT",
-                        style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
+                        text = "About",
+                        style = AcoustiQTypography.RowSubtitle.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
                         color = colors.textSecondary,
                     )
                     Text(
@@ -328,14 +339,14 @@ fun ArtistDetailView(
         item {
             DetailPlayShuffleRow(
                 onPlayAll = { onPlayTracks(artist.tracks, 0, false) },
-                onShuffle = { onPlayTracks(artist.tracks, 0, true) },
+                onShuffle = { onPlayTracks(artist.tracks, -1, true) },
             )
         }
         if (artist.albums.isNotEmpty()) {
             item {
                 Text(
-                    text = "ALBUMS",
-                    style = AcoustiQTypography.SectionHeader,
+                    text = "Albums",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
                     color = colors.textSecondary,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 )
@@ -388,8 +399,8 @@ fun ArtistDetailView(
         }
         item {
             Text(
-                text = "TRACKS",
-                style = AcoustiQTypography.SectionHeader,
+                text = "Tracks",
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
                 color = colors.textSecondary,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
             )
@@ -400,7 +411,8 @@ fun ArtistDetailView(
                 isCurrentTrack = currentTrackId == track.id,
                 isPlaying = isPlaying,
                 onClick = { onPlayTracks(artist.tracks, idx, false) },
-                onOptionsClick = { onTrackOptions(track) },
+                onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                onHoldOptions = { onTrackOptions(track, null) },
                 showDivider = idx < artist.tracks.lastIndex,
             )
         }
@@ -549,7 +561,7 @@ fun FolderDetailView(
     onBack: () -> Unit,
     onOpenSubFolder: (AudioFolder) -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val directTracks = remember(folder.path, allTracks) {
@@ -579,15 +591,15 @@ fun FolderDetailView(
             item {
                 DetailPlayShuffleRow(
                     onPlayAll = { onPlayTracks(subtreeTracks, 0, false) },
-                    onShuffle = { onPlayTracks(subtreeTracks, 0, true) },
+                    onShuffle = { onPlayTracks(subtreeTracks, -1, true) },
                 )
             }
         }
         if (folder.subFolders.isNotEmpty()) {
             item {
                 Text(
-                    text = "FOLDERS",
-                    style = AcoustiQTypography.SectionHeader,
+                    text = "Folders",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
                     color = colors.textSecondary,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
                 )
@@ -603,8 +615,8 @@ fun FolderDetailView(
         if (directTracks.isNotEmpty()) {
             item {
                 Text(
-                    text = "TRACKS",
-                    style = AcoustiQTypography.SectionHeader,
+                    text = "Tracks",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
                     color = colors.textSecondary,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
                 )
@@ -615,7 +627,8 @@ fun FolderDetailView(
                     isCurrentTrack = currentTrackId == track.id,
                     isPlaying = isPlaying,
                     onClick = { onPlayTracks(directTracks, idx, false) },
-                    onOptionsClick = { onTrackOptions(track) },
+                    onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                    onHoldOptions = { onTrackOptions(track, null) },
                     showDivider = idx < directTracks.lastIndex,
                 )
             }
@@ -638,7 +651,7 @@ fun PlaylistDetailView(
     onMoveTrack: (AudioTrack, Int) -> Unit,
     onRemoveTrack: (AudioTrack) -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val context = LocalContext.current
@@ -647,6 +660,7 @@ fun PlaylistDetailView(
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
 
     var showPlaylistMenu by remember { mutableStateOf(false) }
+    var playlistMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     var showReorderControls by remember { mutableStateOf(false) }
     var confirmDeletePlaylist by remember { mutableStateOf(false) }
     var trackPendingRemove by remember { mutableStateOf<AudioTrack?>(null) }
@@ -664,6 +678,7 @@ fun PlaylistDetailView(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -674,57 +689,19 @@ fun PlaylistDetailView(
                 title = "Playlist",
                 onBack = onBack,
                 trailing = {
-                    Box {
-                        IconButton(onClick = { showPlaylistMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Playlist menu",
-                                tint = colors.textPrimary,
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showPlaylistMenu,
-                            onDismissRequest = { showPlaylistMenu = false },
-                            containerColor = colors.surfaceElevated,
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Add tracks", color = colors.textPrimary) },
-                                leadingIcon = { Icon(Icons.Rounded.Add, null, tint = colors.accent) },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    onAddTracks()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (showReorderControls) "Done rearranging" else "Rearrange tracks",
-                                        color = colors.textPrimary,
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Rounded.DragHandle, null, tint = colors.textPrimary) },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    showReorderControls = !showReorderControls
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Edit details & cover", color = colors.textPrimary) },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = colors.textPrimary) },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    onEditPlaylist()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Delete playlist", color = colors.fakeCoral) },
-                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = colors.fakeCoral) },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    confirmDeletePlaylist = true
-                                },
-                            )
-                        }
+                    IconButton(
+                        onClick = { showPlaylistMenu = true },
+                        modifier = Modifier
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .onGloballyPositioned { coords ->
+                                playlistMenuAnchor = coords.boundsInWindow()
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Playlist menu",
+                            tint = colors.textPrimary,
+                        )
                     }
                 },
             )
@@ -803,7 +780,7 @@ fun PlaylistDetailView(
             item {
                 DetailPlayShuffleRow(
                     onPlayAll = { onPlayTracks(localTracks, 0, false) },
-                    onShuffle = { onPlayTracks(localTracks, 0, true) },
+                    onShuffle = { onPlayTracks(localTracks, -1, true) },
                 )
             }
             itemsIndexed(localTracks, key = { _, t -> "pl_${playlist.id}_${t.id}" }) { idx, track ->
@@ -909,7 +886,8 @@ fun PlaylistDetailView(
                             isCurrentTrack = currentTrackId == track.id,
                             isPlaying = isPlaying,
                             onClick = { if (draggingIndex == -1) onPlayTracks(localTracks, idx, false) },
-                            onOptionsClick = { if (draggingIndex == -1) onTrackOptions(track) },
+                            onAnchoredOptionsClick = { rect -> if (draggingIndex == -1) onTrackOptions(track, rect) },
+                            onHoldOptions = { if (draggingIndex == -1) onTrackOptions(track, null) },
                             showDivider = idx < localTracks.lastIndex,
                         )
                     }
@@ -970,6 +948,51 @@ fun PlaylistDetailView(
         }
     }
 
+    AnimatedOverlayPresence(visible = showPlaylistMenu) {
+        AnchoredFrostPopover(
+            anchorBoundsInWindow = playlistMenuAnchor,
+            onDismiss = { showPlaylistMenu = false },
+            width = 236.dp,
+        ) {
+            PopupMenuActionRow(
+                icon = Icons.Rounded.Add,
+                label = "Add tracks",
+                tint = colors.accent,
+                onClick = {
+                    showPlaylistMenu = false
+                    onAddTracks()
+                },
+            )
+            PopupMenuActionRow(
+                icon = Icons.Rounded.DragHandle,
+                label = if (showReorderControls) "Done rearranging" else "Rearrange tracks",
+                onClick = {
+                    showPlaylistMenu = false
+                    showReorderControls = !showReorderControls
+                },
+            )
+            PopupMenuActionRow(
+                icon = Icons.Rounded.Edit,
+                label = "Edit details & cover",
+                onClick = {
+                    showPlaylistMenu = false
+                    onEditPlaylist()
+                },
+            )
+            PopupMenuDivider()
+            PopupMenuActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                label = "Delete playlist",
+                tint = colors.fakeCoral,
+                onClick = {
+                    showPlaylistMenu = false
+                    confirmDeletePlaylist = true
+                },
+            )
+        }
+    }
+    }
+
     if (confirmDeletePlaylist) {
         ConfirmActionDialog(
             title = "Delete playlist?",
@@ -1000,7 +1023,7 @@ fun LikedSongsDetailView(
     topInset: Dp,
     onBack: () -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
-    onTrackOptions: (AudioTrack) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     LazyColumn(
@@ -1019,7 +1042,7 @@ fun LikedSongsDetailView(
             item {
                 DetailPlayShuffleRow(
                     onPlayAll = { onPlayTracks(tracks, 0, false) },
-                    onShuffle = { onPlayTracks(tracks, 0, true) },
+                    onShuffle = { onPlayTracks(tracks, -1, true) },
                 )
             }
             itemsIndexed(tracks, key = { _, t -> "liked_${t.id}" }) { idx, track ->
@@ -1028,7 +1051,8 @@ fun LikedSongsDetailView(
                     isCurrentTrack = currentTrackId == track.id,
                     isPlaying = isPlaying,
                     onClick = { onPlayTracks(tracks, idx, false) },
-                    onOptionsClick = { onTrackOptions(track) },
+                    onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                    onHoldOptions = { onTrackOptions(track, null) },
                     showDivider = idx < tracks.lastIndex,
                 )
             }

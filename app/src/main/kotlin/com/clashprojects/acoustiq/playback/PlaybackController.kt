@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq.playback
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.clashprojects.acoustiq.NativeAudioEngine
 import com.clashprojects.acoustiq.library.AudioFormat
@@ -33,6 +34,12 @@ class PlaybackController private constructor(context: Context) {
         private const val POSITION_SAVE_INTERVAL_MS = 5000L
         private const val COUNTED_PLAY_MS = 30_000L
         private const val SKIP_THRESHOLD_MS = 20_000L
+        const val SLEEP_FADE_WINDOW_MS = 4_000L
+
+        internal fun computeSleepFadeGain(remainingMs: Long, fadeWindowMs: Long = SLEEP_FADE_WINDOW_MS): Float {
+            if (fadeWindowMs <= 0L) return 1.0f
+            return (remainingMs.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.05f, 1.0f)
+        }
 
         @Volatile
         private var instance: PlaybackController? = null
@@ -79,6 +86,17 @@ class PlaybackController private constructor(context: Context) {
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    data class SleepTimerState(
+        val isActive: Boolean = false,
+        val endOfTrack: Boolean = false,
+        val remainingMs: Long = 0L,
+        val durationMs: Long = 0L,
+    )
+
+    private val _sleepTimer = MutableStateFlow(SleepTimerState())
+    val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
+    private var sleepTimerJob: Job? = null
 
     private val audioFocus = AudioFocusController(
         context = appContext,
@@ -206,6 +224,10 @@ class PlaybackController private constructor(context: Context) {
             audioFocus.clearTransientPauseFlag()
         }
         audioEngine.pausePlayback()
+        if (_sleepTimer.value.isActive && !_sleepTimer.value.endOfTrack) {
+            // Restore unity gain so resuming after a manual pause is never stuck quiet
+            audioEngine.setOutputGain(1.0f)
+        }
         persistQueueStateAsync()
         if (fromUser) {
             audioFocus.abandonFocus()
@@ -340,8 +362,66 @@ class PlaybackController private constructor(context: Context) {
         usbDacMonitor.refresh()
     }
 
+    fun startSleepTimer(durationMs: Long) {
+        if (durationMs <= 0L) {
+            cancelSleepTimer()
+            return
+        }
+        sleepTimerJob?.cancel()
+        audioEngine.setOutputGain(1.0f)
+        val deadlineMs = SystemClock.elapsedRealtime() + durationMs
+        _sleepTimer.value = SleepTimerState(
+            isActive = true,
+            endOfTrack = false,
+            remainingMs = durationMs,
+            durationMs = durationMs,
+        )
+        scheduleGaplessNext()
+        sleepTimerJob = scope.launch {
+            while (isActive) {
+                val remaining = (deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                _sleepTimer.value = SleepTimerState(
+                    isActive = true,
+                    endOfTrack = false,
+                    remainingMs = remaining,
+                    durationMs = durationMs,
+                )
+                if (remaining <= 0L) {
+                    pausePlayback(fromUser = true)
+                    audioEngine.setOutputGain(1.0f)
+                    _sleepTimer.value = SleepTimerState()
+                    break
+                }
+                if (remaining <= SLEEP_FADE_WINDOW_MS && audioEngine.getPlaybackSnapshot().isPlaying) {
+                    audioEngine.setOutputGain(computeSleepFadeGain(remaining))
+                    delay(120L)
+                } else {
+                    delay(250L)
+                }
+            }
+        }
+    }
+
+    fun startSleepAfterTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        audioEngine.setOutputGain(1.0f)
+        _sleepTimer.value = SleepTimerState(isActive = true, endOfTrack = true)
+        // Clear gapless pre-queue so playback stops cleanly when the active track finishes
+        audioEngine.setNextTrack(null, null)
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        audioEngine.setOutputGain(1.0f)
+        _sleepTimer.value = SleepTimerState()
+        scheduleGaplessNext()
+    }
+
     fun toggleLikeTrack(track: AudioTrack) {
         val targetLiked = !track.isLiked
+        queueManager.updateTrackLiked(track.id, targetLiked)
         if (_currentTrack.value?.id == track.id) {
             _currentTrack.value = track.copy(isLiked = targetLiked)
         }
@@ -440,6 +520,15 @@ class PlaybackController private constructor(context: Context) {
             )
             flushListenStats(forcePlayCount = true)
         }
+        if (_sleepTimer.value.endOfTrack) {
+            _sleepTimer.value = SleepTimerState()
+            audioEngine.setOutputGain(1.0f)
+            audioEngine.stopPlayback()
+            audioFocus.abandonFocus()
+            _pendingRestorePositionMs.value = 0L
+            persistQueueStateAsync(positionOverrideMs = 0L)
+            return
+        }
         val next = queueManager.next(userSkipped = false)
         if (next != null) {
             startTrackInternal(next, initialPositionMs = 0L)
@@ -452,6 +541,10 @@ class PlaybackController private constructor(context: Context) {
     }
 
     private fun scheduleGaplessNext() {
+        if (_sleepTimer.value.endOfTrack) {
+            audioEngine.setNextTrack(null, null)
+            return
+        }
         val preview = queueManager.state.value.nextTrackPreview()
         audioEngine.setNextTrack(preview?.toTrackSource()) { _ ->
             scope.launch {

@@ -180,10 +180,10 @@ fun SyncedLyricsPanel(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (hasWordSync) "WORD SYNC" else "LINE SYNC",
+                            text = if (hasWordSync) "Word sync" else "Line sync",
                             style = AcoustiQTypography.DockLabel.copy(
-                                fontSize = 10.5.sp,
-                                letterSpacing = 0.7.sp,
+                                fontSize = 11.sp,
+                                letterSpacing = 0.3.sp,
                             ),
                             color = colors.textPrimary.copy(alpha = 0.92f),
                             maxLines = 1,

@@ -1,5 +1,6 @@
 package com.clashprojects.acoustiq.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -64,6 +65,7 @@ import com.clashprojects.acoustiq.ui.chrome.frostedPopupSurface
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -119,18 +121,11 @@ fun LyricsOptionsDialog(
         }
     }
 
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
-    val scale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.94f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
-        label = "lyricsOptsScale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
-        label = "lyricsOptsAlpha",
-    )
+    val overlayActive = LocalOverlayActive.current
+    val progress = rememberOverlayProgress()
+    val scale = lerp(0.94f, 1f, progress)
+    val alpha = progress.coerceIn(0f, 1f)
+    BackHandler(enabled = overlayActive, onBack = onDismiss)
 
     val exportableText = remember(document) {
         when (document) {
@@ -153,7 +148,7 @@ fun LyricsOptionsDialog(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = { if (overlayActive) onDismiss() },
             )
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 28.dp),
@@ -229,8 +224,8 @@ fun LyricsOptionsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "TEXT SIZE",
-                        style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
+                        text = "Text size",
+                        style = AcoustiQTypography.SectionHeader.copy(fontSize = 11.5.sp),
                         color = inkSecondary,
                     )
                     Text(
@@ -267,8 +262,8 @@ fun LyricsOptionsDialog(
             // Alignment
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "ALIGNMENT",
-                    style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
+                    text = "Alignment",
+                    style = AcoustiQTypography.SectionHeader.copy(fontSize = 11.5.sp),
                     color = inkSecondary,
                 )
                 Row(
@@ -296,8 +291,8 @@ fun LyricsOptionsDialog(
             if (isSynced) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "STYLE",
-                        style = AcoustiQTypography.SectionHeader.copy(fontSize = 10.sp),
+                        text = "Style",
+                        style = AcoustiQTypography.SectionHeader.copy(fontSize = 11.5.sp),
                         color = inkSecondary,
                     )
                     Row(

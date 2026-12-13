@@ -2,9 +2,7 @@ package com.clashprojects.acoustiq.ui.theme
 
 enum class ThemeMode(val label: String) {
     DARK("Dark"),
-    AMOLED("AMOLED"),
     LIGHT("Light"),
-    BRAUN("Braun Studio"),
 }
 
 enum class AccentPreset(val label: String) {
@@ -14,16 +12,15 @@ enum class AccentPreset(val label: String) {
 }
 
 enum class GlassMode(val label: String) {
-    OPTICAL("Optical Lens"),
-    FROST("Frost (Fast)"),
-    OFF("Off (Matte)"),
+    OPTICAL("On"),
+    OFF("Off"),
 }
 
 data class AppearanceState(
-    val themeMode: ThemeMode = ThemeMode.AMOLED,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val accentPreset: AccentPreset = AccentPreset.CYAN,
     val glassMode: GlassMode = GlassMode.OPTICAL,
-    val betterGlassPerformance: Boolean = false,
+    val betterGlassPerformance: Boolean = true,
     val progressiveBlurEnabled: Boolean = true,
     val autoFoldDock: Boolean = true,
     val dynamicTintEnabled: Boolean = false,

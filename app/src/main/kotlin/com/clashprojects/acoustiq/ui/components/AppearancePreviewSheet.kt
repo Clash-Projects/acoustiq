@@ -1,6 +1,5 @@
 package com.clashprojects.acoustiq.ui.components
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,11 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -57,40 +52,31 @@ import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 
 /**
- * Temporary Phase 3 Appearance settings sheet with scroll-touch guard and non-overlapping
- * accent-ringed selector chips (replaced by full multi-page Settings screens in Phase 5).
+ * Appearance settings sheet with Dark/Light polarity, accent presets, and unified Glass switch.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearancePreviewSheet(
     appearance: AppearanceState,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectAccent: (AccentPreset) -> Unit,
     onSelectGlassMode: (GlassMode) -> Unit,
-    onToggleBetterGlassPerformance: (Boolean) -> Unit,
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val apiSupportsGlass = isLiquidGlassSupported()
-    val apiSupportsOptical = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    AcoustiQModalSheet(
+        onDismiss = onDismiss,
+        maxWidth = 520.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .guardSheetFromContentTouches(sheetState)
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -123,7 +109,7 @@ fun AppearancePreviewSheet(
                 }
             }
 
-            SectionBlock(title = "THEME") {
+            SectionBlock(title = "Theme") {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -133,10 +119,8 @@ fun AppearancePreviewSheet(
                             label = mode.label,
                             selected = appearance.themeMode == mode,
                             swatchColor = when (mode) {
-                                ThemeMode.DARK -> Color(0xFF0D0D0F)
-                                ThemeMode.AMOLED -> Color(0xFF000000)
+                                ThemeMode.DARK -> Color(0xFF000000)
                                 ThemeMode.LIGHT -> Color(0xFFFFFFFF)
-                                ThemeMode.BRAUN -> Color(0xFFECE8E1)
                             },
                             onClick = { onSelectTheme(mode) },
                         )
@@ -144,7 +128,7 @@ fun AppearancePreviewSheet(
                 }
             }
 
-            SectionBlock(title = "ACCENT") {
+            SectionBlock(title = "Accent") {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -164,100 +148,70 @@ fun AppearancePreviewSheet(
                 }
             }
 
-            SectionBlock(title = "LIQUID GLASS") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            SectionBlock(title = "Display & Chrome") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceElevated)
+                        .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    GlassMode.entries.forEach { mode ->
-                        val enabled = when (mode) {
-                            GlassMode.OPTICAL -> apiSupportsOptical || apiSupportsGlass
-                            GlassMode.FROST -> apiSupportsGlass
-                            GlassMode.OFF -> true
-                        }
-                        SelectableChip(
-                            label = mode.label,
-                            selected = appearance.glassMode == mode,
-                            enabled = enabled,
-                            onClick = { if (enabled) onSelectGlassMode(mode) },
-                        )
-                    }
+                    ToggleOptionRow(
+                        title = "Liquid Glass",
+                        subtitle = if (apiSupportsGlass) {
+                            "Translucent frosted glass on dock, mini-player, and menus"
+                        } else {
+                            "Requires Android 12 or higher"
+                        },
+                        checked = appearance.isLiquidGlass && apiSupportsGlass,
+                        enabled = apiSupportsGlass,
+                        onCheckedChange = { enabled ->
+                            if (apiSupportsGlass) {
+                                onSelectGlassMode(if (enabled) GlassMode.OPTICAL else GlassMode.OFF)
+                            }
+                        },
+                    )
+                    HairlineDivider()
+                    ToggleOptionRow(
+                        title = "Edge Blur",
+                        subtitle = "Soften tracks scrolling behind the status bar",
+                        checked = appearance.progressiveBlurEnabled,
+                        onCheckedChange = onToggleProgressiveBlur,
+                    )
+                    HairlineDivider()
+                    ToggleOptionRow(
+                        title = "Fold Bar on Scroll",
+                        subtitle = "Shrink tabs beside mini-player while scrolling",
+                        checked = appearance.autoFoldDock,
+                        onCheckedChange = onToggleAutoFoldDock,
+                    )
+                    HairlineDivider()
+                    ToggleOptionRow(
+                        title = "Cover Tint",
+                        subtitle = "Subtle background tint matched to current cover",
+                        checked = appearance.dynamicTintEnabled,
+                        onCheckedChange = onToggleDynamicTint,
+                    )
                 }
-                val glassHint = when {
-                    !apiSupportsGlass -> "Glass effects require Android 12 or higher."
-                    appearance.glassMode == GlassMode.OPTICAL && !apiSupportsOptical ->
-                        "Optical lens refraction requires Android 13+; frosted glass active."
-                    appearance.glassMode == GlassMode.OPTICAL ->
-                        "Refracting glass on navigation bar and mini-player."
-                    appearance.glassMode == GlassMode.FROST ->
-                        "Lighter translucent frost tuned for sustained frame rates."
-                    else ->
-                        "Solid matte surfaces with crisp borders."
-                }
-                Text(
-                    text = glassHint,
-                    style = AcoustiQTypography.RowSubtitle,
-                    color = colors.textSecondary,
-                )
                 GlassOpticsPreviewCard(
                     appearance = appearance,
                 )
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.surfaceElevated)
-                    .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                ToggleOptionRow(
-                    title = "Better Performance for Glass",
-                    subtitle = "Single-pass refraction tuned for smooth 120 Hz scrolling",
-                    checked = appearance.betterGlassPerformance,
-                    onCheckedChange = onToggleBetterGlassPerformance,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(colors.hairline),
-                )
-                ToggleOptionRow(
-                    title = "Edge Blur",
-                    subtitle = "Soften tracks scrolling behind the status bar",
-                    checked = appearance.progressiveBlurEnabled,
-                    onCheckedChange = onToggleProgressiveBlur,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(colors.hairline),
-                )
-                ToggleOptionRow(
-                    title = "Fold Bar on Scroll",
-                    subtitle = "Shrink tabs beside mini-player while scrolling",
-                    checked = appearance.autoFoldDock,
-                    onCheckedChange = onToggleAutoFoldDock,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(colors.hairline),
-                )
-                ToggleOptionRow(
-                    title = "Cover Tint",
-                    subtitle = "Subtle background tint matched to current cover",
-                    checked = appearance.dynamicTintEnabled,
-                    onCheckedChange = onToggleDynamicTint,
-                )
-            }
         }
     }
+}
+
+@Composable
+private fun HairlineDivider() {
+    val colors = LocalAcoustiQColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(colors.hairline),
+    )
 }
 
 @Composable
@@ -334,13 +288,14 @@ private fun ToggleOptionRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -354,7 +309,7 @@ private fun ToggleOptionRow(
             Text(
                 text = title,
                 style = AcoustiQTypography.RowTitle,
-                color = colors.textPrimary,
+                color = if (enabled) colors.textPrimary else colors.textSecondary,
             )
             Text(
                 text = subtitle,
@@ -364,6 +319,7 @@ private fun ToggleOptionRow(
         }
         AcoustiQSwitch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
         )
     }
@@ -415,7 +371,7 @@ private fun GlassOpticsPreviewCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "LIVE LENS PREVIEW",
+                    text = "Preview",
                     style = AcoustiQTypography.MonoBadge,
                     color = colors.textSecondary,
                 )

@@ -46,9 +46,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Tune
@@ -72,6 +75,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +85,8 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -110,10 +116,16 @@ import com.clashprojects.acoustiq.ui.chrome.LocalGlassMode
 import com.clashprojects.acoustiq.ui.chrome.TactileScrubber
 import com.clashprojects.acoustiq.ui.chrome.formatTimeMmSs
 import com.clashprojects.acoustiq.ui.chrome.playerGlassSurface
+import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
+import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.ArtworkMeshBackdrop
 import com.clashprojects.acoustiq.ui.components.AudioXRayPanel
 import com.clashprojects.acoustiq.ui.components.LyricsOptionsDialog
+import com.clashprojects.acoustiq.ui.components.PopupMenuActionRow
+import com.clashprojects.acoustiq.ui.components.PopupMenuDivider
+import com.clashprojects.acoustiq.ui.components.ProvideOverArtPolarity
 import com.clashprojects.acoustiq.ui.components.QueueListContent
+import com.clashprojects.acoustiq.ui.components.SleepTimerSheet
 import com.clashprojects.acoustiq.ui.components.SyncedLyricsPanel
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
@@ -157,7 +169,7 @@ private data class PlayerQualityBadge(
 private enum class TabletRightPane(val label: String) {
     LYRICS("Lyrics"),
     QUEUE("Queue"),
-    XRAY("Signal & X-Ray"),
+    XRAY("Signal Path"),
 }
 
 @Composable
@@ -171,7 +183,7 @@ fun NowPlayingScreen(
     onOpenSignalPath: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenQueueSheet: () -> Unit,
-    onOpenTrackOptions: (AudioTrack) -> Unit,
+    onOpenTrackOptions: (AudioTrack, Rect?) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
@@ -196,6 +208,7 @@ fun NowPlayingScreen(
     val activeOutput by controller.activeOutput.collectAsStateWithLifecycle()
     val xRay by controller.xRayMetrics.collectAsStateWithLifecycle()
     val lyricsOffsetMs by controller.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val sleepTimer by controller.sleepTimer.collectAsStateWithLifecycle()
 
     val current = track
     if (current == null) {
@@ -209,6 +222,9 @@ fun NowPlayingScreen(
     var fullscreenLyrics by remember { mutableStateOf(false) }
     var fullscreenChromeVisible by remember { mutableStateOf(true) }
     var showLyricsOptions by remember { mutableStateOf(false) }
+    var showPlayerMenu by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var moreAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var tabletPane by remember { mutableStateOf(TabletRightPane.LYRICS) }
 
     val view = LocalView.current
@@ -346,7 +362,7 @@ fun NowPlayingScreen(
     val dragXRaw = remember { mutableFloatStateOf(0f) }
     var isSwipingX by remember { mutableStateOf(false) }
     val glassActive = glassMode != GlassMode.OFF
-    val meshBackdrop = rememberLayerBackdrop()
+    val meshBackdrop = playerBackdrop ?: rememberLayerBackdrop()
     val artworkModel = remember(current.id, current.filePath, current.artworkUri) {
         current.toArtworkModel()
     }
@@ -462,8 +478,7 @@ fun NowPlayingScreen(
                         clip = true
                         shape = RoundedCornerShape(topStart = cornerPx.toDp(), topEnd = cornerPx.toDp())
                     }
-                }
-                .then(if (playerBackdrop != null) Modifier.layerBackdrop(playerBackdrop) else Modifier),
+                },
         ) {
             // Atmospheric bilinear cover-art mesh spans edge-to-edge in BOTH Glass ON & Glass OFF modes.
             ArtworkMeshBackdrop(
@@ -508,23 +523,52 @@ fun NowPlayingScreen(
                                 )
                             }
 
-                            Text(
-                                text = "NOW PLAYING",
-                                style = AcoustiQTypography.SectionHeader.copy(
-                                    fontSize = 11.sp,
-                                    letterSpacing = 1.6.sp,
-                                ),
-                                color = OverArtSecondary,
-                                maxLines = 1,
-                            )
+                            if (sleepTimer.isActive) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                        .clickable { showSleepTimerSheet = true }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bedtime,
+                                        contentDescription = "Sleep Timer",
+                                        tint = OverArtPrimary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = if (sleepTimer.endOfTrack) "End of track" else formatTimeMmSs(sleepTimer.remainingMs),
+                                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp),
+                                        color = OverArtPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Now Playing",
+                                    style = AcoustiQTypography.RowTitle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = OverArtSecondary,
+                                    maxLines = 1,
+                                )
+                            }
 
                             PlayerGlassCircleButton(
-                                onClick = { onOpenTrackOptions(current) },
+                                onClick = { showPlayerMenu = true },
                                 glassMode = glassMode,
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    moreAnchorBounds = coords.boundsInWindow()
+                                },
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Track Options",
+                                    contentDescription = "Player Menu",
                                     tint = OverArtPrimary,
                                     modifier = Modifier.size(21.dp),
                                 )
@@ -782,7 +826,7 @@ fun NowPlayingScreen(
                                         ) {
                                             Column {
                                                 Text(
-                                                    text = "Audio Pipeline",
+                                                    text = "Signal Path",
                                                     style = AcoustiQTypography.RowTitle,
                                                     color = colors.textPrimary,
                                                 )
@@ -1012,7 +1056,7 @@ fun NowPlayingScreen(
                         }
 
                         // Bottom Playback Controls vs Fullscreen Lyrics Controls (non-overlapping fade + slide)
-                        val controlsHeight = lerp(240.dp, 124.dp, fullscreenProgress)
+                        val controlsHeight = lerp(254.dp, 128.dp, fullscreenProgress)
                         val lyricsActionsProgress = if (hasLyrics) lyricsProgress else 0f
                         Box(
                             modifier = Modifier
@@ -1196,25 +1240,96 @@ fun NowPlayingScreen(
                         }
                     }
                     }
-                    if (showLyricsOptions) {
-                        LyricsOptionsDialog(
-                            document = lyricsDoc,
-                            fontScale = appearance.lyricsFontScale,
-                            centered = appearance.lyricsCentered,
-                            lyricsStyle = appearance.lyricsStyle,
-                            lyricsOffsetMs = lyricsOffsetMs,
-                            onChangeFontScale = onChangeLyricsFontScale,
-                            onChangeCentered = onChangeLyricsCentered,
-                            onChangeStyle = onChangeLyricsStyle,
-                            onAdjustOffset = { controller.adjustLyricsOffsetMs(it) },
-                            onResetOffset = { controller.setLyricsOffsetMs(0L) },
-                            onExportLrc = {
-                                val savedName = exportLyricsToDownloads(context, current, lyricsDoc)
-                                val msg = if (savedName != null) "Saved to Downloads/$savedName" else "Nothing to export"
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            },
-                            onDismiss = { showLyricsOptions = false },
-                        )
+                    ProvideOverArtPolarity(
+                        overNowPlaying = true,
+                        accentPreset = appearance.accentPreset,
+                    ) {
+                        AnimatedOverlayPresence(visible = showPlayerMenu) {
+                            val timerSubtitle = when {
+                                sleepTimer.isActive && sleepTimer.endOfTrack -> "End of track"
+                                sleepTimer.isActive -> formatTimeMmSs(sleepTimer.remainingMs)
+                                else -> null
+                            }
+                            val menuColors = LocalAcoustiQColors.current
+                            AnchoredFrostPopover(
+                                anchorBoundsInWindow = moreAnchorBounds,
+                                onDismiss = { showPlayerMenu = false },
+                                width = 228.dp,
+                            ) {
+                                PopupMenuActionRow(
+                                    icon = Icons.Rounded.Bedtime,
+                                    label = "Sleep timer",
+                                    subtitle = timerSubtitle,
+                                    tint = if (sleepTimer.isActive) menuColors.accent else null,
+                                    onClick = {
+                                        showPlayerMenu = false
+                                        showSleepTimerSheet = true
+                                    },
+                                )
+                                PopupMenuActionRow(
+                                    icon = Icons.Rounded.Headphones,
+                                    label = "Audio output",
+                                    onClick = {
+                                        showPlayerMenu = false
+                                        onOpenAudioOutput()
+                                    },
+                                )
+                                PopupMenuActionRow(
+                                    icon = Icons.Rounded.GraphicEq,
+                                    label = "Signal path",
+                                    onClick = {
+                                        showPlayerMenu = false
+                                        onOpenSignalPath()
+                                    },
+                                )
+                                PopupMenuDivider()
+                                PopupMenuActionRow(
+                                    icon = Icons.Rounded.MoreVert,
+                                    label = "Track options",
+                                    onClick = {
+                                        showPlayerMenu = false
+                                        onOpenTrackOptions(current, moreAnchorBounds)
+                                    },
+                                )
+                            }
+                        }
+
+                        AnimatedOverlayPresence(visible = showSleepTimerSheet) {
+                            SleepTimerSheet(
+                                state = sleepTimer,
+                                onSelectMinutes = { minutes ->
+                                    controller.startSleepTimer(minutes * 60_000L)
+                                },
+                                onSelectEndOfTrack = {
+                                    controller.startSleepAfterTrack()
+                                },
+                                onCancelTimer = {
+                                    controller.cancelSleepTimer()
+                                },
+                                onDismiss = { showSleepTimerSheet = false },
+                            )
+                        }
+
+                        AnimatedOverlayPresence(visible = showLyricsOptions) {
+                            LyricsOptionsDialog(
+                                document = lyricsDoc,
+                                fontScale = appearance.lyricsFontScale,
+                                centered = appearance.lyricsCentered,
+                                lyricsStyle = appearance.lyricsStyle,
+                                lyricsOffsetMs = lyricsOffsetMs,
+                                onChangeFontScale = onChangeLyricsFontScale,
+                                onChangeCentered = onChangeLyricsCentered,
+                                onChangeStyle = onChangeLyricsStyle,
+                                onAdjustOffset = { controller.adjustLyricsOffsetMs(it) },
+                                onResetOffset = { controller.setLyricsOffsetMs(0L) },
+                                onExportLrc = {
+                                    val savedName = exportLyricsToDownloads(context, current, lyricsDoc)
+                                    val msg = if (savedName != null) "Saved to Downloads/$savedName" else "Nothing to export"
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                },
+                                onDismiss = { showLyricsOptions = false },
+                            )
+                        }
                     }
                 }
             }
