@@ -362,6 +362,10 @@ class PlaybackController private constructor(context: Context) {
         usbDacMonitor.refresh()
     }
 
+    /** Routes physical volume keys directly to USB DAC gain while USB Direct is active. */
+    fun handleHardwareVolumeKey(direction: Int): Boolean =
+        audioEngine.adjustUsbVolumeByStep(direction)
+
     fun startSleepTimer(durationMs: Long) {
         if (durationMs <= 0L) {
             cancelSleepTimer()

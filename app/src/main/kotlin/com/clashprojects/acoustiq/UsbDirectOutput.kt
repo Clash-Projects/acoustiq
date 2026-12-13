@@ -17,9 +17,10 @@ import com.decent.usbaudio.UsbAudioStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * LastWave-style USB DAC exclusive session around `decent-usb-audio-driver`.
+ * Exclusive USB DAC session around `decent-usb-audio-driver`.
  *
  * - Routes PCM to isochronous URBs bypassing AudioFlinger completely.
  * - Hooks `STREAM_MUSIC` volume keys -> probes `UacFeatureVolume` (`SET_CUR` + `GET_CUR` verified)
@@ -27,7 +28,7 @@ import kotlin.math.abs
  * - Protects ears on DAC re-attach via [attachMaxPinFallbackGain].
  * - Verifies hardware sample clock via `GET_CUR` (`clockMatched`).
  */
-class LastWaveUsbOutput(context: Context) : AutoCloseable {
+class UsbDirectOutput(context: Context) : AutoCloseable {
     private val appContext = context.applicationContext
     private val configLock = Any()
     private val stateLock = Any()
@@ -417,6 +418,38 @@ class LastWaveUsbOutput(context: Context) : AutoCloseable {
         target.writeRaw(bytes, chunk.encoding)
     }
 
+    /**
+     * Steps USB DAC listening gain (hardware Feature Unit or perceptual fallback) by one step
+     * and syncs STREAM_MUSIC so Android's system volume bar matches hardware key presses.
+     */
+    fun stepListeningGain(direction: Int): Float? {
+        if (!active || direction == 0) return null
+        val manager = audioManager
+        val maxSteps = if (manager != null) {
+            if (cachedMaxVolume > 0) cachedMaxVolume else runCatching {
+                manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            }.getOrDefault(25).also { if (it > 0) cachedMaxVolume = it }
+        } else {
+            25
+        }.coerceAtLeast(1)
+        val stepDelta = 1f / maxSteps.toFloat()
+        val updated = synchronized(stateLock) {
+            ignoreStreamMusicMax = false
+            val nextGain = (listeningGain + direction * stepDelta).coerceIn(0f, 1f)
+            listeningGain = nextGain
+            applyVolumeLocked()
+            rememberStreamGain(nextGain)
+            nextGain
+        }
+        if (manager != null) {
+            val targetStep = (updated * maxSteps).roundToInt().coerceIn(0, maxSteps)
+            runCatching {
+                manager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, AudioManager.FLAG_SHOW_UI)
+            }
+        }
+        return updated
+    }
+
     fun syncListeningGain(explicitVol: Int? = null) {
         val streamGain = readStreamMusicGain(explicitVol) ?: return
         if (ignoreStreamMusicMax && streamGain >= ATTACH_MAX_PIN_GAIN) return
@@ -546,7 +579,7 @@ class LastWaveUsbOutput(context: Context) : AutoCloseable {
     )
 
     companion object {
-        private const val TAG = "LastWaveUsbOutput"
+        private const val TAG = "UsbDirectOutput"
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         private const val KEY_LAST_NON_MAX_GAIN = "last_non_max_stream_gain"

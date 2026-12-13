@@ -6,7 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 
 /**
- * Pure Kotlin audio focus state transitions (adopted from LastWave `AudioFocusPolicy`).
+ * Pure Kotlin audio focus state transitions.
  *
  * Explicitly differentiates [PauseTransiently] (phone calls, assistant -> resume on gain)
  * from [PausePermanently] (user started another media app -> never steal focus back).

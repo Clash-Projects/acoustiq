@@ -43,9 +43,9 @@ data class AudioXRayMetrics(
 }
 
 /**
- * Thread-safe, decoder-encoding-aware live PCM bit-depth X-Ray analyzer.
+ * Thread-safe, decoder-encoding-aware live PCM bit-depth analyzer.
  *
- * Fixes two issues found when auditing ClashPlayer's draft:
+ * Key design guards:
  * 1. Synchronizes [reset] against [feed] so track switches never tear accumulator state.
  * 2. Requires `decoderHas24BitPrecision` before flagging a file as padded 16-bit so Android
  *    MediaCodec 16-bit downmixes on older devices never produce false-positive accusations.

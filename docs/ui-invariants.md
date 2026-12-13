@@ -1,7 +1,6 @@
 # AcoustiQ UI Invariants — Do Not Violate
 
-> **Purpose:** Engineering and design rules for **AcoustiQ Remastered** (Native Kotlin + Jetpack Compose + Material 3 + C++/Oboe, Android Phone & Tablet).  
-> Adapted from `Tryptify`'s `ui-invariants.md` discipline, `Veyl`'s zero-lag studio rows, `Clashplayer`'s editorial restraint, and `LastWave`'s adaptive layout — calibrated specifically against the real bugs and performance bottlenecks audited in the legacy Flutter app (`135` `GlassSurface` blur calls, Matte mode regressions, bottom-chrome clipping, and cluttered cards).  
+> **Purpose:** Engineering and design rules for **AcoustiQ Remastered** (Native Kotlin + Jetpack Compose + Material 3 + C++/Oboe, Android Phone & Tablet), calibrated specifically against the real bugs and performance bottlenecks found in the legacy Flutter app (`135` blur calls, Matte mode regressions, bottom-chrome clipping, and cluttered cards).  
 >
 > **Rule:** None of this is casual preference. If a UI change compiles and passes unit tests yet breaks an invariant below, **the change is wrong**.
 
@@ -50,7 +49,7 @@ The app has **exactly two visual modes** (`appState.isLiquidGlass`):
 
 ## 3. List Rows — Zero Lag, Zero Overflow, Zero Badge Soup
 
-All track lists (`Library`, `Audit`, `Search`, `Queue`, `Album/Artist Detail`, `Duplicates`) obey `Veyl` + `Tryptify` list invariants:
+All track lists (`Library`, `Audit`, `Search`, `Queue`, `Album/Artist Detail`, `Duplicates`) obey strict zero-lag list invariants:
 - **Flat Surface Only:** Rows sit directly on the canvas or a flat `materialSurface` with a subtle `1px` hairline divider (`darkHairline` / `lightHairline`) — **never** individual floating glass cards or heavy rounded boxes per song.
 - **Uniform Shared Row Height:** Every standard song row uses one consistent height (derived cleanly from typography + `48dp+` minimum tap target) so scrolling reads as an even, predictable column.
 - **Strict Single-Line Truncation:**
@@ -87,7 +86,7 @@ All track lists (`Library`, `Audit`, `Search`, `Queue`, `Album/Artist Detail`, `
 AcoustiQ indexes **all local audio formats** (`.flac`, `.wav`, `.alac`, `.aiff`, `.mp3`, `.m4a`, `.aac`, `.opus`, `.ogg`, `.dsf`/`.dff`) for playback, while keeping forensic guarantees 100% honest:
 - **Never Claim `Bit-Perfect` Unless Actually Bit-Perfect:**
   - If playback routes through Android's shared mixer (`AAudio` / `AudioTrack`), label it honestly (`AAudio · 24/48` or `Mixer`), **never** *"Bit-Perfect Output"*.
-  - Reserve `USB DIRECT` / `BIT-PERFECT` (emerald dot) strictly when `LastWaveUsbOutput` opens a verified UAC clock-matched stream (`isBitPerfect == true`).
+  - Reserve `USB DIRECT` / `BIT-PERFECT` (emerald dot) strictly when `UsbDirectOutput` opens a verified UAC clock-matched stream (`isBitPerfect == true`).
 - **Clear Format & Authenticity Cues While Playing:**
   - **Verified Lossless:** e.g. `FLAC · 24/96 · AAudio` (or `USB DIRECT` when active).
   - **Audited Fake / Upscaled Lossless:** subtle warning pill `FLAC · Upscaled (~16.6 kHz)` so the user knows immediately.

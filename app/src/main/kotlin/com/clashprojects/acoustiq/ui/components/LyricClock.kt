@@ -167,16 +167,20 @@ internal fun rememberLyricClock(
         }
     }
 
-    // Also update immediately when lyricsOffsetMs or pendingRestore changes while paused.
-    LaunchedEffect(lyricsOffsetMs, trackKey) {
-        val snap = snapshotFlow.value
-        val rawPos = if (snap.isPlaying || snap.isPaused) snap.positionMs else pendingRestorePositionMs.value
-        latestReading.value = LyricClockReading(
-            positionMs = (rawPos + lyricsOffsetMs).coerceAtLeast(0L),
-            sampledAtNanos = snap.sampledAtNanos,
-            discontinuity = packDiscontinuity(snap.seekGeneration, lyricsOffsetMs),
-            isPlaying = snap.isPlaying,
-        )
+    // Also update immediately when lyricsOffsetMs or pendingRestore changes while stopped.
+    LaunchedEffect(lyricsOffsetMs, trackKey, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            pendingRestorePositionMs.collect { restoreMs ->
+                val snap = snapshotFlow.value
+                val rawPos = if (snap.isPlaying || snap.isPaused) snap.positionMs else restoreMs
+                latestReading.value = LyricClockReading(
+                    positionMs = (rawPos + lyricsOffsetMs).coerceAtLeast(0L),
+                    sampledAtNanos = snap.sampledAtNanos,
+                    discontinuity = packDiscontinuity(snap.seekGeneration, lyricsOffsetMs),
+                    isPlaying = snap.isPlaying,
+                )
+            }
+        }
     }
 
     LaunchedEffect(engine, trackKey) {

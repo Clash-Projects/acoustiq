@@ -48,7 +48,7 @@ import kotlin.math.abs
  *
  * Implements:
  * 1. Scoped-storage (`content://` URI) and filesystem MediaCodec decoding (16/24/32-bit, Float32).
- * 2. Direct USB Audio Class 1/2/3 output (`LastWaveUsbOutput` + `UacFeatureVolume`) with
+ * 2. Direct USB Audio Class 1/2/3 output (`UsbDirectOutput` + `UacFeatureVolume`) with
  *    `SilentAudioKeepAlive` so OEM battery managers never kill screen-off USB playback.
  * 3. Low-latency native output via Oboe 1.11.2 Exclusive MMAP (`InternalDirectStream`) with AudioTrack fallback.
  * 4. Seamless hardware-stream reuse for gapless track transitions when stream parameters match.
@@ -106,7 +106,7 @@ class NativeAudioEngine(
     )
 
     private class ActiveSinks(
-        var openedUsb: LastWaveUsbOutput? = null,
+        var openedUsb: UsbDirectOutput? = null,
         var openedDirect: InternalDirectStream? = null,
         var openedTrack: AudioTrack? = null,
         var resampler: Resampler? = null,
@@ -165,7 +165,7 @@ class NativeAudioEngine(
 
     private var directOutput: InternalDirectStream? = null
     private var audioTrackFallback: AudioTrack? = null
-    private var usbOutput: LastWaveUsbOutput? = null
+    private var usbOutput: UsbDirectOutput? = null
     private var playbackThread: Thread? = null
     private var receiverRegistered = false
 
@@ -264,6 +264,12 @@ class NativeAudioEngine(
     fun setOutputGain(gain: Float) {
         outputGain = if (gain.isFinite()) gain.coerceIn(0f, 1f) else 1.0f
         updateSignalPath()
+    }
+
+    /** Steps active USB DAC hardware/perceptual volume directly on hardware volume key presses. */
+    fun adjustUsbVolumeByStep(direction: Int): Boolean {
+        val usb = usbOutput ?: return false
+        return usb.stepListeningGain(direction) != null
     }
 
     fun setNextTrack(source: TrackSource?, onGaplessTransition: ((TrackSource) -> Unit)? = null) {
@@ -871,9 +877,9 @@ class NativeAudioEngine(
         if (preferUsb && usbManager != null && usbDevice != null) {
             if (!usbManager.hasPermission(usbDevice)) {
                 requestUsbPermissionIfNeeded(usbManager, usbDevice)
-            } else if (LastWaveUsbOutput.isUsbAudio(usbDevice)) {
+            } else if (UsbDirectOutput.isUsbAudio(usbDevice)) {
                 try {
-                    val candidate = LastWaveUsbOutput(appContext)
+                    val candidate = UsbDirectOutput(appContext)
                     if (candidate.openAndStart(usbDevice, sampleRate, bitDepth, channels)) {
                         sinks.openedUsb = candidate
                         sinks.hardwareRateHz = sampleRate
@@ -1167,7 +1173,7 @@ class NativeAudioEngine(
     private fun findUsbAudioDevice(usbManager: UsbManager?): UsbDevice? {
         if (usbManager == null) return null
         val devices = usbManager.deviceList.values
-        devices.firstOrNull(LastWaveUsbOutput::isUsbAudio)?.let { return it }
+        devices.firstOrNull(UsbDirectOutput::isUsbAudio)?.let { return it }
         for (device in devices) {
             for (i in 0 until device.interfaceCount) {
                 if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) {

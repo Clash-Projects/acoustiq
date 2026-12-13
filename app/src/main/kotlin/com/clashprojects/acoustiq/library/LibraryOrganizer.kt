@@ -47,6 +47,15 @@ data class LibraryHealthSummary(
     val hiResCount: Int,
 )
 
+data class LibraryLookupIndex(
+    val tracksById: Map<Long, AudioTrack>,
+    val trackIndexById: Map<Long, Int>,
+    val albumsByKey: Map<String, AlbumSummary>,
+    val albumByTrackId: Map<Long, AlbumSummary>,
+    val artistsByKey: Map<String, ArtistSummary>,
+    val artistByTrackId: Map<Long, ArtistSummary>,
+)
+
 /**
  * Pure-Kotlin grouping, sorting, and filtering helper for `Home` and `Library`.
  */
@@ -186,5 +195,46 @@ object LibraryOrganizer {
                 )
             }
             .sortedBy { it.name.lowercase(Locale.US) }
+    }
+
+    /**
+     * Builds O(1) lookup tables in one linear pass so track menus and detail navigation
+     * never re-scan the entire library.
+     */
+    fun buildLookupIndex(
+        tracks: List<AudioTrack>,
+        albums: List<AlbumSummary>,
+        artists: List<ArtistSummary>,
+    ): LibraryLookupIndex {
+        val tracksById = HashMap<Long, AudioTrack>(tracks.size)
+        val trackIndexById = HashMap<Long, Int>(tracks.size)
+        tracks.forEachIndexed { idx, track ->
+            tracksById[track.id] = track
+            trackIndexById[track.id] = idx
+        }
+        val albumsByKey = HashMap<String, AlbumSummary>(albums.size)
+        val albumByTrackId = HashMap<Long, AlbumSummary>(tracks.size)
+        for (album in albums) {
+            albumsByKey[album.key] = album
+            for (t in album.tracks) {
+                albumByTrackId[t.id] = album
+            }
+        }
+        val artistsByKey = HashMap<String, ArtistSummary>(artists.size)
+        val artistByTrackId = HashMap<Long, ArtistSummary>(tracks.size)
+        for (artist in artists) {
+            artistsByKey[artist.key] = artist
+            for (t in artist.tracks) {
+                artistByTrackId[t.id] = artist
+            }
+        }
+        return LibraryLookupIndex(
+            tracksById = tracksById,
+            trackIndexById = trackIndexById,
+            albumsByKey = albumsByKey,
+            albumByTrackId = albumByTrackId,
+            artistsByKey = artistsByKey,
+            artistByTrackId = artistByTrackId,
+        )
     }
 }

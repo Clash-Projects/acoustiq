@@ -69,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -128,6 +129,7 @@ import com.clashprojects.acoustiq.ui.components.QueueListContent
 import com.clashprojects.acoustiq.ui.components.SleepTimerSheet
 import com.clashprojects.acoustiq.ui.components.SyncedLyricsPanel
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
+import com.clashprojects.acoustiq.ui.components.rememberLyricClock
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
@@ -268,12 +270,18 @@ fun NowPlayingScreen(
     // Finger-tracked vertical sheet motion (enter slide-up + 1:1 drag dismiss + smooth fling exit)
     var containerHeightPx by remember { mutableFloatStateOf(with(density) { 800.dp.toPx() }) }
     val sheetOffsetY = remember { Animatable(with(density) { 780.dp.toPx() }) }
+    var warmedUp by remember { mutableStateOf(false) }
     val sheetDragOffsetPx = remember { mutableFloatStateOf(0f) }
     var isSheetDragging by remember { mutableStateOf(false) }
     var sheetSettleJob by remember { mutableStateOf<Job?>(null) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        // Warm up layout, backdrop layers, and textures for 2 vsync frames before opening.
+        withFrameNanos { }
+        withFrameNanos { }
+        sheetOffsetY.snapTo(containerHeightPx.coerceAtLeast(1f))
+        warmedUp = true
         sheetOffsetY.animateTo(
             targetValue = 0f,
             animationSpec = tween(durationMillis = 340, easing = SheetMotionEasing),
@@ -473,6 +481,7 @@ fun NowPlayingScreen(
                     val offset = if (isSheetDragging) sheetDragOffsetPx.floatValue else sheetOffsetY.value
                     val frac = (offset / containerHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
                     val cornerPx = maxCornerPx * (frac * 2.5f).coerceIn(0f, 1f)
+                    alpha = if (warmedUp) 1f else 0f
                     translationY = offset
                     if (cornerPx > 0.5f) {
                         clip = true
@@ -1484,13 +1493,18 @@ private fun ScrubberWithLivePlayback(
     onSeek: (Long) -> Unit,
 ) {
     val snapshot by snapshotFlow.collectAsStateWithLifecycle()
-    val pendingRestoreMs by pendingRestoreFlow.collectAsStateWithLifecycle()
-    val positionMs = if (snapshot.isPlaying || snapshot.isPaused) snapshot.positionMs else pendingRestoreMs
+    val scrubberClock = rememberLyricClock(
+        trackKey = "scrubber",
+        snapshotFlow = snapshotFlow,
+        pendingRestorePositionMs = pendingRestoreFlow,
+        lyricsOffsetMs = 0L,
+        active = true,
+    )
     val durationMs = snapshot.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
     TactileScrubber(
-        positionMs = positionMs,
         durationMs = durationMs,
         onSeek = onSeek,
+        positionProvider = { scrubberClock.longValue },
         idleTrackHeight = 6.dp,
         activeTrackHeight = 10.dp,
         activeTrackColor = OverArtPrimary,

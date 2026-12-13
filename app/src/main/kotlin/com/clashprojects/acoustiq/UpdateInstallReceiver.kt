@@ -8,7 +8,6 @@ import android.os.Build
 
 /**
  * Receives status callbacks from Android's [PackageInstaller] session for in-app updates.
- * Ported from LastWave Native (`UpdateInstallReceiver.kt`).
  */
 class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

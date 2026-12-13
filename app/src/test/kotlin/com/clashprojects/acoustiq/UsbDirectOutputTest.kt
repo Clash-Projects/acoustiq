@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LastWaveUsbAudioTest {
+class UsbDirectOutputTest {
 
     @Test
     fun parseFeatureUnitIds_prioritizesPlaybackOutputTerminalChainOverMicChain() {
@@ -76,20 +76,20 @@ class LastWaveUsbAudioTest {
     @Test
     fun attachMaxPinFallbackGain_guardsEarSafetyOnDacReattach() {
         // When Android pins STREAM_MUSIC at 100% on attach, use remembered level
-        assertEquals(0.45f, LastWaveUsbOutput.attachMaxPinFallbackGain(1.0f, 0.45f))
+        assertEquals(0.45f, UsbDirectOutput.attachMaxPinFallbackGain(1.0f, 0.45f))
         // When user explicitly moved volume below 100%, trust current reading
-        assertNull(LastWaveUsbOutput.attachMaxPinFallbackGain(0.6f, 0.45f))
+        assertNull(UsbDirectOutput.attachMaxPinFallbackGain(0.6f, 0.45f))
         // When no remembered level exists, return null
-        assertNull(LastWaveUsbOutput.attachMaxPinFallbackGain(1.0f, Float.NaN))
+        assertNull(UsbDirectOutput.attachMaxPinFallbackGain(1.0f, Float.NaN))
     }
 
     @Test
     fun pickPlayableHardwareRate_selectsExactOrClosestFamilyRate() {
         val singleCrystal = listOf(44100, 48000, 96000, 192000, 384000)
-        assertEquals(96000, LastWaveUsbOutput.pickPlayableHardwareRate(96000, singleCrystal))
-        assertEquals(96000, LastWaveUsbOutput.pickPlayableHardwareRate(88200, singleCrystal))
-        assertEquals(192000, LastWaveUsbOutput.pickPlayableHardwareRate(176400, singleCrystal))
-        assertEquals(44100, LastWaveUsbOutput.pickPlayableHardwareRate(44100, singleCrystal))
+        assertEquals(96000, UsbDirectOutput.pickPlayableHardwareRate(96000, singleCrystal))
+        assertEquals(96000, UsbDirectOutput.pickPlayableHardwareRate(88200, singleCrystal))
+        assertEquals(192000, UsbDirectOutput.pickPlayableHardwareRate(176400, singleCrystal))
+        assertEquals(44100, UsbDirectOutput.pickPlayableHardwareRate(44100, singleCrystal))
     }
 }
 

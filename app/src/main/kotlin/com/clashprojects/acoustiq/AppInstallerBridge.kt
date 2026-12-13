@@ -16,8 +16,7 @@ import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 /**
- * Native in-app APK verifier and PackageInstaller bridge for AcoustiQ,
- * modeled after LastWave Native (`AppUpdateManager.kt`).
+ * Native in-app APK verifier and PackageInstaller bridge for AcoustiQ.
  */
 class AppInstallerBridge(context: Context) {
 

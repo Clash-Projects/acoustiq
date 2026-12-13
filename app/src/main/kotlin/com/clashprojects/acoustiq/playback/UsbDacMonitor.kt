@@ -17,7 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
-import com.clashprojects.acoustiq.LastWaveUsbOutput
+import com.clashprojects.acoustiq.UsbDirectOutput
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -289,7 +289,7 @@ class UsbDacMonitor(context: Context) {
 
     private fun findUsbAudioDevice(): UsbDevice? {
         val list = usbManager?.deviceList?.values ?: return null
-        list.firstOrNull(LastWaveUsbOutput::isUsbAudio)?.let { return it }
+        list.firstOrNull(UsbDirectOutput::isUsbAudio)?.let { return it }
         for (device in list) {
             for (i in 0 until device.interfaceCount) {
                 if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) {

@@ -98,6 +98,7 @@ fun HomeScreen(
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
     val quickPicksRowState = rememberLazyListState()
     val recentAlbumsRowState = rememberLazyListState()
+    val forgottenGemsRowState = rememberLazyListState()
 
     val activeOutput by controller.activeOutput.collectAsStateWithLifecycle()
     val signalPath by controller.signalPath.collectAsStateWithLifecycle()
@@ -315,13 +316,14 @@ fun HomeScreen(
                         onClick = onOpenLikedSongs,
                         modifier = Modifier.weight(1f),
                     )
+                    val dailyMixTracks = mixFeed.dailyMix.ifEmpty { mixFeed.quickPicks }
                     QuickAccessTile(
                         icon = Icons.Rounded.Shuffle,
                         title = "Daily Mix",
-                        subtitle = "${mixFeed.quickPicks.size.coerceAtLeast(1)} picks",
+                        subtitle = "${dailyMixTracks.size.coerceAtLeast(1)} picks",
                         accentTint = colors.accent,
                         onClick = {
-                            val list = mixFeed.quickPicks.ifEmpty { tracks }
+                            val list = dailyMixTracks.ifEmpty { tracks }
                             onPlayTracks(list, -1, true)
                         },
                         modifier = Modifier.weight(1f),
@@ -411,6 +413,35 @@ fun HomeScreen(
                         onHoldOptions = { onTrackOptions(track, null) },
                         showDivider = idx < minOf(4, mixFeed.becauseArtistTracks.lastIndex),
                     )
+                }
+            }
+
+            // Forgotten Gems (Liked or older lossless tracks due for rediscovery)
+            if (mixFeed.forgottenGems.isNotEmpty()) {
+                item {
+                    SectionHeading(title = "Forgotten Gems", modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
+                    LazyRow(
+                        state = forgottenGemsRowState,
+                        modifier = Modifier.horizontalMouseWheelScroll(forgottenGemsRowState),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        itemsIndexed(mixFeed.forgottenGems, key = { _, t -> "gem_${t.id}" }) { idx, track ->
+                            BorderlessArtTile(
+                                title = track.title,
+                                subtitle = track.artist,
+                                artTrack = track,
+                                size = cardSize,
+                                imageLoader = imageLoader,
+                                isAlbum = false,
+                                onClick = { onPlayTracks(mixFeed.forgottenGems, idx, false) },
+                                onHold = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onTrackOptions(track, null)
+                                },
+                            )
+                        }
+                    }
                 }
             }
 

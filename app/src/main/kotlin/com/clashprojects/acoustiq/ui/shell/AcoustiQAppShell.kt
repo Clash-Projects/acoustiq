@@ -205,6 +205,9 @@ fun AcoustiQAppShell(
 
     val albums = remember(tracks) { LibraryOrganizer.buildAlbums(tracks) }
     val artists = remember(tracks) { LibraryOrganizer.buildArtists(tracks) }
+    val lookupIndex = remember(tracks, albums, artists) {
+        LibraryOrganizer.buildLookupIndex(tracks, albums, artists)
+    }
 
     val rawScrollBlurFraction by remember(selectedTab, isSearchActive, detailRoute) {
         derivedStateOf {
@@ -365,7 +368,7 @@ fun AcoustiQAppShell(
                             )
 
                             is LibraryDetailRoute.Album -> {
-                                val album = albums.firstOrNull { it.key == activeDetail.key }
+                                val album = lookupIndex.albumsByKey[activeDetail.key]
                                 if (album != null) {
                                     AlbumDetailView(
                                         album = album,
@@ -383,7 +386,7 @@ fun AcoustiQAppShell(
                             }
 
                             is LibraryDetailRoute.Artist -> {
-                                val artist = artists.firstOrNull { it.key == activeDetail.key }
+                                val artist = lookupIndex.artistsByKey[activeDetail.key]
                                 if (artist != null) {
                                     ArtistDetailView(
                                         artist = artist,
@@ -743,19 +746,15 @@ fun AcoustiQAppShell(
             accentPreset = appearance.accentPreset,
         ) {
             AnimatedNullableOverlay(value = selectedTrackForOptions) { (track, anchorBounds) ->
-                val liveTrack = tracks.firstOrNull { it.id == track.id } ?: track
-                val matchingAlbum = remember(liveTrack.id, albums) {
-                    albums.firstOrNull { album -> album.tracks.any { it.id == liveTrack.id } }
-                }
-                val matchingArtist = remember(liveTrack.id, artists) {
-                    artists.firstOrNull { artist -> artist.tracks.any { it.id == liveTrack.id } }
-                }
+                val liveTrack = lookupIndex.tracksById[track.id] ?: track
+                val matchingAlbum = lookupIndex.albumByTrackId[liveTrack.id]
+                val matchingArtist = lookupIndex.artistByTrackId[liveTrack.id]
                 TrackOptionsSheet(
                     track = liveTrack,
                     isCurrentlyPlaying = liveTrack.id == currentTrack?.id,
                     anchorBounds = anchorBounds,
                     onPlay = {
-                        val idx = tracks.indexOfFirst { it.id == liveTrack.id }.coerceAtLeast(0)
+                        val idx = lookupIndex.trackIndexById[liveTrack.id] ?: 0
                         onPlayTracks(tracks, idx, false)
                         selectedTrackForOptions = null
                     },

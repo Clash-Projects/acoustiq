@@ -3,8 +3,7 @@ package com.clashprojects.acoustiq
 import kotlin.math.round
 
 /**
- * Software gain shared by all PCM formats entering the exclusive USB queue,
- * ported from LastWave Native (`ExclusivePcmGain` + `ExclusiveUsbOutput` helpers).
+ * Software gain shared by all PCM formats entering the exclusive USB queue.
  */
 internal object ExclusivePcmGain {
     const val RAW_PCM16 = 2

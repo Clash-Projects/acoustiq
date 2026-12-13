@@ -1,4 +1,4 @@
-// JNI surface for com.lastwave.app.playback.InternalDirectStream.
+// JNI surface for com.clashprojects.acoustiq.InternalDirectStream.
 
 #include "DirectOutputStream.h"
 
@@ -9,8 +9,8 @@
 
 namespace {
 
-using lastwave::audio::DirectOutputStream;
-using lastwave::audio::DirectProbe;
+using acoustiq::audio::DirectOutputStream;
+using acoustiq::audio::DirectProbe;
 
 DirectOutputStream* fromHandle(jlong handle) noexcept {
     return reinterpret_cast<DirectOutputStream*>(static_cast<std::uintptr_t>(handle));
@@ -63,7 +63,7 @@ Java_com_clashprojects_acoustiq_InternalDirectStream_nativeOpen(
     jint channelCount,
     jint encoding) {
     auto* stream = fromHandle(handle);
-    if (stream == nullptr) return lastwave::audio::kOpenBadArgs;
+    if (stream == nullptr) return acoustiq::audio::kOpenBadArgs;
     return stream->open(sampleRate, channelCount, encoding);
 }
 

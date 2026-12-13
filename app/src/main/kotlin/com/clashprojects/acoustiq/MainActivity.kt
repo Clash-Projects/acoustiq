@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -188,6 +189,15 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val handled = when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> playbackController.handleHardwareVolumeKey(+1)
+            KeyEvent.KEYCODE_VOLUME_DOWN -> playbackController.handleHardwareVolumeKey(-1)
+            else -> false
+        }
+        return if (handled) true else super.onKeyDown(keyCode, event)
     }
 
     private suspend fun loadCoverSwatch(

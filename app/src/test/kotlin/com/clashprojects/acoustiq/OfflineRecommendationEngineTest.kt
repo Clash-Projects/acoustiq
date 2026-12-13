@@ -147,4 +147,52 @@ class OfflineRecommendationEngineTest {
         assertFalse(mix.any { it.id == seed.id })
         assertEquals(collab.id, mix.first().id)
     }
+
+    @Test
+    fun fourteenDayPlayHistoryDecayFavorsRecentPlaysOverStalePlays() {
+        val now = 1_750_000_000_000L
+        val recent = track(
+            id = 1L,
+            title = "Recent Play",
+            artist = "Artist A",
+            playCount = 4,
+            totalListenedMs = 480_000L,
+            lastPlayedAtMs = now - 2L * 86_400_000L,
+        )
+        val stale = track(
+            id = 2L,
+            title = "Old Play",
+            artist = "Artist B",
+            playCount = 4,
+            totalListenedMs = 480_000L,
+            lastPlayedAtMs = now - 25L * 86_400_000L,
+        )
+        val sRecent = OfflineRecommendationEngine.scoreTrack(recent, emptyMap(), emptyMap(), nowMs = now)
+        val sStale = OfflineRecommendationEngine.scoreTrack(stale, emptyMap(), emptyMap(), nowMs = now)
+        assertTrue(sRecent > sStale)
+    }
+
+    @Test
+    fun artistWithThreeSkipsGetsCooldownAndSkipsAnchor() {
+        val now = 1_750_000_000_000L
+        val skipped1 = track(1L, "Skip 1", "Skipped Artist", playCount = 3, skipCount = 2)
+        val skipped2 = track(2L, "Skip 2", "Skipped Artist", playCount = 2, skipCount = 1)
+        val steady = track(3L, "Steady", "Reliable Artist", playCount = 3, totalListenedMs = 300_000L)
+
+        val feed = OfflineRecommendationEngine.buildHomeFeed(listOf(skipped1, skipped2, steady), nowMs = now)
+        assertEquals("Reliable Artist", feed.becauseArtistName)
+    }
+
+    @Test
+    fun dailyMixRotatesAcrossDifferentDays() {
+        val day1 = 1_750_000_000_000L
+        val day2 = day1 + 86_400_000L
+        val library = (1..20).map { i ->
+            track(i.toLong(), "Track $i", "Artist $i", playCount = (i % 5) + 1)
+        }
+        val feed1 = OfflineRecommendationEngine.buildHomeFeed(library, nowMs = day1)
+        val feed2 = OfflineRecommendationEngine.buildHomeFeed(library, nowMs = day2)
+        assertTrue(feed1.dailyMix.isNotEmpty())
+        assertFalse(feed1.dailyMix.map { it.id } == feed2.dailyMix.map { it.id })
+    }
 }

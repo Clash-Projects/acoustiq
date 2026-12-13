@@ -1,5 +1,7 @@
 package com.clashprojects.acoustiq.ui.chrome
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.EaseInOut
@@ -24,7 +26,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -120,6 +126,7 @@ fun Modifier.chromeSurface(
         exportedBackdrop = exportedBackdrop,
         onDrawSurface = {
             drawRect(color = tintColor, size = size)
+            if (isDark) drawRect(brush = DarkGlassGrain.brush, size = size)
         },
     )
         .border(
@@ -174,6 +181,7 @@ fun Modifier.playerGlassSurface(
         },
         onDrawSurface = {
             drawRect(color = tintColor, size = size)
+            drawRect(brush = DarkGlassGrain.brush, size = size)
         },
     )
         .border(0.6.dp, borderColor, shape)
@@ -224,9 +232,30 @@ fun Modifier.frostedPopupSurface(
         },
         onDrawSurface = {
             drawRect(color = fill, size = size)
+            if (isDark) drawRect(brush = DarkGlassGrain.brush, size = size)
         },
     )
         .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.12f) else colors.hairline, shape)
+}
+
+/**
+ * Reusable 64x64 monochrome noise brush to eliminate 8-bit gradient banding on dark OLED glass.
+ */
+private object DarkGlassGrain {
+    val brush: ShaderBrush by lazy {
+        val side = 64
+        val pixels = IntArray(side * side)
+        var seed = 0x13579BDF
+        for (i in pixels.indices) {
+            seed = seed xor (seed shl 13)
+            seed = seed xor (seed ushr 17)
+            seed = seed xor (seed shl 5)
+            val luma = seed and 0xFF
+            pixels[i] = AndroidColor.argb(10, luma, luma, luma)
+        }
+        val bitmap = Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888)
+        ShaderBrush(ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    }
 }
 
 /**

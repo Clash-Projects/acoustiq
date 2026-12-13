@@ -8,10 +8,9 @@ import kotlin.math.roundToInt
 /**
  * UAC Feature Unit volume (SET_CUR on the AudioControl interface).
  *
- * Ported from LastWave Native (`UacFeatureVolume.kt`):
  * Analog/digital gain after the PCM payload stays bit-identical at any
  * listening level. [attach] only returns true when SET_CUR actually changes
- * GET_CUR — a successful control transfer alone is not proof the DAC
+ * GET_CUR; a successful control transfer alone is not proof the DAC
  * attenuates. Dongles without a real volume control fail closed so the
  * exclusive path can software-scale instead of claiming hardware volume.
  */

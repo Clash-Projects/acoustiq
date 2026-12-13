@@ -10,7 +10,7 @@ add_link_options("-Wl,-z,max-page-size=16384")
 
 find_package(oboe REQUIRED CONFIG)
 
-# LastWave-style Oboe Exclusive (MMAP) AAudio output stream
+# Direct Oboe Exclusive (MMAP) AAudio output stream
 # (USB DAC output is handled by :decent-usb-audio-driver)
 add_library(
     acoustiq_audio

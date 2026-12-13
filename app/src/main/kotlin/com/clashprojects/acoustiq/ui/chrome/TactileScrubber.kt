@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +42,11 @@ import java.util.Locale
  */
 @Composable
 fun TactileScrubber(
-    positionMs: Long,
+    positionMs: Long = 0L,
     durationMs: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    positionProvider: (() -> Long)? = null,
     showTimestamps: Boolean = true,
     idleTrackHeight: Dp = 5.dp,
     activeTrackHeight: Dp = 10.dp,
@@ -62,17 +64,19 @@ fun TactileScrubber(
     val resolvedTimestamp = timestampColor ?: colors.textSecondary
 
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val externalFraction = if (durationMs > 0L) {
-        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
     var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(externalFraction) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
 
-    val shownFraction = if (isDragging) dragFraction else externalFraction
-    val shownPositionMs = if (isDragging) (shownFraction * safeDuration).toLong() else positionMs
+    val shownSecondMs by remember(positionProvider, positionMs, safeDuration, durationMs) {
+        derivedStateOf {
+            val ms = if (isDragging) {
+                (dragFraction * safeDuration).toLong()
+            } else {
+                positionProvider?.invoke() ?: positionMs
+            }
+            (ms / 1000L).coerceAtLeast(0L) * 1000L
+        }
+    }
 
     val animatedHeight by animateDpAsState(
         targetValue = if (isDragging) activeTrackHeight else idleTrackHeight,
@@ -122,7 +126,16 @@ fun TactileScrubber(
                     cornerRadius = corner,
                 )
 
-                val activeWidth = (size.width * shownFraction).coerceIn(0f, size.width)
+                val liveFraction = if (isDragging) {
+                    dragFraction
+                } else if (durationMs > 0L) {
+                    val livePos = positionProvider?.invoke() ?: positionMs
+                    (livePos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+
+                val activeWidth = (size.width * liveFraction).coerceIn(0f, size.width)
                 if (activeWidth > 0f) {
                     drawRoundRect(
                         color = resolvedActiveTrack,
@@ -150,7 +163,7 @@ fun TactileScrubber(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = formatTimeMmSs(shownPositionMs),
+                    text = formatTimeMmSs(shownSecondMs),
                     style = timestampStyle,
                     color = if (isDragging) resolvedActiveTrack else resolvedTimestamp,
                 )
