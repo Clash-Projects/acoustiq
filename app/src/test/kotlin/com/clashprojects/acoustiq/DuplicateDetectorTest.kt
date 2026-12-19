@@ -1,8 +1,11 @@
 package com.clashprojects.acoustiq
 
 import com.clashprojects.acoustiq.forensics.DuplicateDetector
+import com.clashprojects.acoustiq.forensics.DuplicateRepository
 import com.clashprojects.acoustiq.forensics.FlacInfo
 import com.clashprojects.acoustiq.forensics.ForensicStatus
+import com.clashprojects.acoustiq.library.AudioFormat
+import com.clashprojects.acoustiq.library.AudioTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,5 +119,97 @@ class DuplicateDetectorTest {
 
         val groups = DuplicateDetector.findDuplicates(listOf(a, b))
         assertTrue(groups.isEmpty())
+    }
+
+    @Test
+    fun testMixedFormatGroupsAndLosslessBeatsLossyWhenUnchecked() {
+        val flac = AudioTrack(
+            id = 1L,
+            uri = "file:///Music/song.flac",
+            filePath = "/Music/song.flac",
+            title = "Midnight City",
+            artist = "M83",
+            albumArtist = "",
+            album = "Hurry Up",
+            trackNumber = 1,
+            discNumber = 1,
+            durationMs = 243_000L,
+            sampleRate = 48_000,
+            bitDepth = 24,
+            bitrateKbps = 1700,
+            format = AudioFormat.FLAC,
+            fileSizeBytes = 50L * 1024L * 1024L,
+            dateModified = 100L,
+            folderPath = "/Music",
+        )
+        val mp3 = flac.copy(
+            id = 2L,
+            uri = "file:///Download/song.mp3",
+            filePath = "/Download/song.mp3",
+            bitDepth = 0,
+            bitrateKbps = 320,
+            format = AudioFormat.MP3,
+            fileSizeBytes = 10L * 1024L * 1024L,
+            folderPath = "/Download",
+        )
+
+        val groups = DuplicateRepository.computeGroups(listOf(mp3, flac), emptyMap(), emptyMap())
+        assertEquals(1, groups.size)
+        assertEquals(flac.filePath, groups.first().group.acoustiqPickPath)
+        assertEquals(10.0f, groups.first().group.wastedMb, 0.2f)
+    }
+
+    @Test
+    fun testFilenameFallbackStripsAllAudioExtensions() {
+        val a = fakeFlac("/Music/unknown_track.wav", title = "", artist = "")
+        val b = fakeFlac("/Download/unknown_track.mp3", title = "", artist = "")
+
+        val groups = DuplicateDetector.findDuplicates(listOf(a, b))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups.first().items.size)
+    }
+
+    @Test
+    fun testUserKeepOverridePersistsAndRecalculatesWastedMb() {
+        val a = AudioTrack(
+            id = 1L,
+            uri = "file:///Music/a.flac",
+            filePath = "/Music/a.flac",
+            title = "Yellow",
+            artist = "Coldplay",
+            albumArtist = "",
+            album = "Parachutes",
+            trackNumber = 1,
+            discNumber = 1,
+            durationMs = 266_000L,
+            sampleRate = 44_100,
+            bitDepth = 16,
+            bitrateKbps = 900,
+            format = AudioFormat.FLAC,
+            fileSizeBytes = 30L * 1024L * 1024L,
+            dateModified = 100L,
+            folderPath = "/Music",
+            hasLrcSidecar = true,
+        )
+        val b = a.copy(
+            id = 2L,
+            uri = "file:///Download/b.flac",
+            filePath = "/Download/b.flac",
+            fileSizeBytes = 20L * 1024L * 1024L,
+            folderPath = "/Download",
+            hasLrcSidecar = false,
+        )
+
+        val initial = DuplicateRepository.computeGroups(listOf(a, b), emptyMap(), emptyMap())
+        assertEquals(a.filePath, initial.first().group.userKeepPath)
+        assertEquals(20.0f, initial.first().group.wastedMb, 0.2f)
+
+        val overridden = DuplicateRepository.computeGroups(
+            listOf(a, b),
+            emptyMap(),
+            mapOf(initial.first().key to b.filePath),
+        )
+        assertEquals(b.filePath, overridden.first().group.userKeepPath)
+        assertEquals(30.0f, overridden.first().group.wastedMb, 0.2f)
     }
 }

@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.clashprojects.acoustiq.NativeAudioEngine
 import com.clashprojects.acoustiq.forensics.AuditRepository
+import com.clashprojects.acoustiq.forensics.DuplicateRepository
 import com.clashprojects.acoustiq.forensics.InspectRepository
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
@@ -59,6 +60,7 @@ class PlaybackController private constructor(context: Context) {
     val libraryRepository = LibraryRepository.getInstance(appContext)
     val inspectRepository = InspectRepository(appContext)
     val auditRepository = AuditRepository(appContext, inspectRepository)
+    val duplicateRepository = DuplicateRepository()
     val usbDacMonitor = UsbDacMonitor(appContext)
     val audioEngine = NativeAudioEngine(appContext, usbDacMonitor)
     val queueManager = QueueManager()
@@ -445,14 +447,17 @@ class PlaybackController private constructor(context: Context) {
 
     fun deleteTrack(track: AudioTrack, onResult: (Boolean) -> Unit = {}) {
         scope.launch {
-            val q = queueManager.state.value
-            val idxInQueue = q.items.indexOfFirst { it.id == track.id }
-            if (idxInQueue >= 0) {
-                removeQueueTrackAt(idxInQueue)
-            }
-            val removed = libraryRepository.deleteTrackFromLibrary(track)
-            onResult(removed)
+            onResult(deleteTrackAsync(track))
         }
+    }
+
+    suspend fun deleteTrackAsync(track: AudioTrack): Boolean {
+        val q = queueManager.state.value
+        val idxInQueue = q.items.indexOfFirst { it.id == track.id }
+        if (idxInQueue >= 0) {
+            removeQueueTrackAt(idxInQueue)
+        }
+        return libraryRepository.deleteTrackFromLibrary(track)
     }
 
     fun stopPlayback() {

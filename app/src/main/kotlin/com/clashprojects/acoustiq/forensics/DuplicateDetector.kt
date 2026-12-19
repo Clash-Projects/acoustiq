@@ -54,7 +54,10 @@ object DuplicateDetector {
     private val FEAT_REGEX = Regex("""\b(feat\.?|ft\.?)\b.*""")
     private val PUNCT_REGEX = Regex("""[^\w\s]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
-    private val FLAC_EXT_REGEX = Regex("""\.flac$""", RegexOption.IGNORE_CASE)
+    private val AUDIO_EXT_REGEX = Regex(
+        """\.(flac|wav|alac|aiff|aif|mp3|m4a|aac|opus|ogg|oga|dsf|dff)$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun normalize(text: String): String {
         if (text.isEmpty()) return ""
@@ -96,7 +99,7 @@ object DuplicateDetector {
             val key = if (normTitle.isNotEmpty() && normArtist.isNotEmpty() && normArtist != "unknown artist") {
                 "$normArtist - $normTitle"
             } else {
-                normalize(FLAC_EXT_REGEX.replace(track.fileName, ""))
+                normalize(AUDIO_EXT_REGEX.replace(track.fileName, ""))
             }
             metaMap.getOrPut(key) { mutableListOf() }.add(track)
         }
@@ -135,11 +138,11 @@ object DuplicateDetector {
     private fun calculateVectorScore(t: FlacInfo, isMd5: Boolean, smallestFile: FlacInfo?): Double {
         var score = 0.0
 
-        // 1. Lossless Purity (0 - 1000 base pts)
-        score += if (t.status != ForensicStatus.UNTESTED && t.score > 0) {
-            t.score * 10.0
-        } else {
-            500.0
+        // 1. Lossless purity (0 - 1000 base pts); unchecked lossy stays below unchecked lossless
+        score += when {
+            t.status != ForensicStatus.UNTESTED && t.score > 0 -> t.score * 10.0
+            t.verdict == "Lossy" -> 200.0
+            else -> 500.0
         }
 
         // 2. Bit depth
@@ -263,36 +266,39 @@ object DuplicateDetector {
 
             val reason = when {
                 isPick && isMd5 -> {
-                    if (allSameSize) "Primary library master · 100% bit-identical"
+                    if (allSameSize) "Identical audio copy"
                     else {
                         val diff = if (otherTracks.isNotEmpty()) otherTracks.first().fileSizeMb - item.fileSizeMb else 0f
-                        if (diff > 0.05f) "Saves ${formatOneDecimal(diff)} MB · 100% bit-identical"
-                        else "Optimal compression · 100% bit-identical"
+                        if (diff > 0.05f) "Smallest identical copy (saves ${formatOneDecimal(diff)} MB)"
+                        else "Smallest identical copy"
                     }
                 }
-                isPick && allFake -> "Space-saving transcode · Identical audio cutoff"
-                isPick && item.hasLyrics && otherLacksLyrics -> "Preserves synced lyrics (.lrc) and metadata"
+                isPick && allFake -> "Smallest copy with same cutoff"
+                isPick && item.hasLyrics && otherLacksLyrics -> "Has synced lyrics"
                 isPick && item.status == ForensicStatus.GENUINE && otherTracks.any { it.status == ForensicStatus.FAKE } ->
-                    "Genuine Lossless (${item.score}% purity) · Full studio harmonics"
+                    "Higher purity (${item.score}%)"
+                isPick && item.verdict != "Lossy" && otherTracks.any { it.verdict == "Lossy" } ->
+                    "Lossless copy"
                 isPick && otherTracks.isNotEmpty() && item.bitDepth > otherTracks.first().bitDepth ->
-                    "Studio Master (${item.bitDepth}-bit container)"
+                    "Higher bit depth (${item.bitDepth}-bit)"
                 isPick && otherTracks.isNotEmpty() && item.sampleRate > otherTracks.first().sampleRate ->
-                    "High-Res sampling (${formatOneDecimal(item.sampleRate / 1000f)} kHz)"
-                isPick -> "Highest quality master and metadata"
+                    "Higher sample rate (${formatOneDecimal(item.sampleRate / 1000f)} kHz)"
+                isPick -> "Best overall copy"
                 isMd5 -> {
-                    if (allSameSize) "Bit-identical clone (${formatOneDecimal(item.fileSizeMb)} MB redundant)"
+                    if (allSameSize) "Identical audio copy"
                     else {
                         val extra = item.fileSizeMb - best.fileSizeMb
-                        if (extra > 0.05f) "Bit-identical clone · ${formatOneDecimal(extra)} MB extra storage"
-                        else "Bit-identical clone (${formatOneDecimal(item.fileSizeMb)} MB redundant)"
+                        if (extra > 0.05f) "Identical audio (${formatOneDecimal(extra)} MB larger)"
+                        else "Identical audio copy"
                     }
                 }
-                !item.hasLyrics && best.hasLyrics -> "Missing synced lyrics (.lrc)"
-                item.score in 1 until best.score -> "Lower purity (${item.score}% vs ${best.score}%) · Lossy transcode"
-                best.bitDepth > item.bitDepth -> "Lower bit depth (${item.bitDepth}-bit vs ${best.bitDepth}-bit)"
+                !item.hasLyrics && best.hasLyrics -> "Missing lyrics"
+                item.score in 1 until best.score -> "Lower purity (${item.score}% vs ${best.score}%)"
+                item.verdict == "Lossy" && best.verdict != "Lossy" -> "Lossy copy"
+                best.bitDepth > item.bitDepth -> "Lower bit depth (${item.bitDepth}-bit)"
                 best.sampleRate > item.sampleRate ->
-                    "Lower sample rate (${formatOneDecimal(item.sampleRate / 1000f)}k vs ${formatOneDecimal(best.sampleRate / 1000f)}k)"
-                else -> "Redundant copy (${formatOneDecimal(item.fileSizeMb)} MB redundant)"
+                    "Lower sample rate (${formatOneDecimal(item.sampleRate / 1000f)} kHz)"
+                else -> "Extra copy"
             }
 
             items += DuplicateItem(

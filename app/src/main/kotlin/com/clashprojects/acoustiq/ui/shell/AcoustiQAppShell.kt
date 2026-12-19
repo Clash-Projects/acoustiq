@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.forensics.AuditScanMode
+import com.clashprojects.acoustiq.forensics.DuplicateGroupUi
+import com.clashprojects.acoustiq.forensics.DuplicateRepository
 import com.clashprojects.acoustiq.forensics.ExportPreviewState
 import com.clashprojects.acoustiq.forensics.IntegrityVerifyState
 import com.clashprojects.acoustiq.forensics.TrackAuditRecord
@@ -108,7 +110,9 @@ import com.clashprojects.acoustiq.ui.components.ContextMenuAction
 import com.clashprojects.acoustiq.ui.components.CoverExportPreviewSheet
 import com.clashprojects.acoustiq.ui.components.CreateOrRenamePlaylistDialog
 import com.clashprojects.acoustiq.ui.components.DirectoryPickerSheet
+import com.clashprojects.acoustiq.ui.components.DuplicateCompareOverlay
 import com.clashprojects.acoustiq.ui.components.EditPlaylistMetadataDialog
+import com.clashprojects.acoustiq.ui.components.ExactVsSimilarGuideOverlay
 import com.clashprojects.acoustiq.ui.components.HeldContextMenu
 import com.clashprojects.acoustiq.ui.components.HeldPreviewHeader
 import com.clashprojects.acoustiq.ui.components.InspectFolderFileSheet
@@ -131,6 +135,7 @@ import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
 import com.clashprojects.acoustiq.ui.screens.FolderDetailView
 import com.clashprojects.acoustiq.ui.screens.HomeScreen
 import com.clashprojects.acoustiq.ui.screens.InspectAuditView
+import com.clashprojects.acoustiq.ui.screens.InspectDuplicatesView
 import com.clashprojects.acoustiq.ui.screens.InspectTrackView
 import com.clashprojects.acoustiq.ui.screens.LibraryScreen
 import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
@@ -225,6 +230,9 @@ fun AcoustiQAppShell(
     var selectedAuditRecord by remember { mutableStateOf<TrackAuditRecord?>(null) }
     var auditSpectrogramRecord by remember { mutableStateOf<TrackAuditRecord?>(null) }
     var heldAuditRecord by remember { mutableStateOf<TrackAuditRecord?>(null) }
+    var showDuplicatesGuide by remember { mutableStateOf(false) }
+    var selectedDuplicateGroupKey by remember { mutableStateOf<String?>(null) }
+    var pendingDuplicateDelete by remember { mutableStateOf<Pair<List<AudioTrack>, String>?>(null) }
     var showSortFilterSheet by remember { mutableStateOf(false) }
     var sortFilterAnchor by remember { mutableStateOf<Rect?>(null) }
     var selectedTrackForOptions by remember { mutableStateOf<Pair<AudioTrack, Rect?>?>(null) }
@@ -246,6 +254,7 @@ fun AcoustiQAppShell(
     val detailListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
     val auditListState = rememberLazyListState()
+    val duplicatesListState = rememberLazyListState()
     val inspectScrollState = rememberScrollState()
 
     val albums = remember(tracks) { LibraryOrganizer.buildAlbums(tracks) }
@@ -262,6 +271,7 @@ fun AcoustiQAppShell(
                 selectedTab == AcoustiQTab.LIBRARY && detailRoute != null -> listScrollBlurFraction(detailListState)
                 selectedTab == AcoustiQTab.LIBRARY -> listScrollBlurFraction(libraryListState)
                 selectedTab == AcoustiQTab.INSPECT && inspectSubTab == InspectSubTab.AUDIT -> listScrollBlurFraction(auditListState)
+                selectedTab == AcoustiQTab.INSPECT && inspectSubTab == InspectSubTab.DUPLICATES -> listScrollBlurFraction(duplicatesListState)
                 else -> (inspectScrollState.value / 48f).coerceIn(0f, 1f)
             }
         }
@@ -588,6 +598,7 @@ fun AcoustiQAppShell(
                         onSelectSubTab = { inspectSubTab = it },
                         scrollState = inspectScrollState,
                         auditListState = auditListState,
+                        duplicatesListState = duplicatesListState,
                         topInset = statusTopDp,
                         onOpenSearchPicker = { showInspectSearchSheet = true },
                         onOpenFolderPicker = { showInspectFolderSheet = true },
@@ -598,6 +609,13 @@ fun AcoustiQAppShell(
                             selectedAuditRecord = record
                         },
                         onHoldAuditRecord = { heldAuditRecord = it },
+                        onOpenDuplicatesGuide = { showDuplicatesGuide = true },
+                        onOpenDuplicateGroup = { entry -> selectedDuplicateGroupKey = entry.key },
+                        onRemoveAllDuplicates = { extraTracks, label ->
+                            if (extraTracks.isNotEmpty()) {
+                                pendingDuplicateDelete = extraTracks to label
+                            }
+                        },
                     )
                 }
             }
@@ -1134,8 +1152,21 @@ fun AcoustiQAppShell(
         val auditLosslessTracks = remember(tracks) { tracks.filter { it.format.isLossless } }
         val auditLossyCount = (tracks.size - auditLosslessTracks.size).coerceAtLeast(0)
         val auditRecordsForSheets by controller.auditRepository.records.collectAsStateWithLifecycle()
+        val duplicateGroups by controller.duplicateRepository.groups.collectAsStateWithLifecycle()
         val tracksByAuditKey = remember(tracks) {
             tracks.associateBy { if (it.filePath.isNotBlank()) it.filePath else it.uri }
+        }
+
+        // Auto-scan duplicates in the background whenever the tab is viewed or tracks/audit cache update
+        LaunchedEffect(inspectSubTab, tracks, auditRecordsForSheets) {
+            if (selectedTab == AcoustiQTab.INSPECT && inspectSubTab == InspectSubTab.DUPLICATES) {
+                controller.duplicateRepository.scan(tracks, auditRecordsForSheets)
+            }
+        }
+        LaunchedEffect(selectedTab) {
+            if (selectedTab == AcoustiQTab.INSPECT && inspectSubTab == InspectSubTab.DUPLICATES) {
+                controller.duplicateRepository.scan(tracks, auditRecordsForSheets)
+            }
         }
 
         AnimatedOverlayPresence(visible = showStartAuditSheet) {
@@ -1337,9 +1368,63 @@ fun AcoustiQAppShell(
             }
         }
 
+        AnimatedOverlayPresence(visible = showDuplicatesGuide) {
+            ExactVsSimilarGuideOverlay(onDismiss = { showDuplicatesGuide = false })
+        }
+
+        val activeDuplicateEntry = selectedDuplicateGroupKey?.let { key ->
+            duplicateGroups.firstOrNull { it.key == key }
+        }
+        AnimatedNullableOverlay(value = activeDuplicateEntry) { entry ->
+            DuplicateCompareOverlay(
+                entry = entry,
+                onSelectKeep = { path ->
+                    controller.duplicateRepository.selectKeepCopy(entry.key, path)
+                },
+                onRequestDeleteExtras = {
+                    val extras = entry.extraTracks
+                    if (extras.isNotEmpty()) {
+                        val noun = if (extras.size == 1) "copy" else "copies"
+                        val freed = DuplicateRepository.formatMb(entry.group.wastedMb)
+                        pendingDuplicateDelete = extras to "Remove ${extras.size} extra $noun ($freed) for \"${entry.group.title}\"?"
+                    }
+                },
+                onDismiss = { selectedDuplicateGroupKey = null },
+            )
+        }
+
+        pendingDuplicateDelete?.let { (extrasToDelete, messageTitle) ->
+            val count = extrasToDelete.size
+            val totalMb = extrasToDelete.sumOf { it.fileSizeBytes / (1024.0 * 1024.0) }.toFloat()
+            ConfirmActionDialog(
+                title = if (count == 1) "Remove 1 extra copy?" else "Remove $count extra copies?",
+                message = "$messageTitle\nThis deletes ${if (count == 1) "1 file" else "$count files"} (${DuplicateRepository.formatMb(totalMb)}) from your device. Every copy marked Keep stays untouched.",
+                confirmLabel = if (count == 1) "Delete File" else "Delete $count Files",
+                destructive = true,
+                onConfirm = {
+                    selectedDuplicateGroupKey = null
+                    scope.launch {
+                        var deleted = 0
+                        var freedBytes = 0L
+                        for (track in extrasToDelete) {
+                            if (controller.deleteTrackAsync(track)) {
+                                controller.auditRepository.removeRecordForTrack(track)
+                                deleted++
+                                freedBytes += track.fileSizeBytes.coerceAtLeast(0L)
+                            }
+                        }
+                        val freedMb = (freedBytes / (1024.0 * 1024.0)).toFloat()
+                        controller.duplicateRepository.postCleanupMessage(deleted, freedMb)
+                    }
+                },
+                onDismiss = { pendingDuplicateDelete = null },
+            )
+        }
+
         val inspectToast by controller.inspectRepository.actionMessage.collectAsStateWithLifecycle()
         val auditToast by controller.auditRepository.actionMessage.collectAsStateWithLifecycle()
-        val activeToast = inspectToast ?: auditToast
+        val duplicateToast by controller.duplicateRepository.actionMessage.collectAsStateWithLifecycle()
+        val activeToast = inspectToast ?: auditToast ?: duplicateToast
         // Hold last visible text so the exit fade/slide never flashes an empty pill
         var lastToastText by remember { mutableStateOf("") }
         if (!activeToast.isNullOrBlank()) {
@@ -1351,6 +1436,7 @@ fun AcoustiQAppShell(
                 delay(2_500L)
                 if (inspectToast == activeToast) controller.inspectRepository.clearMessage()
                 if (auditToast == activeToast) controller.auditRepository.clearMessage()
+                if (duplicateToast == activeToast) controller.duplicateRepository.clearMessage()
             }
         }
 
@@ -1374,6 +1460,7 @@ fun AcoustiQAppShell(
                         .clickable {
                             controller.inspectRepository.clearMessage()
                             controller.auditRepository.clearMessage()
+                            controller.duplicateRepository.clearMessage()
                         }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
@@ -1412,6 +1499,7 @@ private fun InspectTabContent(
     onSelectSubTab: (InspectSubTab) -> Unit,
     scrollState: ScrollState,
     auditListState: LazyListState,
+    duplicatesListState: LazyListState,
     topInset: Dp,
     onOpenSearchPicker: () -> Unit,
     onOpenFolderPicker: () -> Unit,
@@ -1420,6 +1508,9 @@ private fun InspectTabContent(
     onOpenStartAudit: () -> Unit,
     onSelectAuditRecord: (TrackAuditRecord) -> Unit,
     onHoldAuditRecord: (TrackAuditRecord) -> Unit,
+    onOpenDuplicatesGuide: () -> Unit,
+    onOpenDuplicateGroup: (DuplicateGroupUi) -> Unit,
+    onRemoveAllDuplicates: (List<AudioTrack>, String) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val trackState by controller.inspectRepository.trackState.collectAsStateWithLifecycle()
@@ -1428,6 +1519,9 @@ private fun InspectTabContent(
     val auditRunState by controller.auditRepository.runState.collectAsStateWithLifecycle()
     val auditSourceLabel by controller.auditRepository.sourceLabel.collectAsStateWithLifecycle()
     val auditLossySkipped by controller.auditRepository.lossySkipped.collectAsStateWithLifecycle()
+    val duplicateGroups by controller.duplicateRepository.groups.collectAsStateWithLifecycle()
+    val duplicatesScanning by controller.duplicateRepository.isScanning.collectAsStateWithLifecycle()
+    val duplicatesHasScanned by controller.duplicateRepository.hasScanned.collectAsStateWithLifecycle()
     val losslessCount = remember(tracks) { tracks.count { it.format.isLossless } }
     val lossyCount = (tracks.size - losslessCount).coerceAtLeast(0)
     val tracksByAuditKey = remember(tracks) {
@@ -1516,6 +1610,34 @@ private fun InspectTabContent(
         return
     }
 
+    if (subTab == InspectSubTab.DUPLICATES) {
+        val dupSummary = remember(duplicateGroups) {
+            controller.duplicateRepository.computeSummary(duplicateGroups)
+        }
+        InspectDuplicatesView(
+            listState = duplicatesListState,
+            topInset = topInset,
+            groups = duplicateGroups,
+            summary = dupSummary,
+            isScanning = duplicatesScanning,
+            hasScanned = duplicatesHasScanned,
+            onRescan = { controller.duplicateRepository.scan(tracks, auditRecords) },
+            onOpenGuide = onOpenDuplicatesGuide,
+            onOpenGroup = onOpenDuplicateGroup,
+            onRemoveAll = {
+                val allExtras = duplicateGroups.flatMap { it.extraTracks }
+                val label = if (dupSummary.groupCount == 1) {
+                    "Cleaning 1 duplicate group."
+                } else {
+                    "Cleaning across ${dupSummary.groupCount} duplicate groups."
+                }
+                onRemoveAllDuplicates(allExtras, label)
+            },
+            headerContent = headerBlock,
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1539,28 +1661,7 @@ private fun InspectTabContent(
                 onOpenGuide = onOpenGuide,
             )
 
-            InspectSubTab.DUPLICATES -> Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Duplicate Files",
-                    style = AcoustiQTypography.RowTitle,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = "${tracks.size} indexed tracks ready for audio stream and metadata grouping. (Coming in Step 5C)",
-                    style = AcoustiQTypography.RowSubtitle,
-                    color = colors.textSecondary,
-                )
-            }
-
+            InspectSubTab.DUPLICATES -> Unit
             InspectSubTab.AUDIT -> Unit
         }
     }
