@@ -89,11 +89,7 @@ import com.clashprojects.acoustiq.library.StorageVolumeResolver
 import com.clashprojects.acoustiq.ui.components.ImageCropperDialog
 import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.chrome.formatTimeMmSs
-import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
-import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.ConfirmActionDialog
-import com.clashprojects.acoustiq.ui.components.PopupMenuActionRow
-import com.clashprojects.acoustiq.ui.components.PopupMenuDivider
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
 import com.clashprojects.acoustiq.ui.components.TrackListRow
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
@@ -644,9 +640,10 @@ fun PlaylistDetailView(
     currentTrackId: Long?,
     isPlaying: Boolean,
     topInset: Dp,
+    showReorderControls: Boolean = false,
     onBack: () -> Unit,
+    onOpenPlaylistMenu: (Rect?) -> Unit,
     onEditPlaylist: () -> Unit,
-    onDeletePlaylist: () -> Unit,
     onAddTracks: () -> Unit,
     onMoveTrack: (AudioTrack, Int) -> Unit,
     onRemoveTrack: (AudioTrack) -> Unit,
@@ -659,10 +656,7 @@ fun PlaylistDetailView(
     val haptic = LocalHapticFeedback.current
     val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
 
-    var showPlaylistMenu by remember { mutableStateOf(false) }
     var playlistMenuAnchor by remember { mutableStateOf<Rect?>(null) }
-    var showReorderControls by remember { mutableStateOf(false) }
-    var confirmDeletePlaylist by remember { mutableStateOf(false) }
     var trackPendingRemove by remember { mutableStateOf<AudioTrack?>(null) }
     var localTracks by remember(playlist.id) { mutableStateOf(tracks) }
     var draggingIndex by remember(playlist.id) { mutableIntStateOf(-1) }
@@ -690,7 +684,7 @@ fun PlaylistDetailView(
                 onBack = onBack,
                 trailing = {
                     IconButton(
-                        onClick = { showPlaylistMenu = true },
+                        onClick = { onOpenPlaylistMenu(playlistMenuAnchor) },
                         modifier = Modifier
                             .pointerHoverIcon(PointerIcon.Hand)
                             .onGloballyPositioned { coords ->
@@ -947,60 +941,6 @@ fun PlaylistDetailView(
             }
         }
     }
-
-    AnimatedOverlayPresence(visible = showPlaylistMenu) {
-        AnchoredFrostPopover(
-            anchorBoundsInWindow = playlistMenuAnchor,
-            onDismiss = { showPlaylistMenu = false },
-            width = 236.dp,
-        ) {
-            PopupMenuActionRow(
-                icon = Icons.Rounded.Add,
-                label = "Add tracks",
-                tint = colors.accent,
-                onClick = {
-                    showPlaylistMenu = false
-                    onAddTracks()
-                },
-            )
-            PopupMenuActionRow(
-                icon = Icons.Rounded.DragHandle,
-                label = if (showReorderControls) "Done rearranging" else "Rearrange tracks",
-                onClick = {
-                    showPlaylistMenu = false
-                    showReorderControls = !showReorderControls
-                },
-            )
-            PopupMenuActionRow(
-                icon = Icons.Rounded.Edit,
-                label = "Edit details & cover",
-                onClick = {
-                    showPlaylistMenu = false
-                    onEditPlaylist()
-                },
-            )
-            PopupMenuDivider()
-            PopupMenuActionRow(
-                icon = Icons.Rounded.DeleteOutline,
-                label = "Delete playlist",
-                tint = colors.fakeCoral,
-                onClick = {
-                    showPlaylistMenu = false
-                    confirmDeletePlaylist = true
-                },
-            )
-        }
-    }
-    }
-
-    if (confirmDeletePlaylist) {
-        ConfirmActionDialog(
-            title = "Delete playlist?",
-            message = "This will permanently remove \"${playlist.name}\". Audio files on your device will not be deleted.",
-            confirmLabel = "Delete",
-            onConfirm = onDeletePlaylist,
-            onDismiss = { confirmDeletePlaylist = false },
-        )
     }
 
     trackPendingRemove?.let { pending ->

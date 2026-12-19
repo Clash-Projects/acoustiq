@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clashprojects.acoustiq.forensics.AuditScanMode
+import com.clashprojects.acoustiq.forensics.ExportPreviewState
+import com.clashprojects.acoustiq.forensics.IntegrityVerifyState
+import com.clashprojects.acoustiq.forensics.TrackAuditRecord
 import com.clashprojects.acoustiq.library.AlbumSummary
 import com.clashprojects.acoustiq.library.ArtistSummary
 import com.clashprojects.acoustiq.library.AudioFolder
@@ -65,8 +69,16 @@ import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQBottomChrome
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQChromeCircleButton
@@ -82,26 +94,44 @@ import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.chrome.computeBottomChromeInsetDp
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AddToPlaylistSheet
+import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
 import com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay
 import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.AppearancePreviewSheet
 import com.clashprojects.acoustiq.ui.components.AudioOutputSheet
+import com.clashprojects.acoustiq.ui.components.AuditSpectrogramOverlay
+import com.clashprojects.acoustiq.ui.components.AuditTrackDetailSheet
+import com.clashprojects.acoustiq.ui.components.ScanModeGuideOverlay
 import com.clashprojects.acoustiq.ui.components.CollectionContextMenu
 import com.clashprojects.acoustiq.ui.components.ConfirmActionDialog
+import com.clashprojects.acoustiq.ui.components.ContextMenuAction
+import com.clashprojects.acoustiq.ui.components.CoverExportPreviewSheet
 import com.clashprojects.acoustiq.ui.components.CreateOrRenamePlaylistDialog
 import com.clashprojects.acoustiq.ui.components.DirectoryPickerSheet
 import com.clashprojects.acoustiq.ui.components.EditPlaylistMetadataDialog
+import com.clashprojects.acoustiq.ui.components.HeldContextMenu
+import com.clashprojects.acoustiq.ui.components.HeldPreviewHeader
+import com.clashprojects.acoustiq.ui.components.InspectFolderFileSheet
+import com.clashprojects.acoustiq.ui.components.InspectSearchSheet
+import com.clashprojects.acoustiq.ui.components.IntegrityResultSheet
+import com.clashprojects.acoustiq.ui.components.LyricsExportPreviewSheet
+import com.clashprojects.acoustiq.ui.components.MeasurementGuideOverlay
 import com.clashprojects.acoustiq.ui.components.PickTrackForPlaylistSheet
+import com.clashprojects.acoustiq.ui.components.PopupMenuActionRow
+import com.clashprojects.acoustiq.ui.components.PopupMenuDivider
 import com.clashprojects.acoustiq.ui.components.ProvideOverArtPolarity
 import com.clashprojects.acoustiq.ui.components.QueueSheet
 import com.clashprojects.acoustiq.ui.components.SignalPathDialog
 import com.clashprojects.acoustiq.ui.components.SortFilterSheet
+import com.clashprojects.acoustiq.ui.components.StartAuditSheet
 import com.clashprojects.acoustiq.ui.components.TrackOptionsSheet
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
 import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
 import com.clashprojects.acoustiq.ui.screens.FolderDetailView
 import com.clashprojects.acoustiq.ui.screens.HomeScreen
+import com.clashprojects.acoustiq.ui.screens.InspectAuditView
+import com.clashprojects.acoustiq.ui.screens.InspectTrackView
 import com.clashprojects.acoustiq.ui.screens.LibraryScreen
 import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
 import com.clashprojects.acoustiq.ui.screens.LikedSongsDetailView
@@ -115,6 +145,7 @@ import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -151,6 +182,7 @@ fun AcoustiQAppShell(
     onRequestBluetoothPermission: () -> Unit = {},
     onScanOrGrantAudio: () -> Unit,
     onOpenSystemFiles: () -> Unit = {},
+    onOpenInspectSystemFiles: () -> Unit = {},
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
@@ -168,6 +200,7 @@ fun AcoustiQAppShell(
 
     var selectedTab by remember { mutableStateOf(AcoustiQTab.HOME) }
     var librarySubTab by remember { mutableStateOf(LibrarySubTab.TRACKS) }
+    var inspectSubTab by remember { mutableStateOf(InspectSubTab.TRACK) }
     var detailRoute by remember { mutableStateOf<LibraryDetailRoute?>(null) }
 
     var sortOption by remember { mutableStateOf(LibrarySortOption.TITLE) }
@@ -183,12 +216,23 @@ fun AcoustiQAppShell(
     var showAudioOutputSheet by remember { mutableStateOf(false) }
     var showSignalPathModal by remember { mutableStateOf(false) }
     var showDirectoryPicker by remember { mutableStateOf(false) }
+    var showInspectSearchSheet by remember { mutableStateOf(false) }
+    var showInspectFolderSheet by remember { mutableStateOf(false) }
+    var showInspectGuideModal by remember { mutableStateOf(false) }
+    var showStartAuditSheet by remember { mutableStateOf(false) }
+    var showAuditModeGuide by remember { mutableStateOf(false) }
+    var auditCustomFolderMode by remember { mutableStateOf<AuditScanMode?>(null) }
+    var selectedAuditRecord by remember { mutableStateOf<TrackAuditRecord?>(null) }
+    var auditSpectrogramRecord by remember { mutableStateOf<TrackAuditRecord?>(null) }
+    var heldAuditRecord by remember { mutableStateOf<TrackAuditRecord?>(null) }
     var showSortFilterSheet by remember { mutableStateOf(false) }
     var sortFilterAnchor by remember { mutableStateOf<Rect?>(null) }
     var selectedTrackForOptions by remember { mutableStateOf<Pair<AudioTrack, Rect?>?>(null) }
     var heldAlbum by remember { mutableStateOf<AlbumSummary?>(null) }
     var heldArtist by remember { mutableStateOf<ArtistSummary?>(null) }
     var heldPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var playlistMenuTarget by remember { mutableStateOf<Pair<Playlist, Rect?>?>(null) }
+    var reorderPlaylistId by remember { mutableStateOf<Long?>(null) }
     var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var trackPendingDelete by remember { mutableStateOf<AudioTrack?>(null) }
     var trackForPlaylistAdd by remember { mutableStateOf<AudioTrack?>(null) }
@@ -201,6 +245,7 @@ fun AcoustiQAppShell(
     val libraryListState = rememberLazyListState()
     val detailListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
+    val auditListState = rememberLazyListState()
     val inspectScrollState = rememberScrollState()
 
     val albums = remember(tracks) { LibraryOrganizer.buildAlbums(tracks) }
@@ -209,13 +254,14 @@ fun AcoustiQAppShell(
         LibraryOrganizer.buildLookupIndex(tracks, albums, artists)
     }
 
-    val rawScrollBlurFraction by remember(selectedTab, isSearchActive, detailRoute) {
+    val rawScrollBlurFraction by remember(selectedTab, isSearchActive, detailRoute, inspectSubTab) {
         derivedStateOf {
             when {
                 isSearchActive -> listScrollBlurFraction(searchListState)
                 selectedTab == AcoustiQTab.HOME -> listScrollBlurFraction(homeListState)
                 selectedTab == AcoustiQTab.LIBRARY && detailRoute != null -> listScrollBlurFraction(detailListState)
                 selectedTab == AcoustiQTab.LIBRARY -> listScrollBlurFraction(libraryListState)
+                selectedTab == AcoustiQTab.INSPECT && inspectSubTab == InspectSubTab.AUDIT -> listScrollBlurFraction(auditListState)
                 else -> (inspectScrollState.value / 48f).coerceIn(0f, 1f)
             }
         }
@@ -460,14 +506,13 @@ fun AcoustiQAppShell(
                                         currentTrackId = currentTrack?.id,
                                         isPlaying = isPlaying,
                                         topInset = statusTopDp,
-                                        onBack = { detailRoute = null },
-                                        onEditPlaylist = { editingPlaylist = playlist },
-                                        onDeletePlaylist = {
-                                            scope.launch {
-                                                controller.libraryRepository.deletePlaylist(playlist.id)
-                                                detailRoute = null
-                                            }
+                                        showReorderControls = reorderPlaylistId == playlist.id,
+                                        onBack = {
+                                            if (reorderPlaylistId == playlist.id) reorderPlaylistId = null
+                                            detailRoute = null
                                         },
+                                        onOpenPlaylistMenu = { anchor -> playlistMenuTarget = playlist to anchor },
+                                        onEditPlaylist = { editingPlaylist = playlist },
                                         onAddTracks = { pickTracksPlaylist = playlist },
                                         onMoveTrack = { track, newPos ->
                                             scope.launch {
@@ -537,9 +582,22 @@ fun AcoustiQAppShell(
                     }
 
                     else -> InspectTabContent(
+                        controller = controller,
                         tracks = tracks,
+                        subTab = inspectSubTab,
+                        onSelectSubTab = { inspectSubTab = it },
                         scrollState = inspectScrollState,
+                        auditListState = auditListState,
                         topInset = statusTopDp,
+                        onOpenSearchPicker = { showInspectSearchSheet = true },
+                        onOpenFolderPicker = { showInspectFolderSheet = true },
+                        onOpenSystemFiles = onOpenInspectSystemFiles,
+                        onOpenGuide = { showInspectGuideModal = true },
+                        onOpenStartAudit = { showStartAuditSheet = true },
+                        onSelectAuditRecord = { record ->
+                            selectedAuditRecord = record
+                        },
+                        onHoldAuditRecord = { heldAuditRecord = it },
                     )
                 }
             }
@@ -684,9 +742,11 @@ fun AcoustiQAppShell(
                     isPlaying = snapshot.isPlaying,
                     xRayMetrics = xRayMetrics,
                     onInspectTrack = {
+                        currentTrack?.let { controller.inspectRepository.inspectTrack(it) }
                         showSignalPathModal = false
                         showNowPlaying = false
                         isSearchActive = false
+                        inspectSubTab = InspectSubTab.TRACK
                         selectedTab = AcoustiQTab.INSPECT
                         dockScrollState.expand()
                     },
@@ -797,9 +857,11 @@ fun AcoustiQAppShell(
                         }
                     },
                     onInspectDetails = {
+                        controller.inspectRepository.inspectTrack(liveTrack)
                         selectedTrackForOptions = null
                         showNowPlaying = false
                         isSearchActive = false
+                        inspectSubTab = InspectSubTab.TRACK
                         selectedTab = AcoustiQTab.INSPECT
                         dockScrollState.expand()
                     },
@@ -819,6 +881,7 @@ fun AcoustiQAppShell(
                     destructive = true,
                     onConfirm = {
                         controller.deleteTrack(pending)
+                        controller.auditRepository.removeRecordForTrack(pending)
                     },
                     onDismiss = { trackPendingDelete = null },
                 )
@@ -1010,6 +1073,321 @@ fun AcoustiQAppShell(
                 onDismiss = { pickTracksPlaylist = null },
             )
         }
+
+        AnimatedOverlayPresence(visible = showInspectSearchSheet) {
+            InspectSearchSheet(
+                tracks = tracks,
+                onSelectTrack = { picked ->
+                    controller.inspectRepository.inspectTrack(picked)
+                },
+                onDismiss = { showInspectSearchSheet = false },
+            )
+        }
+
+        AnimatedOverlayPresence(visible = showInspectFolderSheet) {
+            InspectFolderFileSheet(
+                onPickFile = { file ->
+                    val picked = controller.inspectRepository.buildTrackFromFile(file)
+                    controller.inspectRepository.inspectTrack(picked)
+                },
+                onOpenSystemFiles = onOpenInspectSystemFiles,
+                onDismiss = { showInspectFolderSheet = false },
+            )
+        }
+
+        val inspectIntegrityState by controller.inspectRepository.integrityState.collectAsStateWithLifecycle()
+        val inspectExportPreview by controller.inspectRepository.exportPreview.collectAsStateWithLifecycle()
+
+        AnimatedNullableOverlay(
+            value = (inspectIntegrityState as? IntegrityVerifyState.Complete)?.result,
+        ) { result ->
+            IntegrityResultSheet(
+                result = result,
+                onDismiss = { controller.inspectRepository.dismissIntegrityResult() },
+            )
+        }
+
+        AnimatedNullableOverlay(
+            value = inspectExportPreview as? ExportPreviewState.Cover,
+        ) { cover ->
+            CoverExportPreviewSheet(
+                preview = cover,
+                onSave = { controller.inspectRepository.confirmCoverExport(cover) },
+                onDismiss = { controller.inspectRepository.dismissExportPreview() },
+            )
+        }
+
+        AnimatedNullableOverlay(
+            value = inspectExportPreview as? ExportPreviewState.Lyrics,
+        ) { lyrics ->
+            LyricsExportPreviewSheet(
+                preview = lyrics,
+                onSave = { controller.inspectRepository.confirmLyricsExport(lyrics) },
+                onDismiss = { controller.inspectRepository.dismissExportPreview() },
+            )
+        }
+
+        AnimatedOverlayPresence(visible = showInspectGuideModal) {
+            MeasurementGuideOverlay(onDismiss = { showInspectGuideModal = false })
+        }
+
+        val auditLosslessTracks = remember(tracks) { tracks.filter { it.format.isLossless } }
+        val auditLossyCount = (tracks.size - auditLosslessTracks.size).coerceAtLeast(0)
+        val auditRecordsForSheets by controller.auditRepository.records.collectAsStateWithLifecycle()
+        val tracksByAuditKey = remember(tracks) {
+            tracks.associateBy { if (it.filePath.isNotBlank()) it.filePath else it.uri }
+        }
+
+        AnimatedOverlayPresence(visible = showStartAuditSheet) {
+            StartAuditSheet(
+                libraryLosslessTracks = auditLosslessTracks,
+                libraryLossyCount = auditLossyCount,
+                existingRecords = auditRecordsForSheets,
+                onStartLibrary = { mode ->
+                    controller.auditRepository.startLibraryAudit(tracks, mode = mode, forceRescan = false)
+                },
+                onForceRescanAll = { mode ->
+                    controller.auditRepository.startLibraryAudit(tracks, mode = mode, forceRescan = true)
+                },
+                onStartFolder = { dir, label, mode ->
+                    controller.auditRepository.startFolderAudit(dir, label, mode = mode, forceRescan = false)
+                },
+                onPickCustomFolder = { mode ->
+                    auditCustomFolderMode = mode
+                },
+                onOpenModeGuide = { showAuditModeGuide = true },
+                onDismiss = { showStartAuditSheet = false },
+            )
+        }
+
+        AnimatedOverlayPresence(visible = showAuditModeGuide) {
+            ScanModeGuideOverlay(onDismiss = { showAuditModeGuide = false })
+        }
+
+        AnimatedNullableOverlay(value = auditCustomFolderMode) { mode ->
+            InspectFolderFileSheet(
+                onPickFile = {},
+                onOpenSystemFiles = {},
+                onSelectFolder = { folder ->
+                    controller.auditRepository.startFolderAudit(
+                        dir = folder,
+                        label = folder.name.ifBlank { "Folder" },
+                        mode = mode,
+                        forceRescan = false,
+                    )
+                },
+                onDismiss = { auditCustomFolderMode = null },
+            )
+        }
+
+        AnimatedNullableOverlay(value = selectedAuditRecord) { record ->
+            val matchingTrack = tracksByAuditKey[record.key]
+            val targetTrack = matchingTrack ?: record.filePath.takeIf { it.isNotBlank() }?.let { path ->
+                controller.inspectRepository.buildTrackFromFile(java.io.File(path))
+            }
+            AuditTrackDetailSheet(
+                record = record,
+                matchingTrack = matchingTrack,
+                onOpenSpectrogram = { auditSpectrogramRecord = record },
+                onRescan = { mode ->
+                    if (targetTrack != null) {
+                        controller.auditRepository.rescanSingleTrack(targetTrack, mode)
+                    }
+                },
+                onDelete = {
+                    if (matchingTrack != null) {
+                        trackPendingDelete = matchingTrack
+                    } else if (targetTrack != null) {
+                        trackPendingDelete = targetTrack
+                    }
+                },
+                onDismiss = { selectedAuditRecord = null },
+            )
+        }
+
+        AnimatedNullableOverlay(value = auditSpectrogramRecord) { record ->
+            val matchingTrack = tracksByAuditKey[record.key]
+            val targetTrack = matchingTrack ?: record.filePath.takeIf { it.isNotBlank() }?.let { path ->
+                controller.inspectRepository.buildTrackFromFile(java.io.File(path))
+            }
+            AuditSpectrogramOverlay(
+                record = record,
+                targetTrack = targetTrack,
+                inspectRepository = controller.inspectRepository,
+                onDismiss = { auditSpectrogramRecord = null },
+                onOpenFullReport = { cachedReport ->
+                    auditSpectrogramRecord = null
+                    selectedAuditRecord = null
+                    if (targetTrack != null) {
+                        if (cachedReport != null) {
+                            controller.inspectRepository.cacheReport(targetTrack, cachedReport)
+                        }
+                        controller.inspectRepository.inspectTrack(targetTrack)
+                        inspectSubTab = InspectSubTab.TRACK
+                        dockScrollState.expand()
+                    }
+                },
+            )
+        }
+
+        AnimatedNullableOverlay(value = heldAuditRecord) { record ->
+            val matchingTrack = tracksByAuditKey[record.key]
+            val targetTrack = matchingTrack ?: record.filePath.takeIf { it.isNotBlank() }?.let { path ->
+                controller.inspectRepository.buildTrackFromFile(java.io.File(path))
+            }
+            val oppositeMode = if (record.scanMode == AuditScanMode.QUICK) AuditScanMode.FULL else AuditScanMode.QUICK
+            HeldContextMenu(
+                header = HeldPreviewHeader(
+                    title = record.title,
+                    subtitle = record.artist,
+                    trailingLabel = "${record.purityScore}%",
+                    artworkModel = matchingTrack?.toArtworkModel(),
+                    fallbackIcon = Icons.Rounded.MusicNote,
+                ),
+                quickActions = listOf(
+                    ContextMenuAction(
+                        icon = Icons.Rounded.PlayArrow,
+                        label = "Play",
+                        onClick = {
+                            if (matchingTrack != null) {
+                                val idx = tracks.indexOfFirst { it.id == matchingTrack.id }.coerceAtLeast(0)
+                                onPlayTracks(tracks, idx, false)
+                            } else if (targetTrack != null) {
+                                onPlayTracks(listOf(targetTrack), 0, false)
+                            }
+                        },
+                    ),
+                    ContextMenuAction(
+                        icon = Icons.Rounded.GraphicEq,
+                        label = "Spectrogram",
+                        onClick = { auditSpectrogramRecord = record },
+                    ),
+                ),
+                listActions = listOf(
+                    ContextMenuAction(
+                        icon = if (oppositeMode == AuditScanMode.QUICK) Icons.Rounded.Bolt else Icons.Rounded.GraphicEq,
+                        label = oppositeMode.label,
+                        subtitle = if (oppositeMode == AuditScanMode.FULL) "Check whole track and cache chart" else "Fast 5-slice check",
+                        onClick = {
+                            if (targetTrack != null) {
+                                controller.auditRepository.rescanSingleTrack(targetTrack, oppositeMode)
+                            }
+                        },
+                    ),
+                    ContextMenuAction(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = "Delete file",
+                        tint = colors.fakeCoral,
+                        onClick = {
+                            if (matchingTrack != null) {
+                                trackPendingDelete = matchingTrack
+                            } else if (targetTrack != null) {
+                                trackPendingDelete = targetTrack
+                            }
+                        },
+                    ),
+                ),
+                onDismiss = { heldAuditRecord = null },
+            )
+        }
+
+        // Hoisted outside layerBackdrop(backdrop) so frosted popup blur never recurses on itself
+        AnimatedNullableOverlay(value = playlistMenuTarget) { (playlist, anchor) ->
+            val isReordering = reorderPlaylistId == playlist.id
+            AnchoredFrostPopover(
+                anchorBoundsInWindow = anchor,
+                onDismiss = { playlistMenuTarget = null },
+                width = 236.dp,
+            ) {
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.Add,
+                    label = "Add tracks",
+                    tint = colors.accent,
+                    onClick = {
+                        playlistMenuTarget = null
+                        pickTracksPlaylist = playlist
+                    },
+                )
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.DragHandle,
+                    label = if (isReordering) "Done rearranging" else "Rearrange tracks",
+                    onClick = {
+                        playlistMenuTarget = null
+                        reorderPlaylistId = if (isReordering) null else playlist.id
+                    },
+                )
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.Edit,
+                    label = "Edit details & cover",
+                    onClick = {
+                        playlistMenuTarget = null
+                        editingPlaylist = playlist
+                    },
+                )
+                PopupMenuDivider()
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = "Delete playlist",
+                    tint = colors.fakeCoral,
+                    onClick = {
+                        playlistMenuTarget = null
+                        playlistPendingDelete = playlist
+                    },
+                )
+            }
+        }
+
+        val inspectToast by controller.inspectRepository.actionMessage.collectAsStateWithLifecycle()
+        val auditToast by controller.auditRepository.actionMessage.collectAsStateWithLifecycle()
+        val activeToast = inspectToast ?: auditToast
+        // Hold last visible text so the exit fade/slide never flashes an empty pill
+        var lastToastText by remember { mutableStateOf("") }
+        if (!activeToast.isNullOrBlank()) {
+            lastToastText = activeToast
+        }
+
+        LaunchedEffect(activeToast) {
+            if (!activeToast.isNullOrBlank()) {
+                delay(2_500L)
+                if (inspectToast == activeToast) controller.inspectRepository.clearMessage()
+                if (auditToast == activeToast) controller.auditRepository.clearMessage()
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = bottomInsetDp + 12.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            AnimatedVisibility(
+                visible = !activeToast.isNullOrBlank(),
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated)
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                        .clickable {
+                            controller.inspectRepository.clearMessage()
+                            controller.auditRepository.clearMessage()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = lastToastText,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1028,18 +1406,115 @@ private fun listScrollBlurFraction(state: LazyListState): Float {
 
 @Composable
 private fun InspectTabContent(
+    controller: PlaybackController,
     tracks: List<AudioTrack>,
+    subTab: InspectSubTab,
+    onSelectSubTab: (InspectSubTab) -> Unit,
     scrollState: ScrollState,
+    auditListState: LazyListState,
     topInset: Dp,
+    onOpenSearchPicker: () -> Unit,
+    onOpenFolderPicker: () -> Unit,
+    onOpenSystemFiles: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenStartAudit: () -> Unit,
+    onSelectAuditRecord: (TrackAuditRecord) -> Unit,
+    onHoldAuditRecord: (TrackAuditRecord) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    var subTab by remember { mutableStateOf(InspectSubTab.TRACK) }
-    val losslessCount = remember(tracks) {
-        tracks.count {
-            it.format in setOf(AudioFormat.FLAC, AudioFormat.ALAC, AudioFormat.WAV, AudioFormat.AIFF)
+    val trackState by controller.inspectRepository.trackState.collectAsStateWithLifecycle()
+    val integrityState by controller.inspectRepository.integrityState.collectAsStateWithLifecycle()
+    val auditRecords by controller.auditRepository.records.collectAsStateWithLifecycle()
+    val auditRunState by controller.auditRepository.runState.collectAsStateWithLifecycle()
+    val auditSourceLabel by controller.auditRepository.sourceLabel.collectAsStateWithLifecycle()
+    val auditLossySkipped by controller.auditRepository.lossySkipped.collectAsStateWithLifecycle()
+    val losslessCount = remember(tracks) { tracks.count { it.format.isLossless } }
+    val lossyCount = (tracks.size - losslessCount).coerceAtLeast(0)
+    val tracksByAuditKey = remember(tracks) {
+        tracks.associateBy { if (it.filePath.isNotBlank()) it.filePath else it.uri }
+    }
+
+    val headerBlock: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 72.dp, top = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Inspect",
+                    style = AcoustiQTypography.ScreenTitle,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (lossyCount > 0) {
+                        "$losslessCount lossless · $lossyCount lossy skipped"
+                    } else {
+                        "$losslessCount lossless"
+                    },
+                    style = AcoustiQTypography.MonoBadge,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceElevated)
+                    .border(0.5.dp, colors.hairline, CircleShape)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                InspectSubTab.entries.forEach { tab ->
+                    val active = subTab == tab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (active) colors.accent else colors.surfaceElevated)
+                            .clickable { onSelectSubTab(tab) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) colors.onAccent else colors.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
-    val lossyCount = (tracks.size - losslessCount).coerceAtLeast(0)
+
+    if (subTab == InspectSubTab.AUDIT) {
+        InspectAuditView(
+            listState = auditListState,
+            topInset = topInset,
+            records = auditRecords,
+            tracksByKey = tracksByAuditKey,
+            runState = auditRunState,
+            sourceLabel = auditSourceLabel,
+            lossySkipped = auditLossySkipped,
+            libraryLosslessCount = losslessCount,
+            onOpenStartSheet = onOpenStartAudit,
+            onCancelScan = { controller.auditRepository.cancelAudit() },
+            onSaveCsv = { controller.auditRepository.exportCsv() },
+            onSelectRecord = onSelectAuditRecord,
+            onHoldRecord = onHoldAuditRecord,
+            headerContent = headerBlock,
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -1047,88 +1522,46 @@ private fun InspectTabContent(
             .verticalScroll(scrollState)
             .padding(top = topInset, bottom = bottomChromePadding),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 72.dp, top = 10.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = "Inspect",
-                style = AcoustiQTypography.ScreenTitle,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "$losslessCount lossless · $lossyCount lossy",
-                style = AcoustiQTypography.MonoTelemetry,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        headerBlock()
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(CircleShape)
-                .background(colors.surfaceElevated)
-                .border(0.5.dp, colors.hairline, CircleShape)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            InspectSubTab.entries.forEach { tab ->
-                val active = subTab == tab
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (active) colors.accent else colors.surfaceElevated)
-                        .clickable { subTab = tab }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = tab.label,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) colors.onAccent else colors.textSecondary,
-                        maxLines = 1,
-                    )
-                }
+        when (subTab) {
+            InspectSubTab.TRACK -> InspectTrackView(
+                state = trackState,
+                integrityState = integrityState,
+                onOpenSearchPicker = onOpenSearchPicker,
+                onOpenFolderPicker = onOpenFolderPicker,
+                onOpenSystemFiles = onOpenSystemFiles,
+                onCancelScan = { controller.inspectRepository.cancelTrackScan() },
+                onRescan = { track -> controller.inspectRepository.inspectTrack(track, forceRescan = true) },
+                onVerifyIntegrity = { controller.inspectRepository.verifyActiveIntegrity() },
+                onPreviewCover = { track -> controller.inspectRepository.prepareCoverPreview(track) },
+                onPreviewLyrics = { track -> controller.inspectRepository.prepareLyricsPreview(track) },
+                onOpenGuide = onOpenGuide,
+            )
+
+            InspectSubTab.DUPLICATES -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Duplicate Files",
+                    style = AcoustiQTypography.RowTitle,
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = "${tracks.size} indexed tracks ready for audio stream and metadata grouping. (Coming in Step 5C)",
+                    style = AcoustiQTypography.RowSubtitle,
+                    color = colors.textSecondary,
+                )
             }
-        }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.surface)
-                .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = when (subTab) {
-                    InspectSubTab.TRACK -> "Track Analysis"
-                    InspectSubTab.AUDIT -> "Lossless Audit"
-                    InspectSubTab.DUPLICATES -> "Duplicate Files"
-                },
-                style = AcoustiQTypography.RowTitle,
-                color = colors.textPrimary,
-            )
-            Text(
-                text = when (subTab) {
-                    InspectSubTab.TRACK -> "$losslessCount lossless tracks indexed for spectral cutoff and integrity checks."
-                    InspectSubTab.AUDIT -> "$losslessCount lossless tracks ready for batch scan · $lossyCount lossy skipped."
-                    InspectSubTab.DUPLICATES -> "${tracks.size} indexed tracks ready for audio stream and metadata grouping."
-                },
-                style = AcoustiQTypography.RowSubtitle,
-                color = colors.textSecondary,
-            )
+            InspectSubTab.AUDIT -> Unit
         }
     }
 }

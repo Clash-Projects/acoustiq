@@ -42,6 +42,13 @@ private val GsSemiBold = gsFlex(weight = 600f, opticalSize = 16f)
 private val GsBold = gsFlex(weight = 700f, opticalSize = 20f)
 private val GsBoldDisplay = gsFlex(weight = 700f, round = 20f, opticalSize = 26f)
 
+private val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_regular, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_bold, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+)
+
 /**
  * Typography tokens obeying ui-invariants.md Section 4:
  * - Google Sans Flex variable font across UI, Player, and Lyrics
@@ -100,7 +107,7 @@ object AcoustiQTypography {
     )
 
     val MonoTelemetry = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = JetBrainsMonoFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,

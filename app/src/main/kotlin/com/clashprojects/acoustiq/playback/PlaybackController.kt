@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.clashprojects.acoustiq.NativeAudioEngine
+import com.clashprojects.acoustiq.forensics.AuditRepository
+import com.clashprojects.acoustiq.forensics.InspectRepository
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.LibraryRepository
@@ -55,6 +57,8 @@ class PlaybackController private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val libraryRepository = LibraryRepository.getInstance(appContext)
+    val inspectRepository = InspectRepository(appContext)
+    val auditRepository = AuditRepository(appContext, inspectRepository)
     val usbDacMonitor = UsbDacMonitor(appContext)
     val audioEngine = NativeAudioEngine(appContext, usbDacMonitor)
     val queueManager = QueueManager()

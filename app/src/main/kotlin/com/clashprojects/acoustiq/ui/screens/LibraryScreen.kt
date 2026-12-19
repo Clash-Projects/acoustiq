@@ -211,7 +211,7 @@ fun LibraryScreen(
                     )
                     Text(
                         text = subtitleText,
-                        style = AcoustiQTypography.MonoTelemetry,
+                        style = AcoustiQTypography.MonoBadge,
                         color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

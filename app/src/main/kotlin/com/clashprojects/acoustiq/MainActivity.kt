@@ -83,6 +83,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val inspectFileLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    val track = playbackController.inspectRepository.buildTrackFromUri(uri)
+                    playbackController.inspectRepository.inspectTrack(track)
+                }
+            }
+
             var pendingPlayRequest by remember { mutableStateOf<Triple<List<AudioTrack>, Int, Boolean>?>(null) }
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
@@ -172,6 +181,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenSystemFiles = {
                         safTreeLauncher.launch(null)
+                    },
+                    onOpenInspectSystemFiles = {
+                        inspectFileLauncher.launch(arrayOf("audio/*"))
                     },
                     onPlayTracks = { list, index, shuffle ->
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

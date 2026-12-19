@@ -110,7 +110,7 @@ fun QueueSheet(
                         } else {
                             "${queueState.items.size} $trackWord · drag handle to reorder"
                         },
-                        style = AcoustiQTypography.MonoTelemetry,
+                        style = AcoustiQTypography.MonoBadge,
                         color = colors.textSecondary,
                     )
                 }
