@@ -141,6 +141,9 @@ class MainActivity : ComponentActivity() {
                     onSelectGlassMode = { mode ->
                         scope.launch { themePreferences.setGlassMode(mode) }
                     },
+                    onSelectAppFont = { font ->
+                        scope.launch { themePreferences.setAppFont(font) }
+                    },
                     onToggleProgressiveBlur = { enabled ->
                         scope.launch { themePreferences.setProgressiveBlurEnabled(enabled) }
                     },

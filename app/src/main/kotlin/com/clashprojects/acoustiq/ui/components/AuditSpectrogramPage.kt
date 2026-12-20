@@ -155,10 +155,8 @@ fun AuditSpectrogramOverlay(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.surfaceElevated)
-                        .border(0.5.dp, colors.hairline, RoundedCornerShape(10.dp))
+                        .size(38.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -166,7 +164,7 @@ fun AuditSpectrogramOverlay(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Close spectrogram",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 Text(

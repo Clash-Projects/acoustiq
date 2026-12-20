@@ -21,6 +21,7 @@ class ThemePreferences(context: Context) {
     val appearanceFlow: Flow<AppearanceState> = appContext.appearanceDataStore.data.map { prefs ->
         val mode = when (prefs[KEY_THEME_MODE]) {
             "LIGHT", "BRAUN" -> ThemeMode.LIGHT
+            "SYSTEM" -> ThemeMode.SYSTEM
             else -> ThemeMode.DARK
         }
         val accent = prefs[KEY_ACCENT_PRESET]
@@ -31,6 +32,9 @@ class ThemePreferences(context: Context) {
             GlassMode.OPTICAL.name, "FROST" -> GlassMode.OPTICAL
             else -> if (prefs[KEY_LIQUID_GLASS] == false) GlassMode.OFF else GlassMode.OPTICAL
         }
+        val appFont = prefs[KEY_APP_FONT]
+            ?.let { raw -> AppFontOption.entries.firstOrNull { it.name == raw } }
+            ?: AppFontOption.GOOGLE_SANS_FLEX
         val betterGlassPerf = prefs[KEY_BETTER_GLASS_PERF] ?: true
         val progressiveBlur = prefs[KEY_PROGRESSIVE_BLUR] ?: true
         val autoFoldDock = prefs[KEY_AUTO_FOLD_DOCK] ?: true
@@ -42,6 +46,7 @@ class ThemePreferences(context: Context) {
             themeMode = mode,
             accentPreset = accent,
             glassMode = glassMode,
+            appFont = appFont,
             betterGlassPerformance = betterGlassPerf,
             progressiveBlurEnabled = progressiveBlur,
             autoFoldDock = autoFoldDock,
@@ -65,6 +70,10 @@ class ThemePreferences(context: Context) {
             prefs[KEY_GLASS_MODE] = mode.name
             prefs[KEY_LIQUID_GLASS] = mode != GlassMode.OFF
         }
+    }
+
+    suspend fun setAppFont(font: AppFontOption) {
+        appContext.appearanceDataStore.edit { it[KEY_APP_FONT] = font.name }
     }
 
     suspend fun setProgressiveBlurEnabled(enabled: Boolean) {
@@ -95,6 +104,7 @@ class ThemePreferences(context: Context) {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT_PRESET = stringPreferencesKey("accent_preset")
         private val KEY_GLASS_MODE = stringPreferencesKey("glass_mode")
+        private val KEY_APP_FONT = stringPreferencesKey("app_font")
         private val KEY_LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         private val KEY_BETTER_GLASS_PERF = booleanPreferencesKey("better_glass_performance")
         private val KEY_PROGRESSIVE_BLUR = booleanPreferencesKey("progressive_blur")

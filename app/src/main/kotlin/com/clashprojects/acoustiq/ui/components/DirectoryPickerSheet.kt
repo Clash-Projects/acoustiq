@@ -60,12 +60,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clashprojects.acoustiq.library.DirectoryBrowser
+import com.clashprojects.acoustiq.library.DirectoryListing
 import com.clashprojects.acoustiq.library.LibraryFormatFilter
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.ScanState
 import com.clashprojects.acoustiq.ui.chrome.frostedPopupSurface
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -82,7 +85,17 @@ fun DirectoryPickerSheet(
 ) {
     val colors = LocalAcoustiQColors.current
     var currentPath by remember { mutableStateOf(DirectoryBrowser.defaultRootPath()) }
-    val listing = remember(currentPath) { DirectoryBrowser.listDirectory(currentPath) }
+    var listing by remember { mutableStateOf<DirectoryListing?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+
+    // Read folders off the main thread so the sheet springs open immediately.
+    LaunchedEffect(currentPath) {
+        isLoading = true
+        listing = withContext(Dispatchers.IO) {
+            DirectoryBrowser.listDirectory(currentPath)
+        }
+        isLoading = false
+    }
 
     val breadcrumbSegments = remember(currentPath) {
         buildBreadcrumbs(currentPath)
@@ -108,9 +121,10 @@ fun DirectoryPickerSheet(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (listing.parentPath != null) {
+                    val parentPath = listing?.parentPath
+                    if (parentPath != null) {
                         IconButton(
-                            onClick = { currentPath = listing.parentPath },
+                            onClick = { currentPath = parentPath },
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
@@ -283,7 +297,23 @@ fun DirectoryPickerSheet(
                 }
             }
 
-            if (!listing.canRead || listing.entries.isEmpty()) {
+            val currentListing = listing
+            if (isLoading && currentListing == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.canvas),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = colors.accent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else if (currentListing == null || !currentListing.canRead || currentListing.entries.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -293,7 +323,7 @@ fun DirectoryPickerSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (!listing.canRead) "Folder inaccessible. Use System Files." else "No audio folders or playlists here",
+                        text = if (currentListing != null && !currentListing.canRead) "Folder inaccessible. Use System Files." else "No audio folders or playlists here",
                         style = AcoustiQTypography.RowSubtitle,
                         color = colors.textSecondary,
                     )
@@ -306,7 +336,7 @@ fun DirectoryPickerSheet(
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.canvas),
                 ) {
-                    items(listing.entries, key = { it.path }) { entry ->
+                    items(currentListing.entries, key = { it.path }) { entry ->
                         val isM3u = !entry.isDirectory &&
                             (entry.name.endsWith(".m3u", true) || entry.name.endsWith(".m3u8", true))
                         Row(

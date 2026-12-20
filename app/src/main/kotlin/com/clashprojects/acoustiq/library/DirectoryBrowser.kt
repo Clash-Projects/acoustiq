@@ -70,7 +70,7 @@ object DirectoryBrowser {
                     f.isDirectory &&
                         !f.name.startsWith(".") &&
                         f.canRead() &&
-                        containsRelevantContent(f, includePlaylists, maxDepth = 2)
+                        containsRelevantContent(f, includePlaylists, maxDepth = 1)
                 }
                 if (audioCount == 0 && relevantSubDirs == 0) {
                     null

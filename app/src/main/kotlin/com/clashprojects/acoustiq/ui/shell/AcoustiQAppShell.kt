@@ -1,7 +1,12 @@
 package com.clashprojects.acoustiq.ui.shell
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -142,12 +148,18 @@ import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
 import com.clashprojects.acoustiq.ui.screens.LikedSongsDetailView
 import com.clashprojects.acoustiq.ui.screens.NowPlayingScreen
 import com.clashprojects.acoustiq.ui.screens.PlaylistDetailView
+import com.clashprojects.acoustiq.ui.screens.CreditsOverlay
+import com.clashprojects.acoustiq.ui.screens.SettingsPage
+import com.clashprojects.acoustiq.ui.screens.SettingsScreen
+import com.clashprojects.acoustiq.ui.screens.UpdateAvailableOverlay
 import com.clashprojects.acoustiq.ui.theme.AccentPreset
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
+import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
+import com.clashprojects.acoustiq.updater.UpdateStatus
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
@@ -178,6 +190,7 @@ fun AcoustiQAppShell(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectAccent: (AccentPreset) -> Unit,
     onSelectGlassMode: (GlassMode) -> Unit,
+    onSelectAppFont: (AppFontOption) -> Unit = {},
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
@@ -191,7 +204,20 @@ fun AcoustiQAppShell(
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val appSettings by controller.appSettings.state.collectAsStateWithLifecycle()
+    val updateStatus by controller.updateRepository.status.collectAsStateWithLifecycle()
+    val bannerDismissedTag by controller.updateRepository.bannerDismissedForTag.collectAsStateWithLifecycle()
+    val signalPathForSettings by controller.signalPath.collectAsStateWithLifecycle()
+    val hasUpdateDot = updateStatus is UpdateStatus.Available || updateStatus is UpdateStatus.Ready
+
+    LaunchedEffect(Unit) {
+        controller.updateRepository.checkOnceOnLaunch(
+            channel = appSettings.updateChannel,
+            skippedVersion = appSettings.skippedUpdateTag,
+        )
+    }
     val tracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val likedTracks by controller.libraryRepository.likedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val artistProfiles by controller.libraryRepository.artistProfiles.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -216,6 +242,8 @@ fun AcoustiQAppShell(
     var searchQuery by remember { mutableStateOf("") }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var settingsInitialPage by remember { mutableStateOf<SettingsPage?>(null) }
+    var showCreditsDialog by remember { mutableStateOf(false) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showAudioOutputSheet by remember { mutableStateOf(false) }
@@ -292,6 +320,7 @@ fun AcoustiQAppShell(
     val glassActive = appearance.isLiquidGlass && isLiquidGlassSupported()
     val backdrop = rememberLayerBackdrop()
     val playerBackdrop = rememberLayerBackdrop()
+    val settingsBackdrop = rememberLayerBackdrop()
 
     val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -329,6 +358,7 @@ fun AcoustiQAppShell(
         LocalBottomChromeInset provides bottomInsetDp,
         LocalAppBackdrop provides when {
             !glassActive -> null
+            showSettingsSheet -> settingsBackdrop
             showNowPlaying && currentTrack != null -> playerBackdrop
             else -> backdrop
         },
@@ -637,10 +667,7 @@ fun AcoustiQAppShell(
             )
 
             if (settingsReveal > 0.02f) {
-                AcoustiQChromeCircleButton(
-                    onClick = { showSettingsSheet = true },
-                    glassMode = appearance.glassMode,
-                    size = 44.dp,
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
@@ -650,12 +677,28 @@ fun AcoustiQAppShell(
                             translationY = -(1f - settingsReveal) * 14.dp.toPx()
                         },
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    AcoustiQChromeCircleButton(
+                        onClick = { showSettingsSheet = true },
+                        glassMode = appearance.glassMode,
+                        size = 44.dp,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    if (hasUpdateDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(colors.genuineEmerald),
+                        )
+                    }
                 }
             }
 
@@ -714,16 +757,137 @@ fun AcoustiQAppShell(
             }
         }
 
+        var settingsToast by remember { mutableStateOf<String?>(null) }
         AnimatedOverlayPresence(visible = showSettingsSheet) {
-            AppearancePreviewSheet(
-                appearance = appearance,
-                onSelectTheme = onSelectThemeMode,
-                onSelectAccent = onSelectAccent,
-                onSelectGlassMode = onSelectGlassMode,
-                onToggleProgressiveBlur = onToggleProgressiveBlur,
-                onToggleAutoFoldDock = onToggleAutoFoldDock,
-                onToggleDynamicTint = onToggleDynamicTint,
-                onDismiss = { showSettingsSheet = false },
+            val verInfo = remember { controller.updateRepository.currentVersionInfo }
+            val rateKhz = if (signalPathForSettings.outputRateHz > 0) {
+                "${signalPathForSettings.outputRateHz / 1000}k"
+            } else {
+                "48k"
+            }
+            val depthLabel = if (signalPathForSettings.outputBitDepth > 0) {
+                "${signalPathForSettings.outputBitDepth}/"
+            } else {
+                ""
+            }
+            val rawDriver = signalPathForSettings.driverLabel.trim()
+            val cleanDriver = if (rawDriver.isBlank() || rawDriver == "-" || rawDriver == "\u2014") {
+                "AAudio"
+            } else {
+                rawDriver
+            }
+            val routeLabel = "$cleanDriver · $depthLabel$rateKhz"
+            // Capture Settings as its own backdrop so frosted popups blur Settings instead of Home.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (glassActive) Modifier.layerBackdrop(settingsBackdrop) else Modifier),
+            ) {
+                SettingsScreen(
+                    appearance = appearance,
+                    appSettings = appSettings,
+                    tracks = tracks,
+                    folders = folders,
+                    activeRouteLabel = routeLabel,
+                    currentVersionName = verInfo.versionName,
+                    currentVersionCode = verInfo.versionCode,
+                    updateStatus = updateStatus,
+                    canInstallUpdates = controller.updateRepository.canRequestPackageInstalls(),
+                    onSelectThemeMode = onSelectThemeMode,
+                    onSelectAccent = onSelectAccent,
+                    onSelectGlassMode = onSelectGlassMode,
+                    onSelectAppFont = onSelectAppFont,
+                    onToggleProgressiveBlur = onToggleProgressiveBlur,
+                    onToggleAutoFoldDock = onToggleAutoFoldDock,
+                    onToggleDynamicTint = onToggleDynamicTint,
+                    onToggleAutoWatch = { controller.appSettings.setAutoWatchFolders(it) },
+                    onToggleKeepPlaying = { controller.appSettings.setKeepPlayingWhenClosed(it) },
+                    onToggleRestoreQueue = { controller.appSettings.setRestoreQueueOnOpen(it) },
+                    onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },
+                    onToggleUsbDirect = { controller.appSettings.setUsbDirectEnabled(it) },
+                    onToggleHardwareVolume = { controller.appSettings.setHardwareVolumeKeysEnabled(it) },
+                    onAddFolder = { showDirectoryPicker = true },
+                    onRescanLibrary = {
+                        onScanOrGrantAudio()
+                        settingsToast = "Rescanning library"
+                    },
+                    onOpenSignalPath = { showSignalPathModal = true },
+                    onSelectUpdateChannel = { ch ->
+                        controller.appSettings.setUpdateChannel(ch)
+                        controller.updateRepository.checkForUpdates(ch, appSettings.skippedUpdateTag, silent = false)
+                    },
+                    onCheckUpdates = {
+                        controller.updateRepository.checkForUpdates(
+                            channel = appSettings.updateChannel,
+                            skippedVersion = null,
+                            silent = false,
+                        )
+                    },
+                    onDownloadUpdate = { release -> controller.updateRepository.downloadUpdate(release) },
+                    onCancelDownload = { release -> controller.updateRepository.cancelDownload(release) },
+                    onInstallUpdate = { path, release -> controller.updateRepository.installDownloaded(path, release) },
+                    onSkipUpdate = { release ->
+                        controller.appSettings.setSkippedUpdateTag(release.tag)
+                        controller.updateRepository.markSkipped()
+                    },
+                    onOpenReleasePage = { url -> controller.updateRepository.openReleasePage(url) },
+                    onOpenInstallPermission = { controller.updateRepository.openUnknownSourcesSettings() },
+                    onOpenCredits = { showCreditsDialog = true },
+                    onCopyDiagnostics = {
+                        val diag = buildString {
+                            appendLine("AcoustiQ v${verInfo.versionName} (${verInfo.versionCode})")
+                            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                            appendLine("Output: $routeLabel")
+                            appendLine("Tracks: ${tracks.size} (${tracks.count { it.format.isLossless }} lossless)")
+                        }
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("AcoustiQ Diagnostics", diag))
+                        settingsToast = "Copied diagnostics"
+                    },
+                    onDismiss = {
+                        showSettingsSheet = false
+                        settingsInitialPage = null
+                    },
+                    initialPage = settingsInitialPage,
+                )
+            }
+        }
+
+        AnimatedOverlayPresence(visible = showCreditsDialog) {
+            CreditsOverlay(onDismiss = { showCreditsDialog = false })
+        }
+
+        val pendingUpdateRelease = (updateStatus as? UpdateStatus.Available)?.release
+        val showUpdatePrompt = pendingUpdateRelease != null &&
+            bannerDismissedTag != pendingUpdateRelease.tag &&
+            !showSettingsSheet &&
+            !showCreditsDialog &&
+            !showSignalPathModal &&
+            !showDirectoryPicker &&
+            !showAudioOutputSheet
+        var lastPromptRelease by remember { mutableStateOf(pendingUpdateRelease) }
+        if (pendingUpdateRelease != null) lastPromptRelease = pendingUpdateRelease
+        AnimatedOverlayPresence(visible = showUpdatePrompt) {
+            val release = lastPromptRelease ?: return@AnimatedOverlayPresence
+            val verInfo = remember { controller.updateRepository.currentVersionInfo }
+            UpdateAvailableOverlay(
+                release = release,
+                currentVersionName = verInfo.versionName,
+                onDownload = {
+                    controller.updateRepository.dismissBanner(release.tag)
+                    controller.updateRepository.downloadUpdate(release)
+                    settingsInitialPage = SettingsPage.UPDATES
+                    showSettingsSheet = true
+                },
+                onLater = {
+                    controller.updateRepository.dismissBanner(release.tag)
+                },
+                onSkip = {
+                    controller.appSettings.setSkippedUpdateTag(release.tag)
+                    controller.updateRepository.dismissBanner(release.tag)
+                    controller.updateRepository.markSkipped()
+                },
             )
         }
 
@@ -759,14 +923,16 @@ fun AcoustiQAppShell(
                     signalPath = signalPath,
                     isPlaying = snapshot.isPlaying,
                     xRayMetrics = xRayMetrics,
-                    onInspectTrack = {
-                        currentTrack?.let { controller.inspectRepository.inspectTrack(it) }
-                        showSignalPathModal = false
-                        showNowPlaying = false
-                        isSearchActive = false
-                        inspectSubTab = InspectSubTab.TRACK
-                        selectedTab = AcoustiQTab.INSPECT
-                        dockScrollState.expand()
+                    onInspectTrack = if (showSettingsSheet) null else {
+                        {
+                            currentTrack?.let { controller.inspectRepository.inspectTrack(it) }
+                            showSignalPathModal = false
+                            showNowPlaying = false
+                            isSearchActive = false
+                            inspectSubTab = InspectSubTab.TRACK
+                            selectedTab = AcoustiQTab.INSPECT
+                            dockScrollState.expand()
+                        }
                     },
                     onDismiss = { showSignalPathModal = false },
                 )
@@ -1424,7 +1590,8 @@ fun AcoustiQAppShell(
         val inspectToast by controller.inspectRepository.actionMessage.collectAsStateWithLifecycle()
         val auditToast by controller.auditRepository.actionMessage.collectAsStateWithLifecycle()
         val duplicateToast by controller.duplicateRepository.actionMessage.collectAsStateWithLifecycle()
-        val activeToast = inspectToast ?: auditToast ?: duplicateToast
+        val updateToast by controller.updateRepository.actionMessage.collectAsStateWithLifecycle()
+        val activeToast = inspectToast ?: auditToast ?: duplicateToast ?: updateToast ?: settingsToast
         // Hold last visible text so the exit fade/slide never flashes an empty pill
         var lastToastText by remember { mutableStateOf("") }
         if (!activeToast.isNullOrBlank()) {
@@ -1437,14 +1604,25 @@ fun AcoustiQAppShell(
                 if (inspectToast == activeToast) controller.inspectRepository.clearMessage()
                 if (auditToast == activeToast) controller.auditRepository.clearMessage()
                 if (duplicateToast == activeToast) controller.duplicateRepository.clearMessage()
+                if (updateToast == activeToast) controller.updateRepository.clearMessage()
+                if (settingsToast == activeToast) settingsToast = null
             }
         }
+
+        val bottomChromeHidden = showSettingsSheet ||
+            (showNowPlaying && currentTrack != null) ||
+            selectedDuplicateGroupKey != null ||
+            auditSpectrogramRecord != null
+        val toastBottomPadding by animateDpAsState(
+            targetValue = if (bottomChromeHidden) navBottomDp + 24.dp else bottomInsetDp,
+            label = "toastBottomPadding",
+        )
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = bottomInsetDp + 12.dp),
+                .padding(bottom = toastBottomPadding),
             contentAlignment = Alignment.BottomCenter,
         ) {
             AnimatedVisibility(
@@ -1461,6 +1639,8 @@ fun AcoustiQAppShell(
                             controller.inspectRepository.clearMessage()
                             controller.auditRepository.clearMessage()
                             controller.duplicateRepository.clearMessage()
+                            controller.updateRepository.clearMessage()
+                            settingsToast = null
                         }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {

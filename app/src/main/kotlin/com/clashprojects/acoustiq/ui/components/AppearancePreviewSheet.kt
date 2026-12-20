@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,6 +122,7 @@ fun AppearancePreviewSheet(
                             swatchColor = when (mode) {
                                 ThemeMode.DARK -> Color(0xFF000000)
                                 ThemeMode.LIGHT -> Color(0xFFFFFFFF)
+                                ThemeMode.SYSTEM -> Color(0xFF8E8E93)
                             },
                             onClick = { onSelectTheme(mode) },
                         )
@@ -330,71 +332,95 @@ private fun ToggleOptionRow(
  * across Glass Quality modes without leaving the Appearance sheet.
  */
 @Composable
-private fun GlassOpticsPreviewCard(
+fun GlassOpticsPreviewCard(
     appearance: AppearanceState,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalAcoustiQColors.current
     val previewBackdrop = rememberLayerBackdrop()
     var previewTab by remember { mutableStateOf(AcoustiQTab.HOME) }
     val glassActive = appearance.isLiquidGlass && isLiquidGlassSupported()
 
-    val patternBrush = remember(colors.canvas, colors.accent) {
-        Brush.linearGradient(
-            colors = listOf(
-                colors.accent.copy(alpha = if (colors.isDark) 0.42f else 0.30f),
-                colors.canvas,
-                colors.genuineEmerald.copy(alpha = if (colors.isDark) 0.32f else 0.22f),
-                colors.suspiciousAmber.copy(alpha = if (colors.isDark) 0.34f else 0.24f),
-            ),
-        )
-    }
+    val baseBg = if (colors.isDark) Color(0xFF0B0C10) else Color(0xFFECEDF2)
+    val blobA = colors.accent.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
+    val blobB = if (colors.isDark) Color(0xFF3A3F52).copy(alpha = 0.55f) else Color(0xFFC7CCD8).copy(alpha = 0.72f)
+    val blobC = if (colors.isDark) Color(0xFF1F2330) else Color(0xFFFFFFFF)
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(114.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp)),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .then(if (glassActive) Modifier.layerBackdrop(previewBackdrop) else Modifier)
-                .background(colors.canvas)
-                .background(patternBrush),
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .height(112.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .border(0.5.dp, colors.hairline, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
+            // Layered tonal surface behind the dock so refraction stays crisp instead of muddy rainbow colors
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .matchParentSize()
+                    .then(if (glassActive) Modifier.layerBackdrop(previewBackdrop) else Modifier)
+                    .background(baseBg),
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(150.dp)
+                        .align(Alignment.TopEnd)
+                        .background(
+                            Brush.radialGradient(colors = listOf(blobA, Color.Transparent)),
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(130.dp)
+                        .align(Alignment.BottomStart)
+                        .background(
+                            Brush.radialGradient(colors = listOf(blobB, Color.Transparent)),
+                        ),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    repeat(3) { idx ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (idx == 1) colors.accent.copy(alpha = 0.16f) else blobC.copy(alpha = 0.65f)),
+                        )
+                    }
+                }
                 Text(
                     text = "Preview",
-                    style = AcoustiQTypography.MonoBadge,
-                    color = colors.textSecondary,
-                )
-                Text(
-                    text = "· Tap or drag pill",
-                    style = AcoustiQTypography.MonoBadge,
-                    color = colors.textSecondary,
+                    style = AcoustiQTypography.MonoBadge.copy(fontWeight = FontWeight.Medium),
+                    color = colors.textSecondary.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
-        }
 
-        CompositionLocalProvider(
-            LocalAppBackdrop provides if (glassActive) previewBackdrop else null,
-            LocalGlassMode provides appearance.glassMode,
-            LocalGlassPerformanceMode provides appearance.betterGlassPerformance,
-        ) {
-            OpticalTabBar(
-                selectedTab = previewTab,
-                glassMode = appearance.glassMode,
-                onSelectTab = { previewTab = it },
-                modifier = Modifier
-                    .padding(top = 24.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
-            )
+            CompositionLocalProvider(
+                LocalAppBackdrop provides if (glassActive) previewBackdrop else null,
+                LocalGlassMode provides appearance.glassMode,
+                LocalGlassPerformanceMode provides appearance.betterGlassPerformance,
+            ) {
+                OpticalTabBar(
+                    selectedTab = previewTab,
+                    glassMode = appearance.glassMode,
+                    onSelectTab = { previewTab = it },
+                    modifier = Modifier.padding(top = 24.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
+                )
+            }
         }
     }
 }

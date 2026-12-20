@@ -1,6 +1,9 @@
 package com.clashprojects.acoustiq.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -50,61 +53,84 @@ private val JetBrainsMonoFamily = FontFamily(
 )
 
 /**
- * Typography tokens obeying ui-invariants.md Section 4:
- * - Google Sans Flex variable font across UI, Player, and Lyrics
- * - Two weights apart: SemiBold (w600) titles over Regular (w400) subtitles
- * - Tabular monospace (`tnum`) strictly for telemetry, rates, timers, and hashes
+ * Typography tokens obeying ui-invariants.md Section 4.
+ * Backed by Compose state so switching `AppFontOption` updates headings, titles, and body text
+ * immediately across every screen without per-screen plumbing. `MonoTelemetry` stays JetBrains Mono.
  */
 object AcoustiQTypography {
-    val DisplayFont: FontFamily = GsBoldDisplay
-    val BodyFont: FontFamily = GsRegular
-    val MediumFont: FontFamily = GsMedium
-    val SemiBoldFont: FontFamily = GsSemiBold
+    private var activeAppFont by mutableStateOf(AppFontOption.GOOGLE_SANS_FLEX)
 
-    val ScreenTitle = TextStyle(
-        fontFamily = GsBoldDisplay,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.4).sp,
-    )
+    fun applyAppFont(option: AppFontOption) {
+        if (activeAppFont != option) {
+            activeAppFont = option
+        }
+    }
 
-    val PlayerTitle = TextStyle(
-        fontFamily = GsBold,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.25).sp,
-    )
+    fun fontFamilyFor(option: AppFontOption): FontFamily = when (option) {
+        AppFontOption.GOOGLE_SANS_FLEX -> GsRegular
+        AppFontOption.SYSTEM_DEFAULT -> FontFamily.Default
+        AppFontOption.SERIF -> FontFamily.Serif
+        AppFontOption.MONOSPACE -> JetBrainsMonoFamily
+    }
 
-    val PlayerSubtitle = TextStyle(
-        fontFamily = GsMedium,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-    )
+    private fun familyOr(defaultFamily: FontFamily): FontFamily =
+        if (activeAppFont == AppFontOption.GOOGLE_SANS_FLEX) defaultFamily else fontFamilyFor(activeAppFont)
 
-    val SectionHeader = TextStyle(
-        fontFamily = GsSemiBold,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.7.sp,
-    )
+    val DisplayFont: FontFamily get() = familyOr(GsBoldDisplay)
+    val BodyFont: FontFamily get() = familyOr(GsRegular)
+    val MediumFont: FontFamily get() = familyOr(GsMedium)
+    val SemiBoldFont: FontFamily get() = familyOr(GsSemiBold)
 
-    val RowTitle = TextStyle(
-        fontFamily = GsSemiBold,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-    )
+    val ScreenTitle: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsBoldDisplay),
+            fontWeight = FontWeight.Bold,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            letterSpacing = (-0.4).sp,
+        )
 
-    val RowSubtitle = TextStyle(
-        fontFamily = GsRegular,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-    )
+    val PlayerTitle: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsBold),
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            lineHeight = 27.sp,
+            letterSpacing = (-0.25).sp,
+        )
+
+    val PlayerSubtitle: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsMedium),
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+
+    val SectionHeader: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsSemiBold),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.7.sp,
+        )
+
+    val RowTitle: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsSemiBold),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+
+    val RowSubtitle: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsRegular),
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
 
     val MonoTelemetry = TextStyle(
         fontFamily = JetBrainsMonoFamily,
@@ -114,49 +140,58 @@ object AcoustiQTypography {
         fontFeatureSettings = "tnum",
     )
 
-    val MonoBadge = TextStyle(
-        fontFamily = GsMedium,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontFeatureSettings = "tnum",
-    )
+    val MonoBadge: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsMedium),
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontFeatureSettings = "tnum",
+        )
 
-    val PlayerTimer = TextStyle(
-        fontFamily = GsMedium,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-    )
+    val PlayerTimer: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsMedium),
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+        )
 
-    val PlayerSpec = TextStyle(
-        fontFamily = GsMedium,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
-        fontFeatureSettings = "tnum",
-    )
+    val PlayerSpec: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsMedium),
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
+            fontFeatureSettings = "tnum",
+        )
 
-    val DockLabel = TextStyle(
-        fontFamily = GsSemiBold,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        lineHeight = 13.sp,
-    )
+    val DockLabel: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsSemiBold),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+        )
 
-    fun toMaterialTypography(): Typography = Typography(
-        displaySmall = ScreenTitle,
-        headlineMedium = ScreenTitle,
-        headlineSmall = PlayerTitle,
-        titleLarge = PlayerTitle,
-        titleMedium = RowTitle,
-        titleSmall = SectionHeader,
-        bodyLarge = RowTitle.copy(fontFamily = GsRegular, fontWeight = FontWeight.Normal),
-        bodyMedium = RowSubtitle,
-        bodySmall = RowSubtitle.copy(fontSize = 12.sp, lineHeight = 16.sp),
-        labelLarge = RowTitle.copy(fontSize = 14.sp),
-        labelMedium = SectionHeader,
-        labelSmall = DockLabel,
-    )
+    fun toMaterialTypography(appFont: AppFontOption = activeAppFont): Typography {
+        applyAppFont(appFont)
+        val fam = fontFamilyFor(appFont)
+        val bodyFam = if (appFont == AppFontOption.GOOGLE_SANS_FLEX) GsRegular else fam
+        return Typography(
+            displaySmall = ScreenTitle,
+            headlineMedium = ScreenTitle,
+            headlineSmall = PlayerTitle,
+            titleLarge = PlayerTitle,
+            titleMedium = RowTitle,
+            titleSmall = SectionHeader,
+            bodyLarge = RowTitle.copy(fontFamily = bodyFam, fontWeight = FontWeight.Normal),
+            bodyMedium = RowSubtitle,
+            bodySmall = RowSubtitle.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            labelLarge = RowTitle.copy(fontSize = 14.sp),
+            labelMedium = SectionHeader,
+            labelSmall = DockLabel,
+        )
+    }
 }

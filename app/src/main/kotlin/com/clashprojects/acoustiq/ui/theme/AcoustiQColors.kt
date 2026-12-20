@@ -47,8 +47,13 @@ object AcoustiQPaletteResolver {
     fun resolve(
         state: AppearanceState,
         coverSeedColor: Color? = null,
+        systemIsDark: Boolean = true,
     ): AcoustiQColors {
-        val isDark = state.themeMode == ThemeMode.DARK
+        val isDark = when (state.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> systemIsDark
+        }
 
         val baseCanvas = if (isDark) Color(0xFF000000) else Color(0xFFFFFFFF)
 

@@ -3,6 +3,7 @@ package com.clashprojects.acoustiq.ui.theme
 enum class ThemeMode(val label: String) {
     DARK("Dark"),
     LIGHT("Light"),
+    SYSTEM("System"),
 }
 
 enum class AccentPreset(val label: String) {
@@ -16,10 +17,18 @@ enum class GlassMode(val label: String) {
     OFF("Off"),
 }
 
+enum class AppFontOption(val label: String) {
+    GOOGLE_SANS_FLEX("Google Sans Flex"),
+    SYSTEM_DEFAULT("System Default"),
+    SERIF("Serif"),
+    MONOSPACE("Monospace"),
+}
+
 data class AppearanceState(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentPreset: AccentPreset = AccentPreset.CYAN,
     val glassMode: GlassMode = GlassMode.OPTICAL,
+    val appFont: AppFontOption = AppFontOption.GOOGLE_SANS_FLEX,
     val betterGlassPerformance: Boolean = true,
     val progressiveBlurEnabled: Boolean = true,
     val autoFoldDock: Boolean = true,

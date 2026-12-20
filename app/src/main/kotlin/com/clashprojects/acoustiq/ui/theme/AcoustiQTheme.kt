@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq.ui.theme
 
 import android.app.Activity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -17,7 +18,9 @@ fun AcoustiQTheme(
     coverSeedColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = AcoustiQPaletteResolver.resolve(appearanceState, coverSeedColor)
+    val systemIsDark = isSystemInDarkTheme()
+    AcoustiQTypography.applyAppFont(appearanceState.appFont)
+    val colors = AcoustiQPaletteResolver.resolve(appearanceState, coverSeedColor, systemIsDark)
     val widthClass = rememberWindowWidthClass()
 
     val materialScheme = if (colors.isDark) {
@@ -60,7 +63,7 @@ fun AcoustiQTheme(
     ) {
         MaterialTheme(
             colorScheme = materialScheme,
-            typography = AcoustiQTypography.toMaterialTypography(),
+            typography = AcoustiQTypography.toMaterialTypography(appearanceState.appFont),
             content = content,
         )
     }

@@ -7,6 +7,8 @@ import com.clashprojects.acoustiq.NativeAudioEngine
 import com.clashprojects.acoustiq.forensics.AuditRepository
 import com.clashprojects.acoustiq.forensics.DuplicateRepository
 import com.clashprojects.acoustiq.forensics.InspectRepository
+import com.clashprojects.acoustiq.settings.AppSettingsPreferences
+import com.clashprojects.acoustiq.updater.UpdateRepository
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.LibraryRepository
@@ -61,6 +63,8 @@ class PlaybackController private constructor(context: Context) {
     val inspectRepository = InspectRepository(appContext)
     val auditRepository = AuditRepository(appContext, inspectRepository)
     val duplicateRepository = DuplicateRepository()
+    val appSettings = AppSettingsPreferences(appContext)
+    val updateRepository = UpdateRepository(appContext)
     val usbDacMonitor = UsbDacMonitor(appContext)
     val audioEngine = NativeAudioEngine(appContext, usbDacMonitor)
     val queueManager = QueueManager()
@@ -369,8 +373,10 @@ class PlaybackController private constructor(context: Context) {
     }
 
     /** Routes physical volume keys directly to USB DAC gain while USB Direct is active. */
-    fun handleHardwareVolumeKey(direction: Int): Boolean =
-        audioEngine.adjustUsbVolumeByStep(direction)
+    fun handleHardwareVolumeKey(direction: Int): Boolean {
+        if (!appSettings.state.value.hardwareVolumeKeysEnabled) return false
+        return audioEngine.adjustUsbVolumeByStep(direction)
+    }
 
     fun startSleepTimer(durationMs: Long) {
         if (durationMs <= 0L) {
