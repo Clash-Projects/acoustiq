@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.clashprojects.acoustiq.NativeAudioEngine
+import com.clashprojects.acoustiq.dsp.DspPreferences
+import com.clashprojects.acoustiq.dsp.DspPreferencesState
 import com.clashprojects.acoustiq.forensics.AuditRepository
 import com.clashprojects.acoustiq.forensics.DuplicateRepository
 import com.clashprojects.acoustiq.forensics.InspectRepository
@@ -64,6 +66,8 @@ class PlaybackController private constructor(context: Context) {
     val auditRepository = AuditRepository(appContext, inspectRepository)
     val duplicateRepository = DuplicateRepository()
     val appSettings = AppSettingsPreferences(appContext)
+    val dspPreferences = DspPreferences(appContext)
+    val dspState: StateFlow<DspPreferencesState> = dspPreferences.state
     val updateRepository = UpdateRepository(appContext)
     val usbDacMonitor = UsbDacMonitor(appContext)
     val audioEngine = NativeAudioEngine(appContext, usbDacMonitor)
@@ -123,8 +127,17 @@ class PlaybackController private constructor(context: Context) {
     init {
         audioEngine.startMonitoring()
         libraryWatcher.start()
+        observeDspSettings()
         observeQueueRestore()
         observePlaybackPersistence()
+    }
+
+    private fun observeDspSettings() {
+        scope.launch {
+            dspPreferences.state.collect { state ->
+                audioEngine.updateDspSettings(state)
+            }
+        }
     }
 
     private fun observeQueueRestore() {

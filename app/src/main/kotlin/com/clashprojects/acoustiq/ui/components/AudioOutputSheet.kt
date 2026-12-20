@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,7 +90,11 @@ import kotlin.math.roundToInt
 fun AudioOutputSheet(
     availableOutputs: List<OutputDeviceOption>,
     signalPath: SignalPathReport,
+    isEqActive: Boolean = false,
+    isCrossfeedActive: Boolean = false,
     onRefreshOutputs: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onToggleCrossfeed: () -> Unit = {},
     onOpenSignalPath: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -404,7 +409,68 @@ fun AudioOutputSheet(
                 }
             }
 
-            // 3. Signal Path summary link
+            // 3. Connected quick audio controls (Equalizer + Crossfeed)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isEqActive) colors.accent else colors.textPrimary.copy(alpha = 0.05f))
+                        .border(0.5.dp, if (isEqActive) colors.accent else colors.hairline, RoundedCornerShape(12.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable {
+                            onDismiss()
+                            onOpenEqualizer()
+                        }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = if (isEqActive) colors.onAccent else colors.textPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Equalizer",
+                        fontSize = 13.sp,
+                        fontWeight = if (isEqActive) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isEqActive) colors.onAccent else colors.textPrimary,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isCrossfeedActive) colors.accent else colors.textPrimary.copy(alpha = 0.05f))
+                        .border(0.5.dp, if (isCrossfeedActive) colors.accent else colors.hairline, RoundedCornerShape(12.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onToggleCrossfeed)
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = if (isCrossfeedActive) colors.onAccent else colors.textPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Crossfeed",
+                        fontSize = 13.sp,
+                        fontWeight = if (isCrossfeedActive) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isCrossfeedActive) colors.onAccent else colors.textPrimary,
+                    )
+                }
+            }
+
+            // 4. Signal Path summary link
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

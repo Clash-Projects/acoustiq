@@ -31,12 +31,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.clashprojects.acoustiq.dsp.DspConfig
+import com.clashprojects.acoustiq.dsp.DspPreferencesState
+import com.clashprojects.acoustiq.dsp.DspRouteKey
+import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.settings.AppSettingsState
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AcoustiQSwitch
 import com.clashprojects.acoustiq.ui.components.GlassOpticsPreviewCard
+import com.clashprojects.acoustiq.ui.components.MiniEqSketch
 import com.clashprojects.acoustiq.ui.theme.AccentPreset
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.AppFontOption
@@ -168,6 +173,8 @@ fun LibrarySettingsPage(
 @Composable
 fun AudioPlaybackSettingsPage(
     settings: AppSettingsState,
+    dspState: DspPreferencesState,
+    activeDspRoute: DspRouteKey,
     activeRouteLabel: String,
     showBack: Boolean,
     onBack: () -> Unit,
@@ -176,9 +183,18 @@ fun AudioPlaybackSettingsPage(
     onTogglePauseUnplugged: (Boolean) -> Unit,
     onToggleUsbDirect: (Boolean) -> Unit,
     onToggleHardwareVolume: (Boolean) -> Unit,
+    onOpenDsp: () -> Unit,
     onOpenSignalPath: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
+    val routeProfile = dspState.profileFor(activeDspRoute)
+    val isUsbProtected = activeDspRoute == DspRouteKey.USB_DAC && !dspState.allowDspOnBitPerfect
+    val isDspActive = !isUsbProtected && (routeProfile.isEngaged() || dspState.replayGainMode != ReplayGainMode.OFF)
+    val dspStatusText = when {
+        isUsbProtected -> "${activeDspRoute.label} · Bit-Perfect"
+        isDspActive -> "${activeDspRoute.label} · ${routeProfile.summaryLabel()}"
+        else -> "${activeDspRoute.label} · Bypassed"
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -186,6 +202,64 @@ fun AudioPlaybackSettingsPage(
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         SettingsHeaderBar(title = "Audio & Playback", showBack = showBack, onBack = onBack)
+
+        SettingsGroupLabel("SOUND")
+        SettingsGroupCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenDsp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isUsbProtected -> colors.genuineEmerald
+                                        isDspActive -> colors.accent
+                                        else -> colors.textSecondary.copy(alpha = 0.5f)
+                                    },
+                                ),
+                        )
+                        Text(
+                            text = "Equalizer & Sound",
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = dspStatusText,
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                MiniEqSketch(
+                    config = routeProfile,
+                    isActive = !isUsbProtected,
+                    accentColor = colors.accent,
+                    mutedColor = colors.textSecondary.copy(alpha = 0.55f),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textSecondary.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
 
         SettingsGroupLabel("LISTENING")
         SettingsGroupCard {

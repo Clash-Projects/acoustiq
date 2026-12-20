@@ -137,7 +137,10 @@ import com.clashprojects.acoustiq.ui.components.StartAuditSheet
 import com.clashprojects.acoustiq.ui.components.TrackOptionsSheet
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
+import com.clashprojects.acoustiq.dsp.CrossfeedMode
+import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
+import com.clashprojects.acoustiq.ui.screens.DspSettingsPage
 import com.clashprojects.acoustiq.ui.screens.FolderDetailView
 import com.clashprojects.acoustiq.ui.screens.HomeScreen
 import com.clashprojects.acoustiq.ui.screens.InspectAuditView
@@ -210,6 +213,13 @@ fun AcoustiQAppShell(
     val updateStatus by controller.updateRepository.status.collectAsStateWithLifecycle()
     val bannerDismissedTag by controller.updateRepository.bannerDismissedForTag.collectAsStateWithLifecycle()
     val signalPathForSettings by controller.signalPath.collectAsStateWithLifecycle()
+    val dspState by controller.dspState.collectAsStateWithLifecycle()
+    val activeOutputState by controller.activeOutput.collectAsStateWithLifecycle()
+    val activeDspRoute = remember(activeOutputState.route, signalPathForSettings.route) {
+        val route = if (activeOutputState.usbDevice != null) activeOutputState.route else signalPathForSettings.route
+        DspRouteKey.fromOutputRoute(route)
+    }
+    val isUsbConnectedNow = activeOutputState.usbDevice != null
     val hasUpdateDot = updateStatus is UpdateStatus.Available || updateStatus is UpdateStatus.Ready
 
     LaunchedEffect(Unit) {
@@ -247,6 +257,7 @@ fun AcoustiQAppShell(
     var showNowPlaying by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showAudioOutputSheet by remember { mutableStateOf(false) }
+    var showDspSheet by remember { mutableStateOf(false) }
     var showSignalPathModal by remember { mutableStateOf(false) }
     var showDirectoryPicker by remember { mutableStateOf(false) }
     var showInspectSearchSheet by remember { mutableStateOf(false) }
@@ -786,6 +797,9 @@ fun AcoustiQAppShell(
                 SettingsScreen(
                     appearance = appearance,
                     appSettings = appSettings,
+                    dspState = dspState,
+                    activeDspRoute = activeDspRoute,
+                    isUsbConnected = isUsbConnectedNow,
                     tracks = tracks,
                     folders = folders,
                     activeRouteLabel = routeLabel,
@@ -806,6 +820,14 @@ fun AcoustiQAppShell(
                     onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },
                     onToggleUsbDirect = { controller.appSettings.setUsbDirectEnabled(it) },
                     onToggleHardwareVolume = { controller.appSettings.setHardwareVolumeKeysEnabled(it) },
+                    onUpdateDspProfile = { route, cfg, presetName ->
+                        controller.dspPreferences.updateProfile(route, cfg, presetName)
+                    },
+                    onSetReplayGainMode = { controller.dspPreferences.setReplayGainMode(it) },
+                    onSetReplayGainPreampDb = { controller.dspPreferences.setReplayGainPreampDb(it) },
+                    onSetAllowDspOnBitPerfect = { controller.dspPreferences.setAllowDspOnBitPerfect(it) },
+                    onSaveCustomPreset = { controller.dspPreferences.saveCustomPreset(it) },
+                    onDspMessage = { msg -> settingsToast = msg },
                     onAddFolder = { showDirectoryPicker = true },
                     onRescanLibrary = {
                         onScanOrGrantAudio()
@@ -900,18 +922,62 @@ fun AcoustiQAppShell(
             AnimatedOverlayPresence(visible = showAudioOutputSheet) {
                 val availableOutputs by controller.availableOutputs.collectAsStateWithLifecycle()
                 val signalPath by controller.signalPath.collectAsStateWithLifecycle()
+                val activeProfile = dspState.profileFor(activeDspRoute)
+                val isUsbProtected = activeDspRoute == DspRouteKey.USB_DAC && !dspState.allowDspOnBitPerfect
                 AudioOutputSheet(
                     availableOutputs = availableOutputs,
                     signalPath = signalPath,
+                    isEqActive = !isUsbProtected && activeProfile.eqEnabled,
+                    isCrossfeedActive = !isUsbProtected && activeProfile.crossfeed != CrossfeedMode.OFF,
                     onRefreshOutputs = {
                         onRequestBluetoothPermission()
                         controller.refreshAudioOutputs()
+                    },
+                    onOpenEqualizer = {
+                        showAudioOutputSheet = false
+                        showDspSheet = true
+                    },
+                    onToggleCrossfeed = {
+                        if (isUsbProtected) {
+                            showAudioOutputSheet = false
+                            showDspSheet = true
+                        } else {
+                            val next = if (activeProfile.crossfeed == CrossfeedMode.OFF) {
+                                CrossfeedMode.BS2B
+                            } else {
+                                CrossfeedMode.OFF
+                            }
+                            controller.dspPreferences.updateProfile(
+                                activeDspRoute,
+                                activeProfile.copy(crossfeed = next),
+                                dspState.presetNameFor(activeDspRoute),
+                            )
+                        }
                     },
                     onOpenSignalPath = {
                         showAudioOutputSheet = false
                         showSignalPathModal = true
                     },
                     onDismiss = { showAudioOutputSheet = false },
+                )
+            }
+
+            AnimatedOverlayPresence(visible = showDspSheet) {
+                DspSettingsPage(
+                    dspState = dspState,
+                    activeRoute = activeDspRoute,
+                    isUsbConnected = isUsbConnectedNow,
+                    showBack = false,
+                    onBack = { showDspSheet = false },
+                    onUpdateProfile = { route, cfg, presetName ->
+                        controller.dspPreferences.updateProfile(route, cfg, presetName)
+                    },
+                    onSetReplayGainMode = { controller.dspPreferences.setReplayGainMode(it) },
+                    onSetReplayGainPreampDb = { controller.dspPreferences.setReplayGainPreampDb(it) },
+                    onSetAllowDspOnBitPerfect = { controller.dspPreferences.setAllowDspOnBitPerfect(it) },
+                    onSaveCustomPreset = { controller.dspPreferences.saveCustomPreset(it) },
+                    onShowMessage = { msg -> settingsToast = msg },
+                    asSheet = true,
                 )
             }
 

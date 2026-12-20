@@ -17,6 +17,10 @@ add_library(
     SHARED
     DirectOutputStream.cpp
     DirectOutputBridge.cpp
+    DspChain.cpp
+    DspBridge.cpp
+    DsdDecimator.cpp
+    DsdBridge.cpp
 )
 target_include_directories(acoustiq_audio PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(

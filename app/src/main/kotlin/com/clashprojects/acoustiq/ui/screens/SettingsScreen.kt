@@ -47,6 +47,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.clashprojects.acoustiq.dsp.DspConfig
+import com.clashprojects.acoustiq.dsp.DspPreferencesState
+import com.clashprojects.acoustiq.dsp.DspRouteKey
+import com.clashprojects.acoustiq.dsp.EqPreset
+import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.settings.AppSettingsState
@@ -68,6 +73,7 @@ import com.clashprojects.acoustiq.updater.UpdateStatus
 enum class SettingsPage(val title: String) {
     LIBRARY("Library & Folders"),
     AUDIO("Audio & Playback"),
+    DSP("Equalizer & Sound"),
     APPEARANCE("Appearance"),
     UPDATES("Updates"),
     ABOUT("About"),
@@ -81,6 +87,9 @@ enum class SettingsPage(val title: String) {
 fun SettingsScreen(
     appearance: AppearanceState,
     appSettings: AppSettingsState,
+    dspState: DspPreferencesState,
+    activeDspRoute: DspRouteKey,
+    isUsbConnected: Boolean,
     tracks: List<AudioTrack>,
     folders: List<AudioFolder>,
     activeRouteLabel: String,
@@ -101,6 +110,12 @@ fun SettingsScreen(
     onTogglePauseUnplugged: (Boolean) -> Unit,
     onToggleUsbDirect: (Boolean) -> Unit,
     onToggleHardwareVolume: (Boolean) -> Unit,
+    onUpdateDspProfile: (DspRouteKey, DspConfig, String) -> Unit,
+    onSetReplayGainMode: (ReplayGainMode) -> Unit,
+    onSetReplayGainPreampDb: (Float) -> Unit,
+    onSetAllowDspOnBitPerfect: (Boolean) -> Unit,
+    onSaveCustomPreset: (EqPreset) -> Unit,
+    onDspMessage: (String) -> Unit,
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
     onOpenSignalPath: () -> Unit,
@@ -165,6 +180,8 @@ fun SettingsScreen(
 
             SettingsPage.AUDIO -> AudioPlaybackSettingsPage(
                 settings = appSettings,
+                dspState = dspState,
+                activeDspRoute = activeDspRoute,
                 activeRouteLabel = activeRouteLabel,
                 showBack = showBack,
                 onBack = { activePage = null },
@@ -173,7 +190,22 @@ fun SettingsScreen(
                 onTogglePauseUnplugged = onTogglePauseUnplugged,
                 onToggleUsbDirect = onToggleUsbDirect,
                 onToggleHardwareVolume = onToggleHardwareVolume,
+                onOpenDsp = { activePage = SettingsPage.DSP },
                 onOpenSignalPath = onOpenSignalPath,
+            )
+
+            SettingsPage.DSP -> DspSettingsPage(
+                dspState = dspState,
+                activeRoute = activeDspRoute,
+                isUsbConnected = isUsbConnected,
+                showBack = true,
+                onBack = { activePage = SettingsPage.AUDIO },
+                onUpdateProfile = onUpdateDspProfile,
+                onSetReplayGainMode = onSetReplayGainMode,
+                onSetReplayGainPreampDb = onSetReplayGainPreampDb,
+                onSetAllowDspOnBitPerfect = onSetAllowDspOnBitPerfect,
+                onSaveCustomPreset = onSaveCustomPreset,
+                onShowMessage = onDspMessage,
             )
 
             SettingsPage.APPEARANCE -> AppearanceSettingsPage(
