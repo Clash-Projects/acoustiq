@@ -8,7 +8,7 @@
 
 <p>
   <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Clash-Projects/acoustiq?style=flat-square&color=00E5FF&label=Release" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/Release-v1.0.0-00E5FF?style=flat-square" alt="Release v1.0.0" />
   </a>
   <a href="https://github.com/Clash-Projects/acoustiq/releases">
     <img src="https://img.shields.io/github/downloads/Clash-Projects/acoustiq/total?style=flat-square&color=10B981&label=Downloads" alt="Total Downloads" />
@@ -20,7 +20,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
+  <a href="https://github.com/Clash-Projects/acoustiq/releases/tag/v1.0.0">
     <img src="https://img.shields.io/badge/Download_APK-v1.0.0-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download v1.0.0 APK" />
   </a>
   &nbsp;
@@ -86,14 +86,14 @@ Renaming a low-bitrate MP3 to `.flac` doesn't improve its sound, and normal musi
 
 ## Features
 
-- **Spectrogram & Cutoff Inspection:** View high-frequency spectrograms, cutoff verdicts, dynamic range, loudness, and embedded FLAC `MD5` checksums to spot upscaled or damaged files.
-- **Batch Library Audit & Duplicates:** Scan lossless tracks in bulk (clearly skipping lossy formats), review suspicious files, and compare duplicate copies side by side before deleting.
-- **Native Playback & Extra Formats:** Plays `FLAC`, `WAV` (including `0xFFFE` 32-bit float), `ALAC`, `AIFF`/`AIFC`, `MP3`, `M4A`, `AAC`, `OPUS`, `OGG`, and `.dsf`/`.dff` (`DSD` converted smoothly to `PCM`).
-- **Honest Signal Path & USB DAC:** Uses Oboe `1.11.2` exclusive output when available and direct USB Audio Class pass-through for external DACs, labeling `Bit-Perfect` strictly when nothing alters the stream.
-- **Equalizer & Sound (C++ DSP):** 10-band parametric EQ with a draggable curve, `Auto Preamp`, built-in presets, offline AutoEQ (`.txt`) and `.fac` import/export, separate profiles per output (`Speaker`, `Wired`, `Bluetooth`, `USB DAC`), `ReplayGain` volume leveling, headphone crossfeed (`BS2B`, `Chu Moy`, `Jan Meier`, `Wide`), `-0.3 dBFS` peak limiter, and `Auto` / `TPDF` / `Noise-Shaped` dither.
-- **60fps Offline Synced Lyrics:** Supports `LRC`, Enhanced `LRC`, `SRT`, `TTML`, and embedded tags with word/line highlights, sync offset adjustment, and `.lrc` / artwork export.
-- **Liquid Glass or Solid Matte:** Switch between frosted Liquid Glass chrome (Android 13+) and flat zero-blur Matte Mode, with Dark, Light, and Monochrome accents. Built for both phones and wide tablet screens.
-- **In-App Updates:** Checks GitHub Releases only when you ask, verifies `.sha256` checksums, and supports Stable and Nightly channels.
+- **Spectrogram & Cutoff Inspection:** View high-frequency spectrograms, cutoff verdicts, dynamic range, loudness, and embedded FLAC MD5 checksums to spot upscaled or damaged files.
+- **Batch Library Audit & Duplicates:** Scan lossless tracks in bulk while clearly skipping lossy formats, review suspicious files, and compare duplicate copies side by side before deleting.
+- **Native Playback & Extra Formats:** Plays FLAC, WAV (including 32-bit float), ALAC, AIFF/AIFC, MP3, M4A, AAC, OPUS, OGG, and DSD (.dsf/.dff) smoothly on device.
+- **Honest Signal Path & USB DAC:** Uses exclusive low-latency output when available and direct USB DAC pass-through, labeling Bit-Perfect only when nothing alters the stream.
+- **Equalizer & Sound:** 10-band parametric EQ with a draggable curve, Auto Preamp, built-in presets, offline AutoEQ (.txt) and .fac import/export, separate profiles for Speaker, Wired, Bluetooth, and USB DAC, ReplayGain volume leveling, headphone crossfeed, peak limiter, and smart dither.
+- **Offline Synced Lyrics:** Supports LRC, Enhanced LRC, SRT, TTML, and embedded tags with smooth word and line highlights, sync offset adjustment, and lyric or cover export.
+- **Liquid Glass or Solid Matte:** Switch between frosted Liquid Glass chrome (Android 13+) and flat zero-blur Matte Mode, with Dark, Light, and Monochrome accents for both phones and tablets.
+- **In-App Updates:** Checks GitHub Releases only when you ask, verifies SHA-256 checksums, and supports Stable and Nightly channels.
 
 ## Download & Install
 
@@ -176,7 +176,7 @@ app/src/main/
 
 ## Contributing & Community
 
-Found a bug, edge-case audio file, or USB DAC quirk? [Open an Issue](https://github.com/Clash-Projects/acoustiq/issues) or join us:
+Found a bug, edge-case audio file, or USB DAC quirk? Read the [Contributing Guide](CONTRIBUTING.md), [open an Issue](https://github.com/Clash-Projects/acoustiq/issues), or join us:
 
 - **Discord:** [Join Clash Projects](https://discord.gg/DmyM2p2fMe)
 - **Telegram:** [@clashprojects](https://t.me/clashprojects)
