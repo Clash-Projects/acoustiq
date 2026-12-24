@@ -59,6 +59,13 @@ object DebugLogBuffer {
         }
     }
 
+    fun clear() {
+        synchronized(lock) {
+            lines.clear()
+            runCatching { crashFile?.delete() }
+        }
+    }
+
     fun formatSection(): String = synchronized(lock) {
         buildString {
             val savedCrash = crashFile?.takeIf { it.exists() }?.runCatching { readText() }?.getOrNull()

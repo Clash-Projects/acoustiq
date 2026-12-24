@@ -271,7 +271,7 @@ object StftEngine {
                     status = ForensicStatus.SUSPICIOUS
                 }
                 score >= 30 -> {
-                    verdict = "Lossy Transcode ($cStr kHz cutoff)"
+                    verdict = "Likely Lossy Transcode ($cStr kHz cutoff)"
                     status = ForensicStatus.FAKE
                 }
                 else -> {

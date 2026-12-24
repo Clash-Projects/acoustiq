@@ -511,8 +511,8 @@ class WholeTrackAnalyzer(
                 purity = purity.coerceIn(10, 55)
                 FidelityOutcome(
                     kind = TrackVerdictKind.SUSPICIOUS,
-                    title = "Upscaled Hi-Res File",
-                    detail = "Saved in a ${safeRate / 1000} kHz file, but real audio stops around ${formatKhz(cutoffHz)}.",
+                    title = "Likely Upscaled Hi-Res",
+                    detail = "Saved in a ${safeRate / 1000} kHz file, though measured energy drops off around ${formatKhz(cutoffHz)}.",
                     purityScore = purity,
                     cutoffHz = cutoffHz,
                     reachHz = reachHz,

@@ -200,6 +200,7 @@ class NativeAudioEngine(
     @Volatile private var playbackCompleted = false
     @Volatile private var seekRequestedMs = -1L
     @Volatile private var outputGain = 1.0f
+    @Volatile var usbHardwareVolumeEnabled = true
     @Volatile private var currentPositionMs = 0L
     @Volatile private var totalDurationMs = 0L
     @Volatile private var currentSource: TrackSource? = null
@@ -930,7 +931,13 @@ class NativeAudioEngine(
             } else if (UsbDirectOutput.isUsbAudio(usbDevice)) {
                 try {
                     val candidate = UsbDirectOutput(appContext)
-                    if (candidate.openAndStart(usbDevice, sampleRate, bitDepth, channels)) {
+                    if (candidate.openAndStart(
+                            usbDevice = usbDevice,
+                            sourceRateHz = sampleRate,
+                            sourceBitDepth = bitDepth,
+                            channels = channels,
+                            allowHardwareVolume = usbHardwareVolumeEnabled,
+                        )) {
                         sinks.openedUsb = candidate
                         sinks.hardwareRateHz = sampleRate
                         sinks.hardwareBitDepth = bitDepth

@@ -28,6 +28,8 @@ data class IntegrityCheckResult(
     val storedAudioMd5: String?,
     val fileSha256: String?,
     val summary: String,
+    val computedAudioMd5: String? = null,
+    val md5Verified: Boolean? = null,
 )
 
 /**
@@ -364,6 +366,11 @@ object WholeTrackDecoder {
         var codec: MediaCodec? = null
         var decodedFrames = 0L
         var decodeErrors = 0
+        val normalizedStoredMd5 = normalizeFlacMd5(storedMd5)
+        val shouldHashPcm = track.format == AudioFormat.FLAC && normalizedStoredMd5 != null
+        val pcmMd5 = if (shouldHashPcm) MessageDigest.getInstance("MD5") else null
+        var md5Scratch = ByteArray(0)
+        var targetBitDepth = track.bitDepth.takeIf { it in setOf(8, 16, 24, 32) } ?: 16
 
         try {
             if (!setExtractorSource(context, extractor, track.filePath, track.uri)) {
@@ -371,7 +378,7 @@ object WholeTrackDecoder {
                     isReadable = false,
                     decodedFrames = 0L,
                     decodeErrors = 1,
-                    storedAudioMd5 = storedMd5,
+                    storedAudioMd5 = normalizedStoredMd5,
                     fileSha256 = null,
                     summary = "Could not open audio file for verification.",
                 )
@@ -381,10 +388,14 @@ object WholeTrackDecoder {
                 isReadable = false,
                 decodedFrames = 0L,
                 decodeErrors = 1,
-                storedAudioMd5 = storedMd5,
+                storedAudioMd5 = normalizedStoredMd5,
                 fileSha256 = null,
                 summary = "No playable audio stream found inside this file.",
             )
+            if (format.containsKey("bits-per-sample")) {
+                val bps = format.getInteger("bits-per-sample")
+                if (bps in setOf(8, 16, 24, 32)) targetBitDepth = bps
+            }
             extractor.selectTrack(trackIdx)
 
             val mime = format.getString(MediaFormat.KEY_MIME) ?: "audio/flac"
@@ -424,6 +435,26 @@ object WholeTrackDecoder {
                     }
                     if (bufferInfo.size > 0) {
                         decodedFrames += bufferInfo.size / (bytesPerSample * channels)
+                        if (pcmMd5 != null) {
+                            val outBuf = codec.getOutputBuffer(outIndex)
+                            if (outBuf != null) {
+                                outBuf.position(bufferInfo.offset)
+                                outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                                outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                                val needed = bufferInfo.size
+                                if (md5Scratch.size < needed) md5Scratch = ByteArray(needed)
+                                outBuf.get(md5Scratch, 0, needed)
+                                val packed = packPcmForFlacMd5(
+                                    rawBytes = md5Scratch,
+                                    byteCount = needed,
+                                    decoderEncoding = enc,
+                                    targetBitDepth = targetBitDepth,
+                                )
+                                if (packed.isNotEmpty()) {
+                                    pcmMd5.update(packed)
+                                }
+                            }
+                        }
                     }
                     codec.releaseOutputBuffer(outIndex, false)
                     if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
@@ -442,25 +473,114 @@ object WholeTrackDecoder {
         }
 
         val sha256 = computeFileSha256(context, track.filePath, track.uri)
-        val isReadable = decodedFrames > 0L && decodeErrors == 0
+        val decodedOk = decodedFrames > 0L && decodeErrors == 0
+        val computedMd5 = if (decodedOk && pcmMd5 != null) {
+            pcmMd5.digest().joinToString("") { "%02x".format(it) }
+        } else {
+            null
+        }
+        val md5Verified = if (computedMd5 != null && normalizedStoredMd5 != null) {
+            computedMd5.equals(normalizedStoredMd5, ignoreCase = true)
+        } else {
+            null
+        }
+        val isReadable = decodedOk && (md5Verified != false)
         val summary = when {
-            !isReadable -> "Decode check failed ($decodeErrors error). The file may be cut off or damaged."
-            track.format == AudioFormat.FLAC && !storedMd5.isNullOrBlank() ->
-                "Every frame played cleanly with zero corruption."
+            !decodedOk -> "Decode check failed ($decodeErrors error). The file may be cut off or damaged."
+            md5Verified == true -> "Decoded PCM MD5 matches the stored FLAC STREAMINFO checksum."
+            md5Verified == false -> "Decoded PCM MD5 mismatch. Audio data differs from the stored FLAC checksum."
             track.format == AudioFormat.FLAC ->
-                "No FLAC checksum stored. Every frame played cleanly with zero errors."
+                "No FLAC checksum stored. Every frame decoded cleanly with zero errors."
             else ->
-                "Every frame played cleanly with zero corruption."
+                "Every frame decoded cleanly with zero corruption."
         }
 
         IntegrityCheckResult(
             isReadable = isReadable,
             decodedFrames = decodedFrames,
             decodeErrors = decodeErrors,
-            storedAudioMd5 = storedMd5,
+            storedAudioMd5 = normalizedStoredMd5,
             fileSha256 = sha256,
             summary = summary,
+            computedAudioMd5 = computedMd5,
+            md5Verified = md5Verified,
         )
+    }
+
+    internal fun normalizeFlacMd5(raw: String?): String? {
+        val hex = raw?.trim()?.lowercase()?.takeIf { it.length == 32 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+            ?: return null
+        return if (hex.all { it == '0' }) null else hex
+    }
+
+    /**
+     * Converts decoded little-endian PCM bytes into FLAC's canonical signed little-endian
+     * byte order at [targetBitDepth] so MD5 matches STREAMINFO across decoder output formats.
+     */
+    internal fun packPcmForFlacMd5(
+        rawBytes: ByteArray,
+        byteCount: Int,
+        decoderEncoding: Int,
+        targetBitDepth: Int,
+    ): ByteArray {
+        val inBytesPerSample = when (decoderEncoding) {
+            AndroidAudioFormat.ENCODING_PCM_FLOAT, ENCODING_PCM_32BIT -> 4
+            ENCODING_PCM_24BIT_PACKED -> 3
+            else -> 2
+        }
+        val outBytesPerSample = when (targetBitDepth) {
+            8 -> 1
+            24 -> 3
+            32 -> 4
+            else -> 2
+        }
+        val sampleCount = byteCount / inBytesPerSample
+        if (sampleCount <= 0) return ByteArray(0)
+        if (inBytesPerSample == outBytesPerSample && decoderEncoding != AndroidAudioFormat.ENCODING_PCM_FLOAT) {
+            return rawBytes.copyOf(sampleCount * inBytesPerSample)
+        }
+
+        val out = ByteArray(sampleCount * outBytesPerSample)
+        var inPos = 0
+        var outPos = 0
+        val scale = (1L shl (targetBitDepth - 1)).toDouble()
+        val minVal = -(1L shl (targetBitDepth - 1))
+        val maxVal = (1L shl (targetBitDepth - 1)) - 1L
+
+        for (i in 0 until sampleCount) {
+            val sample: Long = when (decoderEncoding) {
+                AndroidAudioFormat.ENCODING_PCM_FLOAT -> {
+                    val bits = (rawBytes[inPos].toInt() and 0xFF) or
+                        ((rawBytes[inPos + 1].toInt() and 0xFF) shl 8) or
+                        ((rawBytes[inPos + 2].toInt() and 0xFF) shl 16) or
+                        ((rawBytes[inPos + 3].toInt() and 0xFF) shl 24)
+                    val f = java.lang.Float.intBitsToFloat(bits).toDouble()
+                    Math.round(f * scale).coerceIn(minVal, maxVal)
+                }
+                ENCODING_PCM_32BIT -> {
+                    val v = (rawBytes[inPos].toInt() and 0xFF) or
+                        ((rawBytes[inPos + 1].toInt() and 0xFF) shl 8) or
+                        ((rawBytes[inPos + 2].toInt() and 0xFF) shl 16) or
+                        (rawBytes[inPos + 3].toInt() shl 24)
+                    (v shr (32 - targetBitDepth)).toLong()
+                }
+                ENCODING_PCM_24BIT_PACKED -> {
+                    val v = (rawBytes[inPos].toInt() and 0xFF) or
+                        ((rawBytes[inPos + 1].toInt() and 0xFF) shl 8) or
+                        (rawBytes[inPos + 2].toInt() shl 16)
+                    if (targetBitDepth >= 24) v.toLong() shl (targetBitDepth - 24) else (v shr (24 - targetBitDepth)).toLong()
+                }
+                else -> {
+                    val v = ((rawBytes[inPos].toInt() and 0xFF) or (rawBytes[inPos + 1].toInt() shl 8)).toShort().toInt()
+                    if (targetBitDepth >= 16) v.toLong() shl (targetBitDepth - 16) else (v shr (16 - targetBitDepth)).toLong()
+                }
+            }
+            inPos += inBytesPerSample
+            for (b in 0 until outBytesPerSample) {
+                out[outPos++] = ((sample shr (8 * b)) and 0xFFL).toByte()
+            }
+        }
+        return out
     }
 
     private fun computeFileSha256(context: Context, filePath: String, uri: String): String? {

@@ -48,6 +48,7 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.ReleaseInfo
 import com.clashprojects.acoustiq.updater.UpdateChannel
@@ -323,6 +324,7 @@ fun AppearanceSettingsPage(
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
+    onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
 ) {
     val colors = LocalAcoustiQColors.current
     val apiSupportsGlass = isLiquidGlassSupported()
@@ -356,6 +358,37 @@ fun AppearanceSettingsPage(
                         .clip(CircleShape)
                         .background(if (active) colors.accent else Color.Transparent)
                         .clickable { onSelectThemeMode(mode) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = mode.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) colors.onAccent else colors.textSecondary,
+                    )
+                }
+            }
+        }
+
+        SettingsGroupLabel("PLAYER BACKGROUND")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(colors.surfaceElevated)
+                .border(0.5.dp, colors.hairline, CircleShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PlayerBackgroundMode.entries.forEach { mode ->
+                val active = appearance.playerBackgroundMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (active) colors.accent else Color.Transparent)
+                        .clickable { onSelectPlayerBackgroundMode(mode) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {

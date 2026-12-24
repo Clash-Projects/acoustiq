@@ -27,6 +27,8 @@ class UpdateHelpersTest {
         assertTrue(UpdateHelpers.compareVersions("1.0.0", "1.0.1") < 0)
         assertTrue(UpdateHelpers.compareVersions("1.2.0-nightly", "1.2.0") < 0)
         assertTrue(UpdateHelpers.compareVersions("1.2.0-nightly", "1.1.9") > 0)
+        assertTrue(UpdateHelpers.compareVersions("1.2.0-nightly-10", "1.2.0-nightly-2") > 0)
+        assertTrue(UpdateHelpers.compareVersions("1.0.1", "1.0.1-nightly-5") > 0)
     }
 
     @Test
@@ -46,5 +48,15 @@ class UpdateHelpersTest {
         )
         val bullets = UpdateHelpers.parseBulletLines(r.body)
         assertEquals(listOf("Added Duplicates hub", "Faster Audit cache"), bullets)
+
+        val full = UpdateHelpers.parseReleaseNotes(r.body)
+        assertEquals(
+            listOf(
+                ReleaseNoteLine.Heading("Changes"),
+                ReleaseNoteLine.Bullet("Added **Duplicates** hub"),
+                ReleaseNoteLine.Bullet("Faster Audit cache"),
+            ),
+            full,
+        )
     }
 }

@@ -114,16 +114,25 @@ class UpdateRepository(
             if (!isActive) return@launch
             result.fold(
                 onSuccess = { downloaded ->
-                    val expectedSha = release.expectedSha256
-                    if (!expectedSha.isNullOrBlank()) {
-                        val check = withContext(Dispatchers.IO) {
-                            installerBridge.verifyDownloadedApk(downloaded.absolutePath, expectedSha)
+                    val expectedSha = release.expectedSha256?.takeIf { it.isNotBlank() }
+                        ?: release.sha256AssetUrl?.let { shaUrl ->
+                            withContext(Dispatchers.IO) { fetchSha256FromAsset(shaUrl) }
                         }
-                        if (!check.ok) {
-                            downloaded.delete()
-                            _status.value = UpdateStatus.Failed(check.error ?: "Checksum check failed.", release)
-                            return@launch
-                        }
+                    if (expectedSha.isNullOrBlank()) {
+                        downloaded.delete()
+                        _status.value = UpdateStatus.Failed(
+                            "Release is missing a SHA-256 checksum. Update stopped for safety.",
+                            release,
+                        )
+                        return@launch
+                    }
+                    val check = withContext(Dispatchers.IO) {
+                        installerBridge.verifyDownloadedApk(downloaded.absolutePath, expectedSha)
+                    }
+                    if (!check.ok) {
+                        downloaded.delete()
+                        _status.value = UpdateStatus.Failed(check.error ?: "Checksum check failed.", release)
+                        return@launch
                     }
                     _status.value = UpdateStatus.Ready(release, downloaded.absolutePath)
                 },
@@ -199,15 +208,18 @@ class UpdateRepository(
                 var apkName: String? = null
                 var apkUrl: String? = null
                 var apkSize = 0L
+                var sha256AssetUrl: String? = null
                 if (assets != null) {
                     for (j in 0 until assets.length()) {
                         val a = assets.getJSONObject(j)
                         val name = a.optString("name")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
+                        val downloadUrl = a.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                        if (apkUrl == null && name.endsWith(".apk", ignoreCase = true)) {
                             apkName = name
-                            apkUrl = a.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                            apkUrl = downloadUrl
                             apkSize = a.optLong("size", 0L)
-                            break
+                        } else if (sha256AssetUrl == null && name.endsWith(".sha256", ignoreCase = true)) {
+                            sha256AssetUrl = downloadUrl
                         }
                     }
                 }
@@ -221,6 +233,7 @@ class UpdateRepository(
                     apkUrl = apkUrl,
                     apkSizeBytes = apkSize,
                     expectedSha256 = UpdateHelpers.extractSha256FromText(body),
+                    sha256AssetUrl = sha256AssetUrl,
                 )
             }
             UpdateHelpers.selectReleaseForChannel(parsed, channel)
@@ -228,6 +241,23 @@ class UpdateRepository(
             conn.disconnect()
         }
     }
+
+    private fun fetchSha256FromAsset(url: String): String? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", "AcoustiQ-Android-Updater")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            UpdateHelpers.extractSha256FromText(text)
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
     private suspend fun streamDownload(
         url: String,

@@ -154,6 +154,9 @@ class MainActivity : ComponentActivity() {
                     onToggleDynamicTint = { enabled ->
                         scope.launch { themePreferences.setDynamicTintEnabled(enabled) }
                     },
+                    onSelectPlayerBackgroundMode = { mode ->
+                        scope.launch { themePreferences.setPlayerBackgroundMode(mode) }
+                    },
                     onChangeLyricsFontScale = { scale ->
                         scope.launch { themePreferences.setLyricsFontScale(scale) }
                     },

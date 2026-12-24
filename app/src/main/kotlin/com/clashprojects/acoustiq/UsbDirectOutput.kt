@@ -104,6 +104,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         sourceRateHz: Int,
         sourceBitDepth: Int,
         channels: Int,
+        allowHardwareVolume: Boolean = true,
     ): Boolean {
         synchronized(configLock) {
             closeInternal()
@@ -237,9 +238,15 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
                 .firstOrNull {
                     it.interfaceClass == UsbConstants.USB_CLASS_AUDIO && it.interfaceSubclass == 1
                 }?.id ?: 0
-            val fv = UacFeatureVolume(info.connection, controlId)
-            featureVolume = fv
-            hardwareVolume = fv.attach()
+            if (allowHardwareVolume) {
+                val fv = UacFeatureVolume(info.connection, controlId)
+                featureVolume = fv
+                hardwareVolume = fv.attach()
+            } else {
+                // Skip UAC Feature Unit SET_CUR/GET_CUR probing when hardware volume is disabled.
+                featureVolume = null
+                hardwareVolume = false
+            }
             active = true
             paused = false
 

@@ -1,7 +1,18 @@
 package com.clashprojects.acoustiq.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,10 +65,12 @@ fun IntegrityResultSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
+    val context = LocalContext.current
     val statusColor = if (result.isReadable) colors.genuineEmerald else colors.fakeCoral
     val framesLabel = remember(result.decodedFrames) {
         NumberFormat.getIntegerInstance(Locale.US).format(result.decodedFrames)
     }
+    var detailPair by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     AcoustiQModalSheet(onDismiss = onDismiss, maxWidth = 520.dp) {
         Column(
@@ -102,12 +115,27 @@ fun IntegrityResultSheet(
                     label = "Audio MD5",
                     value = compactHex(result.storedAudioMd5) ?: "Not stored",
                     mono = result.storedAudioMd5 != null,
+                    onClick = result.storedAudioMd5?.let { full -> { detailPair = "Audio MD5" to full } },
                 )
+                if (result.computedAudioMd5 != null) {
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                    val md5State = when (result.md5Verified) {
+                        true -> "Verified"
+                        false -> "Mismatch"
+                        null -> compactHex(result.computedAudioMd5) ?: "Checked"
+                    }
+                    SheetKeyValueRow(
+                        label = "Decoded MD5",
+                        value = md5State,
+                        onClick = { detailPair = "Decoded MD5" to result.computedAudioMd5 },
+                    )
+                }
                 HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                 SheetKeyValueRow(
                     label = "File SHA-256",
                     value = compactHex(result.fileSha256) ?: "Unavailable",
                     mono = result.fileSha256 != null,
+                    onClick = result.fileSha256?.let { full -> { detailPair = "File SHA-256" to full } },
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             }
@@ -118,6 +146,55 @@ fun IntegrityResultSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    detailPair?.let { (label, fullValue) ->
+        AlertDialog(
+            onDismissRequest = { detailPair = null },
+            containerColor = colors.surfaceElevated,
+            title = {
+                Text(
+                    text = label,
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
+                    color = colors.textPrimary,
+                )
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.hairline, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = fullValue,
+                            style = AcoustiQTypography.MonoTelemetry.copy(fontSize = 12.sp, lineHeight = 18.sp),
+                            color = colors.textPrimary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText(label, fullValue))
+                        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+                        detailPair = null
+                    },
+                ) {
+                    Text("Copy", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { detailPair = null }) {
+                    Text("Close", color = colors.textSecondary)
+                }
+            },
+        )
     }
 }
 
@@ -417,11 +494,13 @@ private fun SheetKeyValueRow(
     label: String,
     value: String,
     mono: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,

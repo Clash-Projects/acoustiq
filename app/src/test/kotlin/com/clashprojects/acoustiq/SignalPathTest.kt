@@ -41,6 +41,30 @@ class SignalPathTest {
     }
 
     @Test
+    fun usbDirectSoftwareVolumeIsNotBitPerfect() {
+        val report = SignalPathEvaluator.evaluate(
+            SignalPathInput(
+                sourceFormatLabel = "FLAC",
+                sourceRateHz = 96000,
+                sourceBitDepth = 24,
+                isLosslessSource = true,
+                decoderName = "MediaCodec (audio/flac)",
+                outputRateHz = 96000,
+                outputBitDepth = 24,
+                route = OutputRoute.USB_DIRECT,
+                driverLabel = "USB Direct (UAC 2.0 · SW Gain)",
+                endpointLabel = "USB DAC",
+                isUsbDirectActive = true,
+                isUsbClockMatched = true,
+                isUsbHardwareVolume = false,
+                appGain = 1.0f,
+            )
+        )
+
+        assertFalse(report.isBitPerfect)
+    }
+
+    @Test
     fun usbDirectResampledIsNotBitPerfect() {
         val report = SignalPathEvaluator.evaluate(
             SignalPathInput(
