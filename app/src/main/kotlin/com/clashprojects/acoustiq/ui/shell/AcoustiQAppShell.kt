@@ -235,7 +235,19 @@ fun AcoustiQAppShell(
             skippedVersion = appSettings.skippedUpdateTag,
         )
     }
-    val tracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allTracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val excludedFolders = appSettings.excludedFolders
+    val tracks = remember(allTracks, excludedFolders) {
+        if (excludedFolders.isEmpty()) {
+            allTracks
+        } else {
+            // Match exact parent folder so toggling /Download never hides or includes /Download/LastWave.
+            allTracks.filter { track ->
+                val parent = java.io.File(track.filePath).parent?.trimEnd('/') ?: "/"
+                parent !in excludedFolders
+            }
+        }
+    }
     val likedTracks by controller.libraryRepository.likedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val artistProfiles by controller.libraryRepository.artistProfiles.collectAsStateWithLifecycle(initialValue = emptyMap())
     val scanState by controller.libraryRepository.scanState.collectAsStateWithLifecycle()
@@ -851,7 +863,7 @@ fun AcoustiQAppShell(
                     dspState = dspState,
                     activeDspRoute = activeDspRoute,
                     isUsbConnected = isUsbConnectedNow,
-                    tracks = tracks,
+                    tracks = allTracks,
                     folders = folders,
                     activeRouteLabel = routeLabel,
                     currentVersionName = verInfo.versionName,
@@ -867,6 +879,8 @@ fun AcoustiQAppShell(
                     onToggleDynamicTint = onToggleDynamicTint,
                     onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
                     onToggleAutoWatch = { controller.appSettings.setAutoWatchFolders(it) },
+                    onToggleExcludedFolder = { controller.appSettings.toggleExcludedFolder(it) },
+                    onClearExcludedFolders = { controller.appSettings.clearExcludedFolders() },
                     onToggleKeepPlaying = { controller.appSettings.setKeepPlayingWhenClosed(it) },
                     onToggleRestoreQueue = { controller.appSettings.setRestoreQueueOnOpen(it) },
                     onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },
