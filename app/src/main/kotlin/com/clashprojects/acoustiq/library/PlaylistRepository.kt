@@ -86,25 +86,51 @@ class PlaylistRepository(
     /**
      * Parses an `.m3u` / `.m3u8` file and creates a playlist matching indexed tracks by file path.
      *
-     * Returns `(playlistId, matchedTrackCount)`.
+     * Returns `(playlistId, matchedTrackCount)`. Returns `-1L to 0` when nothing matches so we
+     * never leave silent empty playlists behind.
      */
     suspend fun importM3uFile(m3uFile: File, playlistName: String? = null): Pair<Long, Int> {
         val content = m3uFile.readText(Charsets.UTF_8)
-        val entries = M3uParser.parse(content = content, baseDir = m3uFile.parentFile?.absolutePath)
+        val name = playlistName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: m3uFile.nameWithoutExtension.ifBlank { "Imported Playlist" }
+        return importM3uContent(
+            content = content,
+            baseDir = m3uFile.parentFile?.absolutePath,
+            playlistName = name,
+        )
+    }
+
+    /**
+     * Parses `.m3u` / `.m3u8` text (works for both local files and Android SAF `content://` URIs).
+     * Matches tracks by canonical path first, then `parent/filename`, then unique filename.
+     */
+    suspend fun importM3uContent(
+        content: String,
+        baseDir: String?,
+        playlistName: String,
+    ): Pair<Long, Int> {
+        val entries = M3uParser.parse(content = content, baseDir = baseDir)
+        if (entries.isEmpty()) return -1L to 0
 
         val allTracks = trackDao.getAllTracksOnce()
         val byExactPath = allTracks.associateBy { normalizePath(it.filePath) }
+        val byParentAndName = allTracks.groupBy { pathTailKey(it.filePath, segments = 2) }
+        val byFileName = allTracks.groupBy { File(it.filePath.replace('\\', '/')).name.lowercase() }
 
         val matchedIds = entries.mapNotNull { entry ->
-            byExactPath[normalizePath(entry.resolvedPath)]?.id
+            val normalized = normalizePath(entry.resolvedPath)
+            byExactPath[normalized]?.id
+                ?: byParentAndName[pathTailKey(entry.resolvedPath, segments = 2)]
+                    ?.singleOrNull()?.id
+                ?: byFileName[File(entry.resolvedPath.replace('\\', '/')).name.lowercase()]
+                    ?.singleOrNull()?.id
         }.distinct()
 
-        val name = playlistName?.trim()?.takeIf { it.isNotEmpty() }
-            ?: m3uFile.nameWithoutExtension.ifBlank { "Imported Playlist" }
+        if (matchedIds.isEmpty()) return -1L to 0
+
+        val name = playlistName.trim().ifBlank { "Imported Playlist" }
         val playlistId = createPlaylist(name)
-        if (matchedIds.isNotEmpty()) {
-            addTracks(playlistId, matchedIds)
-        }
+        addTracks(playlistId, matchedIds)
         return playlistId to matchedIds.size
     }
 
@@ -120,6 +146,11 @@ class PlaylistRepository(
 
     private fun normalizePath(path: String): String =
         File(path.replace('\\', '/')).canonicalPathIfPossible()
+
+    private fun pathTailKey(path: String, segments: Int): String {
+        val parts = path.replace('\\', '/').split('/').filter { it.isNotBlank() }
+        return parts.takeLast(segments).joinToString("/").lowercase()
+    }
 
     private fun File.canonicalPathIfPossible(): String =
         runCatching { canonicalPath }.getOrDefault(absolutePath)
@@ -173,15 +204,22 @@ object M3uParser {
         } else {
             cleaned
         }
+        val decoded = if ('%' in unescapedUri) {
+            runCatching {
+                java.net.URLDecoder.decode(unescapedUri.replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(unescapedUri)
+        } else {
+            unescapedUri
+        }
 
-        if (unescapedUri.startsWith("/") || unescapedUri.contains("://")) {
-            return normalizeDotSegments(unescapedUri)
+        if (decoded.startsWith("/") || decoded.contains("://")) {
+            return normalizeDotSegments(decoded)
         }
 
         val combined = if (!baseDir.isNullOrBlank()) {
-            "$baseDir/$unescapedUri"
+            "$baseDir/$decoded"
         } else {
-            unescapedUri
+            decoded
         }
         return normalizeDotSegments(combined)
     }

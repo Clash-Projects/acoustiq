@@ -126,6 +126,7 @@ fun LibraryScreen(
     topInset: Dp,
     onRescan: () -> Unit,
     onOpenDirectoryPicker: () -> Unit,
+    onImportM3u: () -> Unit = onOpenDirectoryPicker,
     onOpenSystemFiles: () -> Unit,
     onOpenSortSheet: (Rect?) -> Unit,
     onCreatePlaylist: () -> Unit,
@@ -587,7 +588,7 @@ fun LibraryScreen(
                             HeaderPillButton(
                                 icon = Icons.Rounded.FileOpen,
                                 label = "Import M3U",
-                                onClick = onOpenDirectoryPicker,
+                                onClick = onImportM3u,
                             )
                         }
                     }

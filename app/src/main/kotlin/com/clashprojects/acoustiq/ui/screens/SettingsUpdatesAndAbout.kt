@@ -397,7 +397,7 @@ fun AboutSettingsPage(
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsLinkRow(
                 title = "Copy Diagnostics",
-                subtitle = "Device, Android version, and output route",
+                subtitle = "Device, signal path, recent events, and last crash",
                 trailingText = "Copy",
                 onClick = onCopyDiagnostics,
             )

@@ -363,6 +363,7 @@ class NativeAudioEngine(
         emitSnapshot(force = true)
 
         playbackThread = thread(name = "AcoustiQAudioThread") {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
             if (previousThread != null && previousThread !== Thread.currentThread()) {
                 runCatching { previousThread.join(1500) }
             }
@@ -372,7 +373,7 @@ class NativeAudioEngine(
             try {
                 runPlaybackSession(mySession, source, initialPositionMs, preferUsb, onStarted)
             } catch (e: Exception) {
-                Log.e(TAG, "Playback error: ${e.message}", e)
+                DebugLogBuffer.logAndRecord(TAG, "Playback error: ${e.message}", e)
                 if (sessionCounter.get() == mySession) {
                     isSessionActive = false
                     isPaused = false
@@ -947,7 +948,7 @@ class NativeAudioEngine(
                         candidate.close()
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "USB DAC direct open failed, falling back to internal output: ${e.message}")
+                    DebugLogBuffer.logAndRecord(TAG, "USB DAC direct open failed: ${e.message}", e)
                 }
             }
         }
@@ -1075,10 +1076,8 @@ class NativeAudioEngine(
         isPaused = false
         playbackCompleted = false
         keepAlive.setActive(false)
-        runCatching { usbOutput?.close() }
-        runCatching { directOutput?.close() }
-        runCatching { audioTrackFallback?.stop() }
-        runCatching { audioTrackFallback?.release() }
+        // Signal the running session to exit without blocking the UI thread or double-closing sinks.
+        usbOutput?.setPaused(true)
         usbOutput = null
         directOutput = null
         audioTrackFallback = null
