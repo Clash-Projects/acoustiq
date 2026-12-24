@@ -8,7 +8,7 @@
 
 <p>
   <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.0-00E5FF?style=flat-square" alt="Release v1.0.0" />
+    <img src="https://img.shields.io/github/v/release/Clash-Projects/acoustiq?style=flat-square&color=00E5FF&label=Release" alt="Latest Release" />
   </a>
   <a href="https://github.com/Clash-Projects/acoustiq/releases">
     <img src="https://img.shields.io/github/downloads/Clash-Projects/acoustiq/total?style=flat-square&color=10B981&label=Downloads" alt="Total Downloads" />
@@ -20,8 +20,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases/tag/v1.0.0">
-    <img src="https://img.shields.io/badge/Download_APK-v1.0.0-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download v1.0.0 APK" />
+  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
+    <img src="https://img.shields.io/badge/Download_APK-Latest_Release-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" />
   </a>
   &nbsp;
   <a href="https://discord.gg/DmyM2p2fMe">
@@ -103,7 +103,7 @@ Renaming a low-bitrate MP3 to `.flac` doesn't improve its sound, and normal musi
 
 > [!IMPORTANT]
 > **Upgrading from an older preview build?**
-> If Android shows *"Package conflicts with an existing package"*, uninstall the older preview first before installing `v1.0.0`.
+> If Android shows *"Package conflicts with an existing package"*, uninstall the older preview first before installing the latest release.
 
 ## Permissions & Privacy
 
