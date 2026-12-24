@@ -97,9 +97,9 @@ Renaming a low-bitrate MP3 to `.flac` doesn't improve its sound, and normal musi
 
 ## Download & Install
 
-1. Download the signed APK (`AcoustiQ-v1.0.0.apk`) from [**GitHub Releases**](https://github.com/Clash-Projects/acoustiq/releases/latest) and install it on **Android 8.0+**.
+1. Download the signed APK (`AcoustiQ.apk`) from [**GitHub Releases**](https://github.com/Clash-Projects/acoustiq/releases/latest) and install it on **Android 8.0+**.
 2. Grant audio/storage access so AcoustiQ can index your local music folders.
-3. *(Optional)* Verify the download with the `.sha256` file from the same release (`sha256sum -c AcoustiQ-v1.0.0.apk.sha256`).
+3. *(Optional)* Verify the download with the `.sha256` file from the same release (`sha256sum -c AcoustiQ.apk.sha256`).
 
 > [!IMPORTANT]
 > **Upgrading from an older preview build?**
