@@ -4,7 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clashprojects.acoustiq.DebugLogBuffer
 import com.clashprojects.acoustiq.forensics.AuditScanMode
 import com.clashprojects.acoustiq.forensics.DuplicateGroupUi
 import com.clashprojects.acoustiq.forensics.DuplicateRepository
@@ -244,6 +249,39 @@ fun AcoustiQAppShell(
     var inspectSubTab by remember { mutableStateOf(InspectSubTab.TRACK) }
     var detailRoute by remember { mutableStateOf<LibraryDetailRoute?>(null) }
 
+    val m3uPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()
+            if (content.isNullOrBlank()) {
+                Toast.makeText(context, "Could not read playlist file", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val displayName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported Playlist"
+            val playlistName = displayName.substringBeforeLast('.').ifBlank { "Imported Playlist" }
+            val (plId, matchedCount) = controller.libraryRepository.importM3uContent(
+                content = content,
+                baseDir = null,
+                playlistName = playlistName,
+            )
+            if (plId > 0L && matchedCount > 0) {
+                Toast.makeText(context, "Imported $matchedCount tracks", Toast.LENGTH_SHORT).show()
+                selectedTab = AcoustiQTab.LIBRARY
+                librarySubTab = LibrarySubTab.PLAYLISTS
+                detailRoute = LibraryDetailRoute.PlaylistDetail(plId)
+            } else {
+                Toast.makeText(context, "No matching library tracks found in playlist", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     var sortOption by remember { mutableStateOf(LibrarySortOption.TITLE) }
     var sortAscending by remember { mutableStateOf(true) }
     var formatFilter by remember { mutableStateOf(LibraryFormatFilter.ALL) }
@@ -322,7 +360,7 @@ fun AcoustiQAppShell(
     )
     val settingsHeaderVisible = detailRoute == null &&
         !isSearchActive &&
-        (rawScrollBlurFraction < 0.25f || !dockScrollState.folded)
+        rawScrollBlurFraction < 0.25f
     val settingsReveal by animateFloatAsState(
         targetValue = if (settingsHeaderVisible) 1f else 0f,
         label = "settingsHeaderReveal",
@@ -604,6 +642,17 @@ fun AcoustiQAppShell(
                                 topInset = statusTopDp,
                                 onRescan = onScanOrGrantAudio,
                                 onOpenDirectoryPicker = { showDirectoryPicker = true },
+                                onImportM3u = {
+                                    m3uPickerLauncher.launch(
+                                        arrayOf(
+                                            "audio/x-mpegurl",
+                                            "application/vnd.apple.mpegurl",
+                                            "audio/mpegurl",
+                                            "text/plain",
+                                            "*/*",
+                                        ),
+                                    )
+                                },
                                 onOpenSystemFiles = onOpenSystemFiles,
                                 onOpenSortSheet = { anchor ->
                                     sortFilterAnchor = anchor
@@ -856,12 +905,15 @@ fun AcoustiQAppShell(
                     onOpenInstallPermission = { controller.updateRepository.openUnknownSourcesSettings() },
                     onOpenCredits = { showCreditsDialog = true },
                     onCopyDiagnostics = {
+                        val sp = signalPathForSettings
                         val diag = buildString {
                             appendLine("AcoustiQ v${verInfo.versionName} (${verInfo.versionCode})")
                             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
                             appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
                             appendLine("Output: $routeLabel")
+                            appendLine("Signal: ${sp.verdict.name} · ${sp.driverLabel} (${sp.outputRateHz}Hz/${sp.outputBitDepth}b, hwVol=${sp.hardwareVolumeActive})")
                             appendLine("Tracks: ${tracks.size} (${tracks.count { it.format.isLossless }} lossless)")
+                            append(DebugLogBuffer.formatSection())
                         }
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("AcoustiQ Diagnostics", diag))
@@ -1024,10 +1076,15 @@ fun AcoustiQAppShell(
                 onRescanFolder = onScanOrGrantAudio,
                 onImportM3u = { m3uFile ->
                     scope.launch {
-                        val (plId, _) = controller.libraryRepository.importM3uFile(m3uFile)
-                        selectedTab = AcoustiQTab.LIBRARY
-                        librarySubTab = LibrarySubTab.PLAYLISTS
-                        detailRoute = LibraryDetailRoute.PlaylistDetail(plId)
+                        val (plId, matchedCount) = controller.libraryRepository.importM3uFile(m3uFile)
+                        if (plId > 0L && matchedCount > 0) {
+                            Toast.makeText(context, "Imported $matchedCount tracks", Toast.LENGTH_SHORT).show()
+                            selectedTab = AcoustiQTab.LIBRARY
+                            librarySubTab = LibrarySubTab.PLAYLISTS
+                            detailRoute = LibraryDetailRoute.PlaylistDetail(plId)
+                        } else {
+                            Toast.makeText(context, "No matching library tracks found in playlist", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 },
                 onOpenSystemFiles = onOpenSystemFiles,

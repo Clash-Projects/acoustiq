@@ -33,6 +33,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
     private val configLock = Any()
     private val stateLock = Any()
     private val pcmLock = Object()
+    private val volumeLock = Object()
 
     private val usbAudio = UsbAudioDevice.getInstance(appContext)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -42,7 +43,10 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
     private var featureVolume: UacFeatureVolume? = null
     private var resampler: Resampler? = null
     private var writer: Thread? = null
+    private var volumeWorker: Thread? = null
     private var volumeReceiverRegistered = false
+    private var pendingHwVolume = Float.NaN
+    @Volatile private var volumeWorkerStop = false
 
     private val pcmQueue = ArrayDeque<QueuedPcm>()
     private val spareFloats = ArrayDeque<FloatArray>()
@@ -240,6 +244,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
             paused = false
 
             synchronized(stateLock) {
+                startVolumeWorkerLocked()
                 ensureVolumeObserverLocked()
                 listeningGain = listeningGainForDac()
                 lastAppliedListening = Float.NaN
@@ -253,6 +258,11 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
                 TAG,
                 "Started decent USB: ${usbDevice.productName} rate=${effectiveRate}Hz " +
                     "wireBits=$wireBits reported=$reported clockMatched=$clockMatched hwVol=$hardwareVolume",
+            )
+            DebugLogBuffer.record(
+                TAG,
+                "open ${usbDevice.productName ?: "USB DAC"} rate=${effectiveRate}Hz wire=${wireBits}b " +
+                    "reported=$reported clock=$clockMatched hwVol=$hardwareVolume resampled=$isResampled",
             )
             startWriterLocked(created)
             return true
@@ -347,12 +357,14 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
             pcmLock.notifyAll()
         }
         try {
-            writer?.join()
+            // Bounded join prevents UI/session deadlock if a USB URB stalls.
+            writer?.join(WRITER_JOIN_TIMEOUT_MS)
         } catch (_: InterruptedException) {}
         writer = null
     }
 
     private fun writeLoop(target: UsbAudioStream) {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
         while (!writerStop) {
             val next = synchronized(pcmLock) {
                 if (!writerStop && !flushRequested && (paused || pcmQueue.isEmpty())) {
@@ -465,15 +477,73 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         }
     }
 
+    private fun startVolumeWorkerLocked() {
+        stopVolumeWorkerLocked()
+        volumeWorkerStop = false
+        pendingHwVolume = Float.NaN
+        val thread = Thread({ volumeWorkerLoop() }, "AcoustiQUsbVol")
+        thread.isDaemon = true
+        volumeWorker = thread
+        thread.start()
+    }
+
+    private fun stopVolumeWorkerLocked() {
+        volumeWorkerStop = true
+        synchronized(volumeLock) {
+            pendingHwVolume = Float.NaN
+            volumeLock.notifyAll()
+        }
+        val worker = volumeWorker
+        volumeWorker = null
+        if (worker != null && worker !== Thread.currentThread()) {
+            try {
+                worker.join(VOLUME_WORKER_JOIN_TIMEOUT_MS)
+            } catch (_: InterruptedException) {}
+        }
+    }
+
+    private fun volumeWorkerLoop() {
+        while (!volumeWorkerStop) {
+            val target = synchronized(volumeLock) {
+                while (!volumeWorkerStop && !pendingHwVolume.isFinite()) {
+                    try {
+                        volumeLock.wait()
+                    } catch (_: InterruptedException) {
+                        return
+                    }
+                }
+                if (volumeWorkerStop) return
+                val next = pendingHwVolume
+                pendingHwVolume = Float.NaN
+                next
+            }
+            if (!active || !hardwareVolume) continue
+            val fv = featureVolume ?: continue
+            // Run blocking USB controlTransfer off the UI thread and outside stateLock.
+            val ok = runCatching { fv.setNormalized(target) }.getOrDefault(false)
+            if (!ok && active) {
+                hardwareVolume = false
+                softwareGainValue = UacFeatureVolume.perceptualLinearGain(listeningGain.coerceIn(0f, 1f))
+                DebugLogBuffer.logAndRecord(TAG, "SET_CUR failed; falling back to software gain")
+            }
+        }
+    }
+
     private fun applyVolumeLocked() {
         val listening = listeningGain.coerceIn(0f, 1f)
         val unchanged = lastAppliedListening.isFinite() && abs(listening - lastAppliedListening) < 1e-4f
         lastAppliedListening = listening
-        if (hardwareVolume && !unchanged && featureVolume?.setNormalized(listening) != true) {
-            hardwareVolume = false
-            Log.w(TAG, "Feature Unit SET_CUR failed; falling back to perceptual software gain")
+        if (hardwareVolume) {
+            softwareGainValue = 1f
+            if (!unchanged) {
+                synchronized(volumeLock) {
+                    pendingHwVolume = listening
+                    volumeLock.notifyAll()
+                }
+            }
+        } else {
+            softwareGainValue = UacFeatureVolume.perceptualLinearGain(listening)
         }
-        softwareGainValue = if (hardwareVolume) 1f else UacFeatureVolume.perceptualLinearGain(listening)
     }
 
     private fun ensureVolumeObserverLocked() {
@@ -503,15 +573,13 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
             }
         }
         if (max <= 0) return null
-        val now = SystemClock.elapsedRealtime()
-        val vol = explicitVol ?: if (now - lastStreamGainReadMs < 1500L) {
-            kotlin.math.round(lastKnownStreamGain * max).toInt()
-        } else {
-            lastStreamGainReadMs = now
-            runCatching { manager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(max)
-        }
+        // Query live STREAM_MUSIC when no extra is present so rapid volume presses never hit a stale cache.
+        val vol = explicitVol ?: runCatching {
+            manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        }.getOrDefault(max)
         val gain = vol.coerceIn(0, max).toFloat() / max
         lastKnownStreamGain = gain
+        lastStreamGainReadMs = SystemClock.elapsedRealtime()
         return gain
     }
 
@@ -541,10 +609,13 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
     }
 
     private fun closeInternal() {
+        active = false
+        paused = false
         val running = stream
         // Stop native stream first so blocked URB writes return, then join writer, then drain/release.
         runCatching { running?.stop() }
         stopWriterLocked()
+        stopVolumeWorkerLocked()
         if (running != null) {
             runCatching { running.drainUrbs() }
             runCatching { running.release() }
@@ -552,8 +623,6 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         stream = null
         runCatching { usbAudio.closeDevice() }
         synchronized(stateLock) {
-            active = false
-            paused = false
             featureVolume = null
             hardwareVolume = false
             clockMatched = false
@@ -587,6 +656,8 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         private const val MAX_SPARE_CHUNKS = 4
         private const val ATTACH_MAX_PIN_GAIN = 0.999f
         private const val MIN_REMEMBERED_GAIN = 0.01f
+        private const val WRITER_JOIN_TIMEOUT_MS = 400L
+        private const val VOLUME_WORKER_JOIN_TIMEOUT_MS = 250L
         private val FLUSH_MARKER = QueuedPcm(null, null, -1, 0)
         private val IDLE_MARKER = QueuedPcm(null, null, -2, 0)
 

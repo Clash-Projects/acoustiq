@@ -68,11 +68,32 @@ class PlaybackService : Service() {
     private lateinit var notificationManager: PlaybackNotificationManager
     private lateinit var mediaSession: MediaSessionCompat
 
+    private data class NotificationKey(
+        val trackId: Long?,
+        val title: String?,
+        val isLiked: Boolean,
+        val isPlaying: Boolean,
+        val isPaused: Boolean,
+        val signalBadge: String,
+        val repeatMode: RepeatMode,
+        val hasArtwork: Boolean,
+    )
+
+    private data class MediaSessionKey(
+        val stateCode: Int,
+        val isLiked: Boolean,
+        val repeatMode: RepeatMode,
+        val seekGeneration: Long,
+        val speed: Float,
+    )
+
     private var wakeLock: PowerManager.WakeLock? = null
     private var noisyRegistered = false
     private var inForeground = false
     private var lastMetadataTrackId: Long = Long.MIN_VALUE
     private var currentArtwork: Bitmap? = null
+    private var lastNotificationKey: NotificationKey? = null
+    private var lastMediaSessionKey: MediaSessionKey? = null
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -149,7 +170,11 @@ class PlaybackService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val snap = controller.snapshot.value
-        if (!snap.isPlaying) {
+        val keepPlaying = controller.appSettings.state.value.keepPlayingWhenClosed
+        if (!keepPlaying || !snap.isPlaying) {
+            if (!keepPlaying && snap.isPlaying) {
+                controller.stopPlayback()
+            }
             stopForegroundCompat(removeNotification = true)
             stopSelf()
         }
@@ -202,29 +227,40 @@ class PlaybackService : Service() {
         }
         val speed = if (snap.isPlaying && !snap.isPaused) 1.0f else 0.0f
         val isLiked = track?.isLiked == true
-        val stateBuilder = PlaybackStateCompat.Builder()
-            .setActions(SUPPORTED_ACTIONS)
-            .setState(stateCode, snap.positionMs.coerceAtLeast(0L), speed)
-            .addCustomAction(
-                PlaybackNotificationManager.ACTION_TOGGLE_LIKE,
-                if (isLiked) "Unlike" else "Like",
-                if (isLiked) com.clashprojects.acoustiq.R.drawable.ic_media_heart_filled
-                else com.clashprojects.acoustiq.R.drawable.ic_media_heart_outline,
-            )
-            .addCustomAction(
-                PlaybackNotificationManager.ACTION_CYCLE_REPEAT,
-                when (repeatMode) {
-                    RepeatMode.OFF -> "Repeat Off"
-                    RepeatMode.ALL -> "Repeat All"
-                    RepeatMode.ONE -> "Repeat One"
-                },
-                when (repeatMode) {
-                    RepeatMode.OFF -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat_off
-                    RepeatMode.ALL -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat
-                    RepeatMode.ONE -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat_one
-                },
-            )
-        mediaSession.setPlaybackState(stateBuilder.build())
+        val sessionKey = MediaSessionKey(
+            stateCode = stateCode,
+            isLiked = isLiked,
+            repeatMode = repeatMode,
+            seekGeneration = snap.seekGeneration,
+            speed = speed,
+        )
+        // Android interpolates playback position from speed; only push state on real changes or seeks.
+        if (sessionKey != lastMediaSessionKey) {
+            lastMediaSessionKey = sessionKey
+            val stateBuilder = PlaybackStateCompat.Builder()
+                .setActions(SUPPORTED_ACTIONS)
+                .setState(stateCode, snap.positionMs.coerceAtLeast(0L), speed)
+                .addCustomAction(
+                    PlaybackNotificationManager.ACTION_TOGGLE_LIKE,
+                    if (isLiked) "Unlike" else "Like",
+                    if (isLiked) com.clashprojects.acoustiq.R.drawable.ic_media_heart_filled
+                    else com.clashprojects.acoustiq.R.drawable.ic_media_heart_outline,
+                )
+                .addCustomAction(
+                    PlaybackNotificationManager.ACTION_CYCLE_REPEAT,
+                    when (repeatMode) {
+                        RepeatMode.OFF -> "Repeat Off"
+                        RepeatMode.ALL -> "Repeat All"
+                        RepeatMode.ONE -> "Repeat One"
+                    },
+                    when (repeatMode) {
+                        RepeatMode.OFF -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat_off
+                        RepeatMode.ALL -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat
+                        RepeatMode.ONE -> com.clashprojects.acoustiq.R.drawable.ic_media_repeat_one
+                    },
+                )
+            mediaSession.setPlaybackState(stateBuilder.build())
+        }
         mediaSession.isActive = snap.isPlaying || snap.isPaused
 
         if (track != null && track.id != lastMetadataTrackId) {
@@ -237,13 +273,25 @@ class PlaybackService : Service() {
                     currentArtwork = loaded
                     val latestSnap = controller.snapshot.value
                     publishMetadata(track, loaded, latestSnap.durationMs)
+                    val badge = formatSignalBadge(controller.signalPath.value)
+                    val rep = controller.queueState.value.repeatMode
+                    lastNotificationKey = NotificationKey(
+                        trackId = track.id,
+                        title = track.title,
+                        isLiked = track.isLiked,
+                        isPlaying = latestSnap.isPlaying,
+                        isPaused = latestSnap.isPaused,
+                        signalBadge = badge,
+                        repeatMode = rep,
+                        hasArtwork = loaded != null,
+                    )
                     val notification = notificationManager.buildNotification(
                         sessionToken = mediaSession.sessionToken,
                         track = track,
                         artwork = loaded,
                         isPlaying = latestSnap.isPlaying,
-                        signalBadge = formatSignalBadge(controller.signalPath.value),
-                        repeatMode = controller.queueState.value.repeatMode,
+                        signalBadge = badge,
+                        repeatMode = rep,
                     )
                     if (latestSnap.isPlaying) {
                         promoteToForeground(notification)
@@ -283,39 +331,58 @@ class PlaybackService : Service() {
         repeatMode: RepeatMode,
     ) {
         val badge = formatSignalBadge(signal)
+        val notifKey = NotificationKey(
+            trackId = track?.id,
+            title = track?.title,
+            isLiked = track?.isLiked == true,
+            isPlaying = snap.isPlaying,
+            isPaused = snap.isPaused,
+            signalBadge = badge,
+            repeatMode = repeatMode,
+            hasArtwork = currentArtwork != null,
+        )
         when {
             snap.isPaused && track != null -> {
                 unregisterNoisyReceiver()
                 releaseWakeLock()
                 stopForegroundCompat(removeNotification = false)
-                val notification = notificationManager.buildNotification(
-                    sessionToken = mediaSession.sessionToken,
-                    track = track,
-                    artwork = currentArtwork,
-                    isPlaying = false,
-                    signalBadge = badge,
-                    repeatMode = repeatMode,
-                )
-                notificationManager.updateNotification(notification)
+                if (notifKey != lastNotificationKey) {
+                    lastNotificationKey = notifKey
+                    val notification = notificationManager.buildNotification(
+                        sessionToken = mediaSession.sessionToken,
+                        track = track,
+                        artwork = currentArtwork,
+                        isPlaying = false,
+                        signalBadge = badge,
+                        repeatMode = repeatMode,
+                    )
+                    notificationManager.updateNotification(notification)
+                }
             }
 
             snap.isPlaying -> {
                 registerNoisyReceiver()
                 acquireWakeLock()
-                val notification = notificationManager.buildNotification(
-                    sessionToken = mediaSession.sessionToken,
-                    track = track,
-                    artwork = currentArtwork,
-                    isPlaying = true,
-                    signalBadge = badge,
-                    repeatMode = repeatMode,
-                )
-                promoteToForeground(notification)
+                // Skip redundant startForeground/notify calls on every 180ms position tick.
+                if (notifKey != lastNotificationKey || !inForeground) {
+                    lastNotificationKey = notifKey
+                    val notification = notificationManager.buildNotification(
+                        sessionToken = mediaSession.sessionToken,
+                        track = track,
+                        artwork = currentArtwork,
+                        isPlaying = true,
+                        signalBadge = badge,
+                        repeatMode = repeatMode,
+                    )
+                    promoteToForeground(notification)
+                }
             }
 
             else -> {
                 unregisterNoisyReceiver()
                 releaseWakeLock()
+                lastNotificationKey = null
+                lastMediaSessionKey = null
                 if (inForeground) {
                     stopForegroundCompat(removeNotification = true)
                     stopSelf()

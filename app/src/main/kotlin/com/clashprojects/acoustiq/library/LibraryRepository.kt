@@ -170,6 +170,12 @@ class LibraryRepository private constructor(context: Context) {
     suspend fun importM3uFile(file: File, playlistName: String? = null): Pair<Long, Int> =
         playlistRepo.importM3uFile(file, playlistName)
 
+    suspend fun importM3uContent(
+        content: String,
+        baseDir: String?,
+        playlistName: String,
+    ): Pair<Long, Int> = playlistRepo.importM3uContent(content, baseDir, playlistName)
+
     companion object {
         @Volatile
         private var instance: LibraryRepository? = null
