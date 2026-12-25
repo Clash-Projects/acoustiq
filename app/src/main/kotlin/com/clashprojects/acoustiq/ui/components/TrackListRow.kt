@@ -1,25 +1,22 @@
 package com.clashprojects.acoustiq.ui.components
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,32 +39,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.isHiRes
 import com.clashprojects.acoustiq.ui.chrome.formatTimeMmSs
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * Uniform flat zero-blur list row obeying ui-invariants.md Section 3:
- * - Zero BackdropFilter inside scrolling lists
- * - Max 4 visual elements: 46dp squircle art, Title + 1-line Subtitle, single mono token, compact menu
- * - Strict single-line ellipsis truncation and hairline separator
+ * The one track row of the app (ui-invariants.md, section 3): flat, one height, single-line text.
+ * [leadingNumber] replaces the cover on album pages, where every row would repeat the same one.
+ * On phones the format shows only when it differs from plain lossless.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -81,50 +79,36 @@ fun TrackListRow(
     onHoldOptions: (() -> Unit)? = null,
     showDivider: Boolean = true,
     modifier: Modifier = Modifier,
+    leadingNumber: Int? = null,
+    subtitle: String = "${track.artist} · ${track.album}",
 ) {
     val colors = LocalAcoustiQColors.current
     val widthClass = LocalWindowWidthClass.current
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val imageLoader = remember(context) { TrackArtworkLoader.get(context) }
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
     var menuAnchorBounds by remember { mutableStateOf<Rect?>(null) }
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.985f else 1f,
-        animationSpec = tween(durationMillis = 120),
-        label = "trackRowScale",
-    )
-
     val showDetailedSpecs = widthClass.isTabletOrWide
-    val specChipLabel = remember(track.id, track.format, track.sampleRate, track.bitDepth, track.bitrateKbps, showDetailedSpecs) {
-        if (!showDetailedSpecs) {
-            track.format.label
-        } else {
-            when {
-                track.format.isLossless && track.sampleRate > 0 -> {
-                    val bits = if (track.bitDepth > 0) track.bitDepth else 16
-                    "${track.format.label} $bits/${track.sampleRate / 1000}k"
-                }
-                !track.format.isLossless && track.bitrateKbps > 0 ->
-                    "${track.format.label} ${track.bitrateKbps}k"
-                else -> track.format.label
-            }
+    val isHiRes = track.isHiRes
+    val specChipLabel = remember(track, showDetailedSpecs) {
+        val lossless = track.format.isLossless
+        when {
+            lossless && !showDetailedSpecs ->
+                if (isHiRes) "${track.bitDepth.coerceAtLeast(16)}/${track.sampleRate / 1000}k" else null
+            lossless && track.sampleRate > 0 ->
+                "${track.format.label} ${track.bitDepth.coerceAtLeast(16)}/${track.sampleRate / 1000}k"
+            showDetailedSpecs && track.bitrateKbps > 0 -> "${track.format.label} ${track.bitrateKbps}k"
+            else -> track.format.label
         }
     }
     val durationLabel = remember(track.id, track.durationMs) {
         if (track.durationMs > 0L) formatTimeMmSs(track.durationMs) else ""
     }
-    val isHiResSpec = track.format.isLossless && (track.bitDepth > 16 || track.sampleRate > 48_000)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            },
+            .pressScale(interactionSource, pressedScale = 0.985f),
     ) {
         val holdAction = onHoldOptions ?: onOptionsClick
         Row(
@@ -155,40 +139,42 @@ fun TrackListRow(
                         }
                     },
                 )
-                .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surfaceElevated),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
-                AsyncImage(
-                    model = track.toArtworkModel(),
-                    imageLoader = imageLoader,
-                    contentDescription = track.album,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (isCurrentTrack) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ActivePlayingBars(
-                            color = colors.accent,
-                            isAnimating = isPlaying,
+            if (leadingNumber != null) {
+                Box(modifier = Modifier.size(width = 28.dp, height = 46.dp), contentAlignment = Alignment.CenterStart) {
+                    if (isCurrentTrack) {
+                        ActivePlayingBars(color = colors.accent, isAnimating = isPlaying)
+                    } else {
+                        Text(
+                            text = leadingNumber.toString(),
+                            style = AcoustiQTypography.MonoBadge.copy(fontSize = 14.sp),
+                            color = colors.textSecondary,
+                            maxLines = 1,
                         )
+                    }
+                }
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    CoverArt(
+                        model = track.toArtworkModel(),
+                        contentDescription = null,
+                        shape = RoundedCornerShape(10.dp),
+                        fallbackIcon = Icons.Rounded.MusicNote,
+                        modifier = Modifier.size(46.dp),
+                    )
+                    if (isCurrentTrack) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.5f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // The scrim is dark in every theme, so the bars cannot use a light theme's dark accent.
+                            ActivePlayingBars(color = Color.White, isAnimating = isPlaying)
+                        }
                     }
                 }
             }
@@ -207,7 +193,7 @@ fun TrackListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${track.artist} · ${track.album}",
+                    text = subtitle,
                     style = AcoustiQTypography.RowSubtitle,
                     color = colors.textSecondary,
                     maxLines = 1,
@@ -220,17 +206,19 @@ fun TrackListRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = specChipLabel,
-                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 10.5.sp),
-                    color = if (isHiResSpec) colors.textPrimary.copy(alpha = 0.88f) else colors.textSecondary,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.surfaceElevated)
-                        .border(0.5.dp, colors.hairline, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                if (specChipLabel != null) {
+                    Text(
+                        text = specChipLabel,
+                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 10.5.sp),
+                        color = if (isHiRes) colors.textPrimary.copy(alpha = 0.88f) else colors.textSecondary,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.surfaceElevated)
+                            .border(0.5.dp, colors.hairline, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
                 if (durationLabel.isNotEmpty()) {
                     Text(
                         text = durationLabel,
@@ -269,7 +257,7 @@ fun TrackListRow(
 
         if (showDivider) {
             HorizontalDivider(
-                modifier = Modifier.padding(start = 74.dp),
+                modifier = Modifier.padding(start = if (leadingNumber != null) 60.dp else 78.dp, end = 20.dp),
                 color = colors.hairline,
                 thickness = 0.5.dp,
             )
@@ -277,50 +265,37 @@ fun TrackListRow(
     }
 }
 
+/** Three bars that dance while music plays and rest while it is paused. */
 @Composable
-private fun ActivePlayingBars(
+internal fun ActivePlayingBars(
     color: Color,
     isAnimating: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    if (!isAnimating) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Box(Modifier.width(3.dp).height(8.dp).background(color, RoundedCornerShape(1.5.dp)))
-            Box(Modifier.width(3.dp).height(14.dp).background(color, RoundedCornerShape(1.5.dp)))
-            Box(Modifier.width(3.dp).height(10.dp).background(color, RoundedCornerShape(1.5.dp)))
-        }
-        return
+    val phase = if (isAnimating) {
+        rememberInfiniteTransition(label = "playingBars").animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * PI.toFloat(),
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+            label = "phase",
+        )
+    } else {
+        null
     }
-
-    val transition = rememberInfiniteTransition(label = "playingBars")
-    val bar1 by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bar1",
-    )
-    val bar2 by transition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bar2",
-    )
-    val bar3 by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(500, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bar3",
-    )
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
-        modifier = Modifier.height(16.dp),
-    ) {
-        Box(Modifier.width(3.dp).height((16 * bar1).dp).background(color, RoundedCornerShape(1.5.dp)))
-        Box(Modifier.width(3.dp).height((16 * bar2).dp).background(color, RoundedCornerShape(1.5.dp)))
-        Box(Modifier.width(3.dp).height((16 * bar3).dp).background(color, RoundedCornerShape(1.5.dp)))
+    Canvas(modifier = modifier.size(width = 15.dp, height = 16.dp)) {
+        val barWidth = 3.5.dp.toPx()
+        val gap = (size.width - 3 * barWidth) / 2f
+        for (bar in 0..2) {
+            // Whole multiples of the phase, so the loop has no visible seam.
+            val level = phase?.let { 0.62f + 0.36f * sin(it.value * (bar + 1) + bar * 2.1f) }
+                ?: floatArrayOf(0.5f, 0.85f, 0.62f)[bar]
+            val height = size.height * level
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(bar * (barWidth + gap), size.height - height),
+                size = Size(barWidth, height),
+                cornerRadius = CornerRadius(barWidth / 2f),
+            )
+        }
     }
 }
