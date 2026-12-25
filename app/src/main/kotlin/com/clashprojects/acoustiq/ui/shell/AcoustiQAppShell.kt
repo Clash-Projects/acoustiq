@@ -241,10 +241,11 @@ fun AcoustiQAppShell(
         if (excludedFolders.isEmpty()) {
             allTracks
         } else {
-            // Match exact parent folder so toggling /Download never hides or includes /Download/LastWave.
             allTracks.filter { track ->
-                val parent = java.io.File(track.filePath).parent?.trimEnd('/') ?: "/"
-                parent !in excludedFolders
+                !com.clashprojects.acoustiq.settings.AppSettingsPreferences.isPathExcluded(
+                    track.filePath,
+                    excludedFolders,
+                )
             }
         }
     }

@@ -117,5 +117,12 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_SKIPPED_TAG = "skipped_update_tag"
         private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
+
+        /** Matches exact parent folder so excluding `/Download` never hides `/Download/LastWave`. */
+        fun isPathExcluded(filePath: String, excludedFolders: Set<String>): Boolean {
+            if (excludedFolders.isEmpty()) return false
+            val parent = java.io.File(filePath).parent?.trimEnd('/') ?: "/"
+            return parent in excludedFolders
+        }
     }
 }
