@@ -97,7 +97,9 @@ class PlaybackService : Service() {
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY &&
+                controller.appSettings.state.value.pauseWhenUnplugged
+            ) {
                 Log.i(TAG, "Audio becoming noisy (headphone/BT disconnect) — pausing playback")
                 controller.pausePlayback(fromUser = true)
             }
@@ -470,7 +472,8 @@ class PlaybackService : Service() {
 
     private val sessionCallback = object : MediaSessionCompat.Callback() {
         override fun onPlay() {
-            controller.togglePlayPause()
+            // Cars and watches resend play while audio is running; toggling would pause it.
+            if (!controller.snapshot.value.isPlaying) controller.resumePlayback()
         }
 
         override fun onPause() {

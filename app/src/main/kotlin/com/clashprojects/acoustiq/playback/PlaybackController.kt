@@ -41,6 +41,7 @@ class PlaybackController private constructor(context: Context) {
         private const val POSITION_SAVE_INTERVAL_MS = 5000L
         private const val COUNTED_PLAY_MS = 30_000L
         private const val SKIP_THRESHOLD_MS = 20_000L
+        private const val MAX_CONSECUTIVE_FAILURES = 4
         const val SLEEP_FADE_WINDOW_MS = 4_000L
 
         internal fun computeSleepFadeGain(remainingMs: Long, fadeWindowMs: Long = SLEEP_FADE_WINDOW_MS): Float {
@@ -88,12 +89,10 @@ class PlaybackController private constructor(context: Context) {
     private val _currentTrack = MutableStateFlow<AudioTrack?>(null)
     val currentTrack: StateFlow<AudioTrack?> = _currentTrack.asStateFlow()
 
-    @Volatile
-    private var activeTrackStartElapsedMs = 0L
-    @Volatile
-    private var accumulatedListenDeltaMs = 0L
-    @Volatile
+    // Main thread only, like everything else that touches the listening stats.
+    private val listenClock = ListenClock(SystemClock::elapsedRealtime)
     private var currentPlayCountIncremented = false
+    private var consecutiveFailures = 0
 
     private val _pendingRestorePositionMs = MutableStateFlow(0L)
     val pendingRestorePositionMs: StateFlow<Long> = _pendingRestorePositionMs.asStateFlow()
@@ -126,10 +125,12 @@ class PlaybackController private constructor(context: Context) {
 
     init {
         audioEngine.startMonitoring()
-        libraryWatcher.start()
         scope.launch {
             appSettings.state.collect { s ->
                 audioEngine.usbHardwareVolumeEnabled = s.hardwareVolumeKeysEnabled
+                audioEngine.usbDirectEnabled = s.usbDirectEnabled
+                audioEngine.pauseWhenUnplugged = s.pauseWhenUnplugged
+                if (s.autoWatchFolders) libraryWatcher.start() else libraryWatcher.stop()
             }
         }
         observeDspSettings()
@@ -163,7 +164,7 @@ class PlaybackController private constructor(context: Context) {
                 }
                 if (hasAttemptedRestore || tracks.isEmpty()) return@collect
                 hasAttemptedRestore = true
-                restoreSavedQueue(tracks)
+                if (appSettings.state.value.restoreQueueOnOpen) restoreSavedQueue(tracks)
             }
         }
     }
@@ -171,6 +172,7 @@ class PlaybackController private constructor(context: Context) {
     private fun observePlaybackPersistence() {
         scope.launch {
             snapshot.collect { snap ->
+                listenClock.setPlaying(snap.isPlaying)
                 if (snap.isPlaying && periodicSaveJob?.isActive != true) {
                     periodicSaveJob = launch {
                         while (isActive && audioEngine.getPlaybackSnapshot().isPlaying) {
@@ -503,9 +505,9 @@ class PlaybackController private constructor(context: Context) {
 
     private fun flushListenStats(forcePlayCount: Boolean = false) {
         val track = _currentTrack.value ?: return
-        val delta = accumulatedListenDeltaMs
-        accumulatedListenDeltaMs = 0L
-        val shouldCount = !currentPlayCountIncremented && (forcePlayCount || delta >= COUNTED_PLAY_MS)
+        val delta = listenClock.takeUnreported()
+        val shouldCount = !currentPlayCountIncremented &&
+            (forcePlayCount || listenClock.trackTotalMs >= COUNTED_PLAY_MS)
         if (shouldCount) currentPlayCountIncremented = true
         if (delta > 0L || shouldCount) {
             scope.launch {
@@ -518,12 +520,16 @@ class PlaybackController private constructor(context: Context) {
         }
     }
 
-    private fun startTrackInternal(track: AudioTrack, initialPositionMs: Long) {
+    /** Closes the stats of the track that was playing and starts counting for the next one. */
+    private fun beginListenStats() {
         flushListenStats()
-        accumulatedListenDeltaMs = 0L
+        listenClock.startTrack()
         currentPlayCountIncremented = false
-        activeTrackStartElapsedMs = System.currentTimeMillis()
-        _lastError.value = null
+    }
+
+    private fun startTrackInternal(track: AudioTrack, initialPositionMs: Long) {
+        beginListenStats()
+        if (consecutiveFailures == 0) _lastError.value = null
         publishCurrentTrack(track)
         if (!audioFocus.requestFocus()) {
             _lastError.value = "Audio focus denied by system"
@@ -534,13 +540,12 @@ class PlaybackController private constructor(context: Context) {
         audioEngine.startPlayback(
             source = track.toTrackSource(),
             initialPositionMs = initialPositionMs,
-            preferUsb = true,
             onStarted = { result ->
-                result.onFailure { err ->
-                    _lastError.value = err.message ?: "Playback failed"
-                }
-                scheduleGaplessNext()
-                persistQueueStateAsync()
+                result.onSuccess {
+                    consecutiveFailures = 0
+                    scheduleGaplessNext()
+                    persistQueueStateAsync()
+                }.onFailure(::handlePlaybackFailure)
             },
             onCompleted = {
                 scope.launch {
@@ -550,15 +555,27 @@ class PlaybackController private constructor(context: Context) {
         )
     }
 
-    private fun handleNaturalCompletion() {
-        val finished = _currentTrack.value
-        if (finished != null) {
-            accumulatedListenDeltaMs = maxOf(
-                accumulatedListenDeltaMs,
-                finished.durationMs.coerceAtLeast(30_000L),
-            )
-            flushListenStats(forcePlayCount = true)
+    /** Reports a track that would not play and moves on, but stops when several fail in a row. */
+    private fun handlePlaybackFailure(error: Throwable) {
+        val title = _currentTrack.value?.title
+        Log.w(TAG, "Playback failed", error)
+        _lastError.value = if (title != null) "Could not play $title" else "Playback failed"
+        consecutiveFailures++
+        val next = if (consecutiveFailures < MAX_CONSECUTIVE_FAILURES) queueManager.next(userSkipped = true) else null
+        if (next != null) {
+            startTrackInternal(next, initialPositionMs = 0L)
+        } else {
+            consecutiveFailures = 0
+            stopPlayback()
         }
+    }
+
+    fun clearLastError() {
+        _lastError.value = null
+    }
+
+    private fun handleNaturalCompletion() {
+        flushListenStats(forcePlayCount = true)
         if (_sleepTimer.value.endOfTrack) {
             _sleepTimer.value = SleepTimerState()
             audioEngine.setOutputGain(1.0f)
@@ -587,19 +604,10 @@ class PlaybackController private constructor(context: Context) {
         val preview = queueManager.state.value.nextTrackPreview()
         audioEngine.setNextTrack(preview?.toTrackSource()) { _ ->
             scope.launch {
-                val finished = _currentTrack.value
-                if (finished != null) {
-                    accumulatedListenDeltaMs = maxOf(
-                        accumulatedListenDeltaMs,
-                        finished.durationMs.coerceAtLeast(30_000L),
-                    )
-                    flushListenStats(forcePlayCount = true)
-                }
+                flushListenStats(forcePlayCount = true)
                 val advanced = queueManager.next(userSkipped = false)
                 if (advanced != null) {
-                    accumulatedListenDeltaMs = 0L
-                    currentPlayCountIncremented = false
-                    activeTrackStartElapsedMs = System.currentTimeMillis()
+                    beginListenStats()
                     publishCurrentTrack(advanced)
                     scheduleGaplessNext()
                     persistQueueStateAsync(positionOverrideMs = 0L)
@@ -646,10 +654,7 @@ class PlaybackController private constructor(context: Context) {
         val q = queueManager.state.value
         if (q.items.isEmpty()) return
         val snap = audioEngine.getPlaybackSnapshot()
-        if (snap.isPlaying) {
-            accumulatedListenDeltaMs += POSITION_SAVE_INTERVAL_MS
-            flushListenStats()
-        }
+        if (snap.isPlaying) flushListenStats()
         val pos = positionOverrideMs
             ?: if (snap.isPlaying || snap.isPaused) snap.positionMs else _pendingRestorePositionMs.value
 
