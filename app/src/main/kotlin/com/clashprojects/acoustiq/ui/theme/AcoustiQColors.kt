@@ -94,7 +94,7 @@ object AcoustiQPaletteResolver {
                 surfaceElevated = Color(0xFFE9EAEE),
                 chromeFlat = Color(0xFFF7F7F9),
                 glassTint = Color.White.copy(alpha = 0.64f),
-                glassIndicator = Color.Black.copy(alpha = 0.08f),
+                glassIndicator = Color.Black.copy(alpha = 0.14f),
                 flatIndicator = Color.Black.copy(alpha = 0.10f),
                 hairline = Color.Black.copy(alpha = 0.08f),
                 textPrimary = Color(0xFF000000),
