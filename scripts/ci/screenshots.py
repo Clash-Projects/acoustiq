@@ -86,7 +86,7 @@ def walk():
 
     tap("Library")
     shot("library-tracks")
-    if tap("Low Cloud"):
+    if tap("Breakwater"):
         # Paused, because uiautomator cannot read a screen that never stops moving.
         time.sleep(2)
         shell("input keyevent KEYCODE_MEDIA_PAUSE")
@@ -113,7 +113,7 @@ def walk():
         back()
 
     tap("Home")
-    if tap("Open Now Playing|Now Playing.*|Low Cloud"):
+    if tap("Now Playing.*"):
         shot("player", 2)
         if tap("Open Lyrics"):
             shot("player-lyrics", 2)

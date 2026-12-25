@@ -19,8 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -52,7 +52,7 @@ val SmartCollection.icon: ImageVector
     get() = when (this) {
         SmartCollection.MOST_PLAYED -> Icons.Rounded.Repeat
         SmartCollection.RECENTLY_PLAYED -> Icons.Rounded.History
-        SmartCollection.RECENTLY_ADDED -> Icons.Rounded.NewReleases
+        SmartCollection.RECENTLY_ADDED -> Icons.Rounded.LibraryAdd
         SmartCollection.HI_RES -> Icons.Rounded.GraphicEq
         SmartCollection.NEVER_PLAYED -> Icons.Rounded.VisibilityOff
     }
@@ -75,23 +75,23 @@ fun ShortcutTile(
             .clip(RoundedCornerShape(18.dp))
             .background(colors.surface)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(start = 10.dp, end = 12.dp),
+            .padding(start = 10.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(colors.accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(21.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = title,
-                style = AcoustiQTypography.RowTitle,
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

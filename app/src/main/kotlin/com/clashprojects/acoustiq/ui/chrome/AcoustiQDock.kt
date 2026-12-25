@@ -145,7 +145,8 @@ fun AcoustiQBottomChrome(
     val colors = LocalAcoustiQColors.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val isFolded = (autoFoldDock && scrollState.folded) || isSearchActive
+    // The bar folds to make room for the mini-player, so without a track there is nothing to fold for.
+    val isFolded = (autoFoldDock && scrollState.folded && hasActiveTrack) || isSearchActive
 
     val foldProgress by animateFloatAsState(
         targetValue = if (isFolded) 1f else 0f,

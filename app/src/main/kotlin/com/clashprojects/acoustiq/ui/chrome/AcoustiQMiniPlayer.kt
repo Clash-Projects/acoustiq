@@ -56,6 +56,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -259,7 +261,8 @@ fun AcoustiQMiniPlayer(
                 }
                 .chromeSurface(shape = CircleShape, glassMode = glassMode)
                 .clip(CircleShape)
-                .clickable(enabled = !isDismissing, onClick = onOpenNowPlaying)
+                .clickable(enabled = !isDismissing, onClickLabel = "Open player", onClick = onOpenNowPlaying)
+                .semantics { contentDescription = "Now Playing, ${current.title} by ${current.artist}" }
                 .padding(start = 10.dp, end = if (isCompactInline) 6.dp else 8.dp),
             contentAlignment = Alignment.Center,
         ) {
