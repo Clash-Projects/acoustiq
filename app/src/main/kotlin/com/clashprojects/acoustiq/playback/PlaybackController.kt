@@ -98,10 +98,12 @@ class PlaybackController private constructor(context: Context) {
         if (excluded.isEmpty()) tracks
         else tracks.filterNot { AppSettingsPreferences.isPathExcluded(it.filePath, excluded) }
     }
-        .map { tracks -> LibraryCatalog.build(tracks, previous = catalog.value) }
+        .map { tracks -> LibraryCatalog.build(tracks, previous = latestCatalog()) }
         .flowOn(Dispatchers.Default)
         // Nothing to group while no screen or car is looking, such as during playback with the screen off.
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000L), LibraryCatalog.EMPTY)
+
+    private fun latestCatalog(): LibraryCatalog = catalog.value
 
     val activeOutput: StateFlow<ActiveAudioOutput> = usbDacMonitor.activeOutput
     val availableOutputs: StateFlow<List<OutputDeviceOption>> = usbDacMonitor.availableOutputs
@@ -303,6 +305,7 @@ class PlaybackController private constructor(context: Context) {
         if (fromUser) {
             audioFocus.clearTransientPauseFlag()
         }
+        flushListenStats()
         audioEngine.pausePlayback()
         if (_sleepTimer.value.isActive && !_sleepTimer.value.endOfTrack) {
             // Restore unity gain so resuming after a manual pause is never stuck quiet
