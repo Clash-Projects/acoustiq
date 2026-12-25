@@ -195,6 +195,7 @@ fun formatTotalTime(ms: Long): String {
     val minutes = (ms.coerceAtLeast(0L) + 30_000L) / 60_000L
     val hours = minutes / 60L
     return when {
+        ms in 1L until 30_000L -> "Under 1 min"
         hours == 0L -> "$minutes min"
         minutes % 60L == 0L -> "$hours hr"
         else -> "$hours hr ${minutes % 60L} min"

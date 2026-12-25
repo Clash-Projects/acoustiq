@@ -103,10 +103,14 @@ fun HomeScreen(
     val wide = LocalWindowWidthClass.current.isTabletOrWide
     val tileWidth = if (wide) 172.dp else 148.dp
     val feed = catalog.feed
-    val shortcuts = remember(catalog, likedCount) {
-        buildList {
+    val columns = if (wide) 3 else 2
+    val shortcuts = remember(catalog, likedCount, columns) {
+        val all = buildList {
             if (likedCount > 0) {
                 add(Shortcut(Icons.Rounded.Favorite, "Liked Songs", countLabel(likedCount, "track"), onOpenLikedSongs))
+            }
+            if (catalog.stats.listenedMs > 0L) {
+                add(Shortcut(Icons.Rounded.Insights, "Your Stats", formatTotalTime(catalog.stats.listenedMs), onOpenStats))
             }
             for (collection in SmartCollection.entries) {
                 val size = catalog.collections[collection]?.size ?: 0
@@ -114,10 +118,9 @@ fun HomeScreen(
                 if (size == 0 || collection == SmartCollection.NEVER_PLAYED && size == catalog.tracks.size) continue
                 add(Shortcut(collection.icon, collection.label, countLabel(size, "track")) { onOpenCollection(collection) })
             }
-            if (catalog.stats.listenedMs > 0L) {
-                add(Shortcut(Icons.Rounded.Insights, "Your Stats", formatTotalTime(catalog.stats.listenedMs), onOpenStats))
-            }
         }
+        // Whole rows only. What drops off the end is still under Playlists in the library.
+        if (all.size > columns) all.take(all.size / columns * columns) else all
     }
 
     LazyColumn(
@@ -149,7 +152,7 @@ fun HomeScreen(
                 onShuffle = { onPlayTracks(catalog.dailyMix, -1, true) },
             )
         }
-        gridRows(shortcuts, columns = if (wide) 3 else 2, key = { "shortcut_${it.title}" }, spacing = 10.dp) { shortcut, modifier ->
+        gridRows(shortcuts, columns = columns, key = { "shortcut_${it.title}" }, spacing = 10.dp) { shortcut, modifier ->
             ShortcutTile(shortcut.icon, shortcut.title, shortcut.subtitle, shortcut.onClick, modifier)
         }
 
