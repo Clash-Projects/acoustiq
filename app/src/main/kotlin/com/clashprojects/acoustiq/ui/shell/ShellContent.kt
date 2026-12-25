@@ -10,29 +10,45 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
-import com.clashprojects.acoustiq.library.LibraryFormatFilter
-import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
+import com.clashprojects.acoustiq.ui.screens.AlbumsPage
 import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
+import com.clashprojects.acoustiq.ui.screens.ArtistsPage
+import com.clashprojects.acoustiq.ui.screens.EmptyLibrary
 import com.clashprojects.acoustiq.ui.screens.FolderDetailView
+import com.clashprojects.acoustiq.ui.screens.FoldersPage
+import com.clashprojects.acoustiq.ui.screens.GenresPage
 import com.clashprojects.acoustiq.ui.screens.HomeScreen
 import com.clashprojects.acoustiq.ui.screens.LibraryScreen
 import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
-import com.clashprojects.acoustiq.ui.screens.LikedSongsDetailView
 import com.clashprojects.acoustiq.ui.screens.PlaylistDetailView
+import com.clashprojects.acoustiq.ui.screens.PlaylistsPage
+import com.clashprojects.acoustiq.ui.screens.SearchScreen
+import com.clashprojects.acoustiq.ui.screens.StatsScreen
+import com.clashprojects.acoustiq.ui.screens.TrackCollectionView
+import com.clashprojects.acoustiq.ui.screens.TracksPage
+import com.clashprojects.acoustiq.ui.screens.countLabel
+import com.clashprojects.acoustiq.ui.screens.icon
 import kotlinx.coroutines.launch
 
 /** Actions of the shell that need an Android launcher or permission from the activity. */
@@ -75,20 +91,24 @@ internal fun ShellState.ShellContent(
                 onTrackOptions = onTrackOptions,
             )
 
-            ShellPage.Search -> LibraryPage(true, library, currentTrack, isPlaying, hasAudioPermission, topInset, actions, onTrackOptions)
+            ShellPage.Search -> SearchPage(controller, library, currentTrack, isPlaying, topInset, actions, onTrackOptions)
 
             is ShellPage.Tab -> when (shown.tab) {
                 AcoustiQTab.HOME -> HomeScreen(
                     controller = controller,
-                    tracks = library.tracks,
+                    catalog = library.catalog,
+                    likedCount = library.likedTracks.size,
                     listState = homeListState,
                     currentTrack = currentTrack,
                     isPlaying = isPlaying,
                     hasAudioPermission = hasAudioPermission,
                     topInset = topInset,
                     onOpenSignalPath = { showSignalPathModal = true },
-                    onOpenNowPlaying = { showNowPlaying = true },
                     onOpenLikedSongs = { openDetail(LibraryDetailRoute.LikedSongs) },
+                    onOpenDailyMix = { openDetail(LibraryDetailRoute.DailyMix) },
+                    onOpenStats = { openDetail(LibraryDetailRoute.Stats) },
+                    onOpenCollection = { openDetail(LibraryDetailRoute.Collection(it)) },
+                    onOpenGenre = { genre -> openDetail(LibraryDetailRoute.Genre(genre.key)) },
                     onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
                     onAlbumHold = { album -> heldAlbum = album },
                     onScanOrGrant = actions.onScanOrGrantAudio,
@@ -96,7 +116,7 @@ internal fun ShellState.ShellContent(
                     onTrackOptions = onTrackOptions,
                 )
 
-                AcoustiQTab.LIBRARY -> LibraryPage(false, library, currentTrack, isPlaying, hasAudioPermission, topInset, actions, onTrackOptions)
+                AcoustiQTab.LIBRARY -> LibraryPage(library, currentTrack, isPlaying, hasAudioPermission, topInset, actions, onTrackOptions)
 
                 AcoustiQTab.INSPECT -> InspectTabContent(
                     controller = controller,
@@ -146,7 +166,6 @@ private fun AnimatedContentTransitionScope<ShellPage>.pageTransition(): ContentT
 
 @Composable
 private fun ShellState.LibraryPage(
-    search: Boolean,
     library: ShellLibrary,
     currentTrack: AudioTrack?,
     isPlaying: Boolean,
@@ -155,43 +174,128 @@ private fun ShellState.LibraryPage(
     actions: ShellActions,
     onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
-    val shownTracks = remember(library.tracks, searchQuery, search) {
-        if (search) LibraryOrganizer.filterTracks(library.tracks, LibraryFormatFilter.ALL, searchQuery) else library.tracks
-    }
     LibraryScreen(
-        title = if (search) "Search" else "Library",
-        subTab = if (search) LibrarySubTab.TRACKS else librarySubTab,
+        subTab = librarySubTab,
         onSelectSubTab = { librarySubTab = it },
-        tracks = shownTracks,
-        folders = library.folders,
+        listStates = libraryListStates,
+        subtitle = { tab ->
+            when (tab) {
+                LibrarySubTab.TRACKS -> countLabel(library.tracks.size, "track")
+                LibrarySubTab.ALBUMS -> countLabel(library.albums.size, "album")
+                LibrarySubTab.ARTISTS -> countLabel(library.artists.size, "artist")
+                LibrarySubTab.GENRES -> countLabel(library.genres.size, "genre")
+                LibrarySubTab.FOLDERS -> countLabel(library.folders.size, "folder")
+                LibrarySubTab.PLAYLISTS -> countLabel(library.playlists.size, "playlist")
+            }
+        },
+        topInset = topInset,
+    ) { tab, listState, padding ->
+        if (library.tracks.isEmpty() && tab != LibrarySubTab.PLAYLISTS && tab != LibrarySubTab.FOLDERS) {
+            if (library.catalog.isLoaded || !hasAudioPermission) {
+                EmptyLibrary(hasAudioPermission, actions.onScanOrGrantAudio, Modifier.padding(padding))
+            }
+            return@LibraryScreen
+        }
+        when (tab) {
+            LibrarySubTab.TRACKS -> TracksPage(
+                tracks = library.tracks,
+                sortOption = sortOption,
+                sortAscending = sortAscending,
+                formatFilter = formatFilter,
+                listState = listState,
+                padding = padding,
+                currentTrackId = currentTrack?.id,
+                isPlaying = isPlaying,
+                onOpenSortSheet = { anchor ->
+                    sortFilterAnchor = anchor
+                    showSortFilterSheet = true
+                },
+                onPlayTracks = actions.onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+
+            LibrarySubTab.ALBUMS -> AlbumsPage(
+                albums = library.albums,
+                sort = albumSort,
+                onSelectSort = { albumSort = it },
+                listState = listState,
+                padding = padding,
+                onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
+                onAlbumHold = { album -> heldAlbum = album },
+            )
+
+            LibrarySubTab.ARTISTS -> ArtistsPage(
+                artists = library.artists,
+                artistProfiles = library.artistProfiles,
+                listState = listState,
+                padding = padding,
+                onOpenArtist = { artist -> openDetail(LibraryDetailRoute.Artist(artist.key)) },
+                onArtistHold = { artist -> heldArtist = artist },
+            )
+
+            LibrarySubTab.GENRES -> GenresPage(
+                genres = library.genres,
+                listState = listState,
+                padding = padding,
+                onOpenGenre = { genre -> openDetail(LibraryDetailRoute.Genre(genre.key)) },
+            )
+
+            LibrarySubTab.FOLDERS -> FoldersPage(
+                folders = library.folders,
+                listState = listState,
+                padding = padding,
+                onBrowse = { showDirectoryPicker = true },
+                onOpenSystemFiles = actions.onOpenSystemFiles,
+                onRescan = actions.onScanOrGrantAudio,
+                onOpenFolder = { folder -> openDetail(LibraryDetailRoute.Folder(folder.path)) },
+            )
+
+            LibrarySubTab.PLAYLISTS -> PlaylistsPage(
+                playlists = library.playlists,
+                likedTracks = library.likedTracks,
+                collections = library.catalog.collections,
+                listState = listState,
+                padding = padding,
+                onCreatePlaylist = { showCreatePlaylistDialog = true },
+                onImportM3u = actions.onImportM3u,
+                onOpenLikedSongs = { openDetail(LibraryDetailRoute.LikedSongs) },
+                onOpenCollection = { openDetail(LibraryDetailRoute.Collection(it)) },
+                onOpenPlaylist = { playlist -> openDetail(LibraryDetailRoute.PlaylistDetail(playlist.id)) },
+                onPlaylistHold = { playlist -> heldPlaylist = playlist },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShellState.SearchPage(
+    controller: PlaybackController,
+    library: ShellLibrary,
+    currentTrack: AudioTrack?,
+    isPlaying: Boolean,
+    topInset: Dp,
+    actions: ShellActions,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
+) {
+    val settings by controller.appSettings.state.collectAsStateWithLifecycle()
+    SearchScreen(
+        query = searchQuery,
+        onQueryChange = { searchQuery = it },
+        catalog = library.catalog,
         playlists = library.playlists,
         artistProfiles = library.artistProfiles,
-        listState = if (search) searchListState else libraryListStates.getValue(librarySubTab),
-        searchQuery = searchQuery,
-        showSearchInput = search,
-        onSearchQueryChange = { searchQuery = it },
-        sortOption = sortOption,
-        sortAscending = sortAscending,
-        formatFilter = if (search) LibraryFormatFilter.ALL else formatFilter,
+        recentSearches = settings.recentSearches,
+        onRememberSearch = controller.appSettings::addRecentSearch,
+        onClearRecentSearches = { controller.appSettings.clearRecentSearches() },
+        listState = searchListState,
         currentTrackId = currentTrack?.id,
         isPlaying = isPlaying,
-        hasAudioPermission = hasAudioPermission,
         topInset = topInset,
-        onRescan = actions.onScanOrGrantAudio,
-        onOpenDirectoryPicker = { showDirectoryPicker = true },
-        onImportM3u = actions.onImportM3u,
-        onOpenSystemFiles = actions.onOpenSystemFiles,
-        onOpenSortSheet = { anchor ->
-            sortFilterAnchor = anchor
-            showSortFilterSheet = true
-        },
-        onCreatePlaylist = { showCreatePlaylistDialog = true },
-        onOpenLikedSongs = { openDetail(LibraryDetailRoute.LikedSongs) },
         onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
         onAlbumHold = { album -> heldAlbum = album },
         onOpenArtist = { artist -> openDetail(LibraryDetailRoute.Artist(artist.key)) },
         onArtistHold = { artist -> heldArtist = artist },
-        onOpenFolder = { folder -> openDetail(LibraryDetailRoute.Folder(folder.path)) },
+        onOpenGenre = { genre -> openDetail(LibraryDetailRoute.Genre(genre.key)) },
         onOpenPlaylist = { playlist -> openDetail(LibraryDetailRoute.PlaylistDetail(playlist.id)) },
         onPlaylistHold = { playlist -> heldPlaylist = playlist },
         onPlayTracks = actions.onPlayTracks,
@@ -212,14 +316,56 @@ private fun ShellState.DetailPage(
 ) {
     val scope = rememberCoroutineScope()
     val listState = remember(page) { listStateFor(page) }
+    val collection: @Composable (String, List<AudioTrack>, ImageVector, String, String) -> Unit =
+        { title, tracks, icon, emptyTitle, emptyMessage ->
+            TrackCollectionView(
+                title = title,
+                tracks = tracks,
+                emptyTitle = emptyTitle,
+                emptyMessage = emptyMessage,
+                fallbackIcon = icon,
+                listState = listState,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                topInset = topInset,
+                onBack = { goBack() },
+                onPlayTracks = onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+        }
     when (val route = page.route) {
-        LibraryDetailRoute.LikedSongs -> LikedSongsDetailView(
-            tracks = library.likedTracks,
+        LibraryDetailRoute.LikedSongs -> collection(
+            "Liked Songs", library.likedTracks, Icons.Rounded.Favorite,
+            "No liked songs yet", "Tap the heart on a track and it is kept here.",
+        )
+
+        LibraryDetailRoute.DailyMix -> collection(
+            "Daily Mix", library.catalog.dailyMix, Icons.Rounded.Shuffle,
+            "Nothing to mix yet", "Add music to your library first.",
+        )
+
+        is LibraryDetailRoute.Collection -> collection(
+            route.collection.label, library.catalog.collections[route.collection].orEmpty(), route.collection.icon,
+            "No tracks here yet", "This list fills by itself as you listen.",
+        )
+
+        is LibraryDetailRoute.Genre -> {
+            val genre = library.genres.firstOrNull { it.key == route.key } ?: return MissingDetail(route)
+            collection(genre.name, genre.tracks, Icons.Rounded.MusicNote, "", "")
+        }
+
+        LibraryDetailRoute.Stats -> StatsScreen(
+            stats = library.catalog.stats,
+            artistProfiles = library.artistProfiles,
             listState = listState,
             currentTrackId = currentTrackId,
             isPlaying = isPlaying,
             topInset = topInset,
             onBack = { goBack() },
+            onOpenArtist = { artist -> openDetail(LibraryDetailRoute.Artist(artist.key)) },
+            onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
+            onAlbumHold = { album -> heldAlbum = album },
+            onOpenGenre = { genre -> openDetail(LibraryDetailRoute.Genre(genre.key)) },
             onPlayTracks = onPlayTracks,
             onTrackOptions = onTrackOptions,
         )
@@ -233,6 +379,10 @@ private fun ShellState.DetailPage(
                 isPlaying = isPlaying,
                 topInset = topInset,
                 onBack = { goBack() },
+                onOpenArtist = {
+                    val artist = album.tracks.firstNotNullOfOrNull { library.lookup.artistByTrackId[it.id] }
+                    if (artist != null) openDetail(LibraryDetailRoute.Artist(artist.key))
+                },
                 onPlayTracks = onPlayTracks,
                 onTrackOptions = onTrackOptions,
             )
@@ -259,6 +409,7 @@ private fun ShellState.DetailPage(
                     }
                 },
                 onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
+                onAlbumHold = { album -> heldAlbum = album },
                 onPlayTracks = onPlayTracks,
                 onTrackOptions = onTrackOptions,
             )

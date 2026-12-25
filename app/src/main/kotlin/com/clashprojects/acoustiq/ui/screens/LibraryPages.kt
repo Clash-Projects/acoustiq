@@ -1,0 +1,359 @@
+package com.clashprojects.acoustiq.ui.screens
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
+import com.clashprojects.acoustiq.library.AlbumSummary
+import com.clashprojects.acoustiq.library.ArtistProfile
+import com.clashprojects.acoustiq.library.ArtistSummary
+import com.clashprojects.acoustiq.library.AudioFolder
+import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.GenreSummary
+import com.clashprojects.acoustiq.library.LibraryFormatFilter
+import com.clashprojects.acoustiq.library.LibraryOrganizer
+import com.clashprojects.acoustiq.library.LibrarySortOption
+import com.clashprojects.acoustiq.library.Playlist
+import com.clashprojects.acoustiq.library.SmartCollection
+import com.clashprojects.acoustiq.ui.components.CoverTile
+import com.clashprojects.acoustiq.ui.components.FastScroller
+import com.clashprojects.acoustiq.ui.components.PillButton
+import com.clashprojects.acoustiq.ui.components.SectionTitle
+import com.clashprojects.acoustiq.ui.components.TrackListRow
+import com.clashprojects.acoustiq.ui.components.scrollLetter
+import com.clashprojects.acoustiq.ui.components.toArtworkModel
+import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
+import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
+import java.util.Locale
+
+enum class AlbumSort(val label: String, val order: Comparator<AlbumSummary>) {
+    TITLE("Title", compareBy { it.title.lowercase(Locale.getDefault()) }),
+    ARTIST("Artist", compareBy({ it.albumArtist.lowercase(Locale.getDefault()) }, { it.title.lowercase(Locale.getDefault()) })),
+    YEAR("Year", compareByDescending { album -> album.tracks.maxOf { it.year } }),
+    RECENT("Recently Added", compareByDescending { album -> album.tracks.maxOf { it.dateModified } }),
+}
+
+@Composable
+private fun ActionRow(content: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+@Composable
+fun TracksPage(
+    tracks: List<AudioTrack>,
+    sortOption: LibrarySortOption,
+    sortAscending: Boolean,
+    formatFilter: LibraryFormatFilter,
+    listState: LazyListState,
+    padding: PaddingValues,
+    currentTrackId: Long?,
+    isPlaying: Boolean,
+    onOpenSortSheet: (Rect?) -> Unit,
+    onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    var sortAnchor by remember { mutableStateOf<Rect?>(null) }
+    val shown = remember(tracks, sortOption, sortAscending, formatFilter) {
+        LibraryOrganizer.sortTracks(LibraryOrganizer.filterTracks(tracks, formatFilter), sortOption, sortAscending)
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+            item(key = "actions") {
+                ActionRow {
+                    if (shown.isNotEmpty()) {
+                        PillButton("Play", { onPlayTracks(shown, 0, false) }, icon = Icons.Rounded.PlayArrow, filled = true)
+                        PillButton("Shuffle", { onPlayTracks(shown, -1, true) }, icon = Icons.Rounded.Shuffle)
+                    }
+                    val filter = if (formatFilter != LibraryFormatFilter.ALL) " · ${formatFilter.label}" else ""
+                    PillButton(
+                        label = "${sortOption.label} ${if (sortAscending) "↑" else "↓"}$filter",
+                        icon = Icons.Rounded.SwapVert,
+                        onClick = { onOpenSortSheet(sortAnchor) },
+                        modifier = Modifier.onGloballyPositioned { sortAnchor = it.boundsInWindow() },
+                    )
+                }
+            }
+            if (shown.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        text = "No tracks match this filter",
+                        style = AcoustiQTypography.RowSubtitle,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                    )
+                }
+            }
+            itemsIndexed(shown, key = { _, t -> t.id }) { idx, track ->
+                TrackListRow(
+                    track = track,
+                    isCurrentTrack = currentTrackId == track.id,
+                    isPlaying = isPlaying,
+                    onClick = { onPlayTracks(shown, idx, false) },
+                    onAnchoredOptionsClick = { rect -> onTrackOptions(track, rect) },
+                    onHoldOptions = { onTrackOptions(track, null) },
+                    showDivider = idx < shown.lastIndex,
+                )
+            }
+        }
+        FastScroller(
+            listState = listState,
+            label = { index ->
+                val track = shown.getOrNull((index - 1).coerceAtLeast(0))
+                when (sortOption) {
+                    LibrarySortOption.TITLE -> track?.title
+                    LibrarySortOption.ARTIST -> track?.artist
+                    LibrarySortOption.ALBUM -> track?.album
+                    else -> null
+                }?.let(::scrollLetter)
+            },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(padding),
+        )
+    }
+}
+
+@Composable
+fun AlbumsPage(
+    albums: List<AlbumSummary>,
+    sort: AlbumSort,
+    onSelectSort: (AlbumSort) -> Unit,
+    listState: LazyListState,
+    padding: PaddingValues,
+    onOpenAlbum: (AlbumSummary) -> Unit,
+    onAlbumHold: (AlbumSummary) -> Unit,
+) {
+    val columns = LocalWindowWidthClass.current.albumGridColumns
+    val shown = remember(albums, sort) { albums.sortedWith(sort.order) }
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+            item(key = "sort") {
+                ActionRow {
+                    AlbumSort.entries.forEach { option ->
+                        ChoiceChip(option.label, selected = option == sort, onClick = { onSelectSort(option) }, quiet = true)
+                    }
+                }
+            }
+            gridRows(shown, columns, key = { it.key }, spacing = 16.dp) { album, modifier ->
+                CoverTile(
+                    title = album.title,
+                    subtitle = album.albumArtist,
+                    model = album.tracks.firstOrNull()?.toArtworkModel(),
+                    onClick = { onOpenAlbum(album) },
+                    onHold = { onAlbumHold(album) },
+                    modifier = modifier,
+                )
+            }
+        }
+        FastScroller(
+            listState = listState,
+            label = { index ->
+                val album = shown.getOrNull((index - 1).coerceAtLeast(0) * columns)
+                when (sort) {
+                    AlbumSort.TITLE -> album?.title
+                    AlbumSort.ARTIST -> album?.albumArtist
+                    else -> null
+                }?.let(::scrollLetter)
+            },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(padding),
+        )
+    }
+}
+
+@Composable
+fun ArtistsPage(
+    artists: List<ArtistSummary>,
+    artistProfiles: Map<String, ArtistProfile>,
+    listState: LazyListState,
+    padding: PaddingValues,
+    onOpenArtist: (ArtistSummary) -> Unit,
+    onArtistHold: (ArtistSummary) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+            itemsIndexed(artists, key = { _, a -> a.key }) { idx, artist ->
+                LibraryEntryRow(
+                    title = artist.name,
+                    subtitle = "${countLabel(artist.albumCount, "album")} · ${countLabel(artist.trackCount, "track")}",
+                    model = artistImage(artist, artistProfiles[artist.key]),
+                    fallbackIcon = Icons.Rounded.Person,
+                    shape = CircleShape,
+                    onClick = { onOpenArtist(artist) },
+                    onHold = { onArtistHold(artist) },
+                    showDivider = idx < artists.lastIndex,
+                )
+            }
+        }
+        FastScroller(
+            listState = listState,
+            label = { index -> artists.getOrNull(index)?.name?.let(::scrollLetter) },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(padding),
+        )
+    }
+}
+
+@Composable
+fun GenresPage(
+    genres: List<GenreSummary>,
+    listState: LazyListState,
+    padding: PaddingValues,
+    onOpenGenre: (GenreSummary) -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    val columns = LocalWindowWidthClass.current.albumGridColumns
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+        if (genres.isEmpty()) {
+            item(key = "none") {
+                Text(
+                    text = "None of your tracks has a genre tag",
+                    style = AcoustiQTypography.RowSubtitle,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                )
+            }
+        }
+        gridRows(genres, columns, key = { it.key }) { genre, modifier ->
+            GenreTile(genre = genre, onClick = { onOpenGenre(genre) }, modifier = modifier)
+        }
+    }
+}
+
+@Composable
+fun FoldersPage(
+    folders: List<AudioFolder>,
+    listState: LazyListState,
+    padding: PaddingValues,
+    onBrowse: () -> Unit,
+    onOpenSystemFiles: () -> Unit,
+    onRescan: () -> Unit,
+    onOpenFolder: (AudioFolder) -> Unit,
+) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+        item(key = "actions") {
+            ActionRow {
+                PillButton("Browse", onBrowse, icon = Icons.Rounded.FolderOpen)
+                PillButton("System Files", onOpenSystemFiles, icon = Icons.Rounded.FileOpen)
+                PillButton("Rescan", onRescan, icon = Icons.Rounded.Refresh)
+            }
+        }
+        itemsIndexed(folders, key = { _, f -> f.path }) { idx, folder ->
+            FolderRow(folder = folder, onClick = { onOpenFolder(folder) }, showDivider = idx < folders.lastIndex)
+        }
+    }
+}
+
+@Composable
+fun PlaylistsPage(
+    playlists: List<Playlist>,
+    likedTracks: List<AudioTrack>,
+    collections: Map<SmartCollection, List<AudioTrack>>,
+    listState: LazyListState,
+    padding: PaddingValues,
+    onCreatePlaylist: () -> Unit,
+    onImportM3u: () -> Unit,
+    onOpenLikedSongs: () -> Unit,
+    onOpenCollection: (SmartCollection) -> Unit,
+    onOpenPlaylist: (Playlist) -> Unit,
+    onPlaylistHold: (Playlist) -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    val automatic = remember(collections) { SmartCollection.entries.filter { !collections[it].isNullOrEmpty() } }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+        item(key = "actions") {
+            ActionRow {
+                PillButton("New Playlist", onCreatePlaylist, icon = Icons.Rounded.Add, filled = true)
+                PillButton("Import M3U", onImportM3u, icon = Icons.Rounded.FileOpen)
+            }
+        }
+        item(key = "liked") {
+            LibraryEntryRow(
+                title = "Liked Songs",
+                subtitle = countLabel(likedTracks.size, "track"),
+                model = null,
+                fallbackIcon = Icons.Rounded.Favorite,
+                onClick = onOpenLikedSongs,
+                showDivider = playlists.isNotEmpty(),
+            )
+        }
+        itemsIndexed(playlists, key = { _, p -> p.id }) { idx, playlist ->
+            LibraryEntryRow(
+                title = playlist.name,
+                subtitle = countLabel(playlist.trackCount, "track") +
+                    if (playlist.description.isNotBlank()) " · ${playlist.description}" else "",
+                model = playlist.coverUri?.takeIf { it.isNotBlank() },
+                fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                onClick = { onOpenPlaylist(playlist) },
+                onHold = { onPlaylistHold(playlist) },
+                showDivider = idx < playlists.lastIndex,
+            )
+        }
+        if (playlists.isEmpty()) {
+            item(key = "none") {
+                Text(
+                    text = "Playlists you make appear here",
+                    style = AcoustiQTypography.RowSubtitle,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+        }
+        if (automatic.isNotEmpty()) {
+            item(key = "automatic") { SectionTitle(title = "Automatic Lists") }
+            itemsIndexed(automatic, key = { _, c -> c }) { idx, collection ->
+                LibraryEntryRow(
+                    title = collection.label,
+                    subtitle = countLabel(collections[collection].orEmpty().size, "track"),
+                    model = null,
+                    fallbackIcon = collection.icon,
+                    onClick = { onOpenCollection(collection) },
+                    showDivider = idx < automatic.lastIndex,
+                )
+            }
+        }
+    }
+}

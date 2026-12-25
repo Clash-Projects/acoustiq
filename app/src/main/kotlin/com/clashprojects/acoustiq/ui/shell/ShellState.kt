@@ -16,11 +16,13 @@ import com.clashprojects.acoustiq.library.ArtistSummary
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.LibraryFormatFilter
-import com.clashprojects.acoustiq.library.LibraryLookupIndex
+import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
+import com.clashprojects.acoustiq.library.SmartCollection
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.DockScrollState
+import com.clashprojects.acoustiq.ui.screens.AlbumSort
 import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
 import com.clashprojects.acoustiq.ui.screens.SettingsPage
 
@@ -32,6 +34,10 @@ internal enum class InspectSubTab(val label: String) {
 
 internal sealed interface LibraryDetailRoute {
     data object LikedSongs : LibraryDetailRoute
+    data object DailyMix : LibraryDetailRoute
+    data object Stats : LibraryDetailRoute
+    data class Collection(val collection: SmartCollection) : LibraryDetailRoute
+    data class Genre(val key: String) : LibraryDetailRoute
     data class Album(val key: String) : LibraryDetailRoute
     data class Artist(val key: String) : LibraryDetailRoute
     data class Folder(val path: String) : LibraryDetailRoute
@@ -56,15 +62,18 @@ internal sealed interface ShellPage {
 /** Library data every page and menu of the shell reads. */
 @Immutable
 internal class ShellLibrary(
-    val tracks: List<AudioTrack>,
+    val catalog: LibraryCatalog,
     val likedTracks: List<AudioTrack>,
-    val albums: List<AlbumSummary>,
-    val artists: List<ArtistSummary>,
     val folders: List<AudioFolder>,
     val playlists: List<Playlist>,
     val artistProfiles: Map<String, ArtistProfile>,
-    val lookup: LibraryLookupIndex,
-)
+) {
+    val tracks get() = catalog.tracks
+    val albums get() = catalog.albums
+    val artists get() = catalog.artists
+    val genres get() = catalog.genres
+    val lookup get() = catalog.lookup
+}
 
 /** Navigation, scroll positions, and open overlays of the app shell. */
 @Stable
@@ -83,6 +92,7 @@ internal class ShellState {
 
     var sortOption by mutableStateOf(LibrarySortOption.TITLE)
     var sortAscending by mutableStateOf(true)
+    var albumSort by mutableStateOf(AlbumSort.TITLE)
     var formatFilter by mutableStateOf(LibraryFormatFilter.ALL)
 
     val dockScrollState = DockScrollState()
@@ -140,6 +150,13 @@ internal class ShellState {
                 isSearchActive -> ShellPage.Search
                 else -> ShellPage.Tab(selectedTab)
             }
+        }
+
+    /** True where a page draws its own bar at the top, so the shared edge blur has to stay away. */
+    val pageOwnsTopBar: Boolean
+        get() = when (val current = page) {
+            is ShellPage.Detail, ShellPage.Search -> true
+            is ShellPage.Tab -> current.tab == AcoustiQTab.LIBRARY
         }
 
     val canGoBack: Boolean get() = detailStack.isNotEmpty() || isSearchActive

@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -54,7 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.dsp.CrossfeedMode
 import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.library.AudioTrack
-import com.clashprojects.acoustiq.library.LibraryOrganizer
+import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.settings.AppSettingsPreferences
@@ -91,9 +92,11 @@ import com.clashprojects.acoustiq.updater.UpdateStatus
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AcoustiQAppShell(
@@ -140,20 +143,18 @@ fun AcoustiQAppShell(
                 skippedVersion = appSettings.skippedUpdateTag,
             )
         }
-        val allTracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+        val allTracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = null)
         val excludedFolders = appSettings.excludedFolders
-        val tracks = remember(allTracks, excludedFolders) {
-            if (excludedFolders.isEmpty()) {
-                allTracks
-            } else {
-                allTracks.filter { track ->
-                    !AppSettingsPreferences.isPathExcluded(
-                        track.filePath,
-                        excludedFolders,
-                    )
-                }
+        val catalog by produceState(LibraryCatalog.EMPTY, allTracks, excludedFolders) {
+            val indexed = allTracks ?: return@produceState
+            val previous = value
+            value = withContext(Dispatchers.Default) {
+                val shown = if (excludedFolders.isEmpty()) indexed
+                else indexed.filterNot { AppSettingsPreferences.isPathExcluded(it.filePath, excludedFolders) }
+                LibraryCatalog.build(shown, previous)
             }
         }
+        val tracks = catalog.tracks
         val likedTracks by controller.libraryRepository.likedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
         val artistProfiles by controller.libraryRepository.artistProfiles.collectAsStateWithLifecycle(initialValue = emptyMap())
         val scanState by controller.libraryRepository.scanState.collectAsStateWithLifecycle()
@@ -195,13 +196,8 @@ fun AcoustiQAppShell(
             }
         }
 
-        val albums = remember(tracks) { LibraryOrganizer.buildAlbums(tracks) }
-        val artists = remember(tracks) { LibraryOrganizer.buildArtists(tracks) }
-        val lookupIndex = remember(tracks, albums, artists) {
-            LibraryOrganizer.buildLookupIndex(tracks, albums, artists)
-        }
-        val library = remember(lookupIndex, likedTracks, folders, playlists, artistProfiles) {
-            ShellLibrary(tracks, likedTracks, albums, artists, folders, playlists, artistProfiles, lookupIndex)
+        val library = remember(catalog, likedTracks, folders, playlists, artistProfiles) {
+            ShellLibrary(catalog, likedTracks, folders, playlists, artistProfiles)
         }
 
         val rawScrollBlurFraction by remember {
@@ -211,7 +207,7 @@ fun AcoustiQAppShell(
             }
         }
         val topBlurFraction by animateFloatAsState(
-            targetValue = rawScrollBlurFraction,
+            targetValue = if (pageOwnsTopBar) 0f else rawScrollBlurFraction,
             label = "topEdgeBlurFraction",
         )
         val settingsHeaderVisible = !canGoBack && rawScrollBlurFraction < 0.25f
@@ -402,7 +398,7 @@ fun AcoustiQAppShell(
                         dspState = dspState,
                         activeDspRoute = activeDspRoute,
                         isUsbConnected = isUsbConnectedNow,
-                        tracks = allTracks,
+                        tracks = allTracks.orEmpty(),
                         folders = folders,
                         activeRouteLabel = routeLabel,
                         currentVersionName = verInfo.versionName,
