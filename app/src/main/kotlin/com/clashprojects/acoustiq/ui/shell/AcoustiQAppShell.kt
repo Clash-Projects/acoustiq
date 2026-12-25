@@ -362,6 +362,18 @@ fun AcoustiQAppShell(
                         },
                         onOpenQueueSheet = { showQueueSheet = true },
                         onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
+                        onOpenAlbum = { track ->
+                            library.lookup.albumByTrackId[track.id]?.let { album ->
+                                showNowPlaying = false
+                                openDetail(LibraryDetailRoute.Album(album.key))
+                            }
+                        },
+                        onOpenArtist = { track ->
+                            library.lookup.artistByTrackId[track.id]?.let { artist ->
+                                showNowPlaying = false
+                                openDetail(LibraryDetailRoute.Artist(artist.key))
+                            }
+                        },
                         onClose = { showNowPlaying = false },
                     )
                 }
