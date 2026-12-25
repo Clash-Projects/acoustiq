@@ -1,37 +1,31 @@
 package com.clashprojects.acoustiq.ui.shell
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.forensics.DuplicateGroupUi
 import com.clashprojects.acoustiq.forensics.TrackAuditRecord
+import com.clashprojects.acoustiq.forensics.TrackInspectState
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.SmartCollection
+import com.clashprojects.acoustiq.ui.components.SectionTitle
+import com.clashprojects.acoustiq.ui.components.SegmentedPills
+import com.clashprojects.acoustiq.ui.components.TrackListRow
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.screens.InspectAuditView
@@ -72,6 +66,9 @@ internal fun InspectTabContent(
     val duplicatesScanning by controller.duplicateRepository.isScanning.collectAsStateWithLifecycle()
     val duplicatesHasScanned by controller.duplicateRepository.hasScanned.collectAsStateWithLifecycle()
     val losslessCount = remember(tracks) { tracks.count { it.format.isLossless } }
+    val suggestions = remember(tracks) {
+        SmartCollection.RECENTLY_PLAYED.select(tracks).ifEmpty { SmartCollection.RECENTLY_ADDED.select(tracks) }.take(5)
+    }
     val lossyCount = (tracks.size - losslessCount).coerceAtLeast(0)
     val tracksByAuditKey = remember(tracks) {
         tracks.associateBy { if (it.filePath.isNotBlank()) it.filePath else it.uri }
@@ -105,37 +102,13 @@ internal fun InspectTabContent(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceElevated)
-                    .border(0.5.dp, colors.hairline, CircleShape)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                InspectSubTab.entries.forEach { tab ->
-                    val active = subTab == tab
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (active) colors.accent else colors.surfaceElevated)
-                            .clickable { onSelectSubTab(tab) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = tab.label,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (active) colors.onAccent else colors.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            SegmentedPills(
+                options = InspectSubTab.entries,
+                selected = subTab,
+                label = { it.label },
+                onSelect = onSelectSubTab,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
     }
 
@@ -196,19 +169,33 @@ internal fun InspectTabContent(
         headerBlock()
 
         when (subTab) {
-            InspectSubTab.TRACK -> InspectTrackView(
-                state = trackState,
-                integrityState = integrityState,
-                onOpenSearchPicker = onOpenSearchPicker,
-                onOpenFolderPicker = onOpenFolderPicker,
-                onOpenSystemFiles = onOpenSystemFiles,
-                onCancelScan = { controller.inspectRepository.cancelTrackScan() },
-                onRescan = { track -> controller.inspectRepository.inspectTrack(track, forceRescan = true) },
-                onVerifyIntegrity = { controller.inspectRepository.verifyActiveIntegrity() },
-                onPreviewCover = { track -> controller.inspectRepository.prepareCoverPreview(track) },
-                onPreviewLyrics = { track -> controller.inspectRepository.prepareLyricsPreview(track) },
-                onOpenGuide = onOpenGuide,
-            )
+            InspectSubTab.TRACK -> {
+                InspectTrackView(
+                    state = trackState,
+                    integrityState = integrityState,
+                    onOpenSearchPicker = onOpenSearchPicker,
+                    onOpenFolderPicker = onOpenFolderPicker,
+                    onOpenSystemFiles = onOpenSystemFiles,
+                    onCancelScan = { controller.inspectRepository.cancelTrackScan() },
+                    onRescan = { track -> controller.inspectRepository.inspectTrack(track, forceRescan = true) },
+                    onVerifyIntegrity = { controller.inspectRepository.verifyActiveIntegrity() },
+                    onPreviewCover = { track -> controller.inspectRepository.prepareCoverPreview(track) },
+                    onPreviewLyrics = { track -> controller.inspectRepository.prepareLyricsPreview(track) },
+                    onOpenGuide = onOpenGuide,
+                )
+                if (trackState is TrackInspectState.Idle && suggestions.isNotEmpty()) {
+                    SectionTitle("Recent Tracks")
+                    suggestions.forEach { track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrentTrack = false,
+                            isPlaying = false,
+                            onClick = { controller.inspectRepository.inspectTrack(track) },
+                            showDivider = track !== suggestions.last(),
+                        )
+                    }
+                }
+            }
 
             InspectSubTab.DUPLICATES -> Unit
             InspectSubTab.AUDIT -> Unit
