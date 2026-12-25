@@ -139,6 +139,54 @@ def walk():
                 back()
         back()
 
+    open_from_another_app()
+    light_theme()
+    tablet()
+
+
+def open_from_another_app():
+    """Opens a song the way a file manager does, and reads its cover the way a car does."""
+    rows = shell("content query --uri content://media/external/audio/media --projection _id:title")
+    song = re.search(r"_id=(\d+), title=Glass Coast", rows)
+    if song is None:
+        missing.append("sample song")
+        return
+    shell(f"am start -W -a android.intent.action.VIEW -t audio/flac --grant-read-uri-permission "
+          f"-d content://media/external/audio/media/{song.group(1)} -n {PACKAGE}/.MainActivity")
+    time.sleep(3)
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    if find("Now Playing, Glass Coast.*") is None:
+        missing.append("song opened from another app")
+    cover = adb("exec-out", "content", "read", "--uri", f"content://{PACKAGE}.artwork/track/{song.group(1)}")
+    if not cover.startswith(b"\xff\xd8"):
+        missing.append("cover for media browsers")
+    shot("opened-file")
+
+
+def light_theme():
+    if tap("Settings") and tap("Appearance") and tap("Light"):
+        shot("light-appearance")
+        back()
+        back()
+        shot("light-home")
+        tap("Library")
+        shot("light-library")
+        if tap("Now Playing.*"):
+            shot("light-player", 2)
+            back()
+        tap("Home")
+
+
+def tablet():
+    shell("wm size 1600x2560; wm density 320; settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(4)
+    shot("tablet-home", 2)
+    if tap("Library"):
+        shot("tablet-library")
+    if tap("Now Playing.*"):
+        shot("tablet-player", 2)
+        back()
+
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
