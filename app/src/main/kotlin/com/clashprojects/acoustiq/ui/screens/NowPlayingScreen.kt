@@ -171,11 +171,12 @@ fun NowPlayingScreen(
     var moreAnchorBounds by remember { mutableStateOf<Rect?>(null) }
 
     val view = LocalView.current
-    DisposableEffect(view, colors.isDark) {
+    val isLightPlayerBg = appearance.playerBackgroundMode == PlayerBackgroundMode.WHITE
+    DisposableEffect(view, colors.isDark, isLightPlayerBg) {
         val window = context.findActivity()?.window
         val controllerCompat = window?.let { WindowCompat.getInsetsController(it, view) }
-        controllerCompat?.isAppearanceLightStatusBars = false
-        controllerCompat?.isAppearanceLightNavigationBars = false
+        controllerCompat?.isAppearanceLightStatusBars = isLightPlayerBg
+        controllerCompat?.isAppearanceLightNavigationBars = isLightPlayerBg
         onDispose {
             controllerCompat?.isAppearanceLightStatusBars = !colors.isDark
             controllerCompat?.isAppearanceLightNavigationBars = !colors.isDark
@@ -335,7 +336,6 @@ fun NowPlayingScreen(
     val currentIsDismissing by rememberUpdatedState(isDismissing)
     val currentDismissThreshold by rememberUpdatedState(dismissThresholdPx)
     val currentShowLyrics by rememberUpdatedState(showLyrics)
-    val isLightPlayerBg = appearance.playerBackgroundMode == PlayerBackgroundMode.WHITE
     val overArtColors = remember(colors, isLightPlayerBg) {
         if (isLightPlayerBg) {
             colors.copy(
