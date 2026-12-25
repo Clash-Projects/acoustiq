@@ -37,6 +37,9 @@ interface AudioTrackDao {
     @Query("SELECT * FROM audio_tracks WHERE is_liked = 1 ORDER BY last_played_at_ms DESC, title COLLATE NOCASE ASC")
     fun observeLikedTracks(): Flow<List<AudioTrackEntity>>
 
+    @Query("SELECT * FROM audio_tracks WHERE id = :id")
+    suspend fun findById(id: Long): AudioTrackEntity?
+
     @Query("SELECT * FROM audio_tracks")
     suspend fun getAllTracksOnce(): List<AudioTrackEntity>
 

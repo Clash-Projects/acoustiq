@@ -1,7 +1,6 @@
 package com.clashprojects.acoustiq.playback
 
 import android.app.PendingIntent
-import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,35 +9,45 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.Build
-import android.os.IBinder
+import android.os.Bundle
 import android.os.PowerManager
+import android.support.v4.media.MediaBrowserCompat
+import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.media.MediaBrowserServiceCompat
 import androidx.media.session.MediaButtonReceiver
 import com.clashprojects.acoustiq.MainActivity
 import com.clashprojects.acoustiq.NativeAudioEngine
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.widget.PlayerWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
  * Foreground MediaSession service hosting lockscreen/notification playback controls,
  * Bluetooth AVRCP media key handling, Becoming-Noisy auto-pause, and partial WakeLock.
+ * Cars, watches, and other media browsers read the library from it through [MediaBrowseTree].
  */
-class PlaybackService : Service() {
+class PlaybackService : MediaBrowserServiceCompat() {
 
     companion object {
         private const val TAG = "PlaybackService"
         private const val ACTION_START_FOREGROUND = "com.clashprojects.acoustiq.action.START_FOREGROUND"
         private const val WAKELOCK_TAG = "AcoustiQ::PlaybackWakeLock"
+        private const val CONTENT_STYLE_BROWSABLE = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
+        private const val CONTENT_STYLE_GRID = 2
         private const val WAKELOCK_TIMEOUT_MS = 10 * 60 * 1000L
 
         private const val SUPPORTED_ACTIONS =
@@ -48,6 +57,8 @@ class PlaybackService : Service() {
                 PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
                 PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
                 PlaybackStateCompat.ACTION_SEEK_TO or
+                PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
+                PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH or
                 PlaybackStateCompat.ACTION_STOP
 
         fun startForegroundService(context: Context) {
@@ -137,7 +148,25 @@ class PlaybackService : Service() {
             )
         }
 
+        sessionToken = mediaSession.sessionToken
+
         observePlaybackState()
+        observeWidget()
+        serviceScope.launch {
+            controller.catalog.drop(1).distinctUntilChangedBy { it.lookup.tracksById.keys }.collect {
+                notifyChildrenChanged(MediaBrowseTree.ROOT)
+            }
+        }
+    }
+
+    private fun observeWidget() {
+        serviceScope.launch {
+            combine(controller.currentTrack, controller.snapshot) { track, snap -> track to snap.isPlaying }
+                .distinctUntilChangedBy { (track, playing) -> Triple(track?.id, track?.title, playing) }
+                .collect { (track, playing) ->
+                    PlayerWidget.show(this@PlaybackService, track, notificationManager.loadArtwork(track), playing)
+                }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -168,7 +197,49 @@ class PlaybackService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot =
+        BrowserRoot(MediaBrowseTree.ROOT, null)
+
+    override fun onLoadChildren(parentId: String, result: Result<List<MediaBrowserCompat.MediaItem>>) {
+        result.detach()
+        serviceScope.launch {
+            val nodes = runCatching { browseTree().children(parentId) }
+                .onFailure { Log.w(TAG, "Could not list $parentId", it) }
+                .getOrDefault(emptyList())
+            result.sendResult(nodes.map(::mediaItem))
+        }
+    }
+
+    private suspend fun browseTree(): MediaBrowseTree {
+        val library = controller.libraryRepository
+        return MediaBrowseTree(
+            catalog = controller.catalog.first { it.isLoaded },
+            playlists = library.playlists.first(),
+            playlistTracks = { id -> library.observePlaylistTracks(id).first() },
+        )
+    }
+
+    private fun mediaItem(node: BrowseNode): MediaBrowserCompat.MediaItem {
+        val description = MediaDescriptionCompat.Builder()
+            .setMediaId(node.id)
+            .setTitle(node.title)
+            .setSubtitle(node.subtitle)
+            .setIconUri(node.coverTrackId?.let { ArtworkProvider.uriFor(this, it) })
+        if (node.showAsGrid) {
+            description.setExtras(Bundle().apply { putInt(CONTENT_STYLE_BROWSABLE, CONTENT_STYLE_GRID) })
+        }
+        return MediaBrowserCompat.MediaItem(
+            description.build(),
+            if (node.playable) MediaBrowserCompat.MediaItem.FLAG_PLAYABLE else MediaBrowserCompat.MediaItem.FLAG_BROWSABLE,
+        )
+    }
+
+    private fun play(select: suspend (MediaBrowseTree) -> BrowseSelection?) {
+        serviceScope.launch {
+            val chosen = select(browseTree()) ?: return@launch
+            controller.playAll(chosen.tracks, startIndex = chosen.startIndex, shuffle = chosen.startIndex < 0)
+        }
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val snap = controller.snapshot.value
@@ -492,7 +563,15 @@ class PlaybackService : Service() {
             controller.seekTo(pos)
         }
 
-        override fun onCustomAction(action: String?, extras: android.os.Bundle?) {
+        override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+            if (mediaId != null) play { it.select(mediaId) }
+        }
+
+        override fun onPlayFromSearch(query: String?, extras: Bundle?) {
+            play { it.search(query.orEmpty()) }
+        }
+
+        override fun onCustomAction(action: String?, extras: Bundle?) {
             when (action) {
                 PlaybackNotificationManager.ACTION_TOGGLE_LIKE -> controller.toggleLikeCurrentTrack()
                 PlaybackNotificationManager.ACTION_CYCLE_REPEAT -> controller.cycleRepeatMode()

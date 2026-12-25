@@ -333,6 +333,12 @@ class InspectRepository(context: Context) {
         )
     }
 
+    fun fileNameOf(uri: Uri): String = runCatching {
+        appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+
     fun buildTrackFromUri(uri: Uri): AudioTrack {
         var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Audio File"
         var sizeBytes = 0L

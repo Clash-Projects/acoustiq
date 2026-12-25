@@ -61,6 +61,8 @@ class LibraryRepository private constructor(context: Context) {
 
     val safTreeUris: StateFlow<List<Uri>> = stagingRepo.treeUris
 
+    suspend fun findTrack(id: Long): AudioTrack? = withContext(Dispatchers.IO) { trackDao.findById(id)?.toDomain() }
+
     fun hasAudioPermission(): Boolean = indexer.hasAudioPermission()
 
     fun requiredAudioPermission(): String = MediaStoreIndexer.requiredAudioPermission()

@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -55,10 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.dsp.CrossfeedMode
 import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.library.AudioTrack
-import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
-import com.clashprojects.acoustiq.settings.AppSettingsPreferences
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQBottomChrome
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQChromeCircleButton
 import com.clashprojects.acoustiq.ui.chrome.BottomChromeMetrics
@@ -92,11 +89,9 @@ import com.clashprojects.acoustiq.updater.UpdateStatus
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun AcoustiQAppShell(
@@ -143,17 +138,8 @@ fun AcoustiQAppShell(
                 skippedVersion = appSettings.skippedUpdateTag,
             )
         }
-        val allTracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = null)
-        val excludedFolders = appSettings.excludedFolders
-        val catalog by produceState(LibraryCatalog.EMPTY, allTracks, excludedFolders) {
-            val indexed = allTracks ?: return@produceState
-            val previous = value
-            value = withContext(Dispatchers.Default) {
-                val shown = if (excludedFolders.isEmpty()) indexed
-                else indexed.filterNot { AppSettingsPreferences.isPathExcluded(it.filePath, excludedFolders) }
-                LibraryCatalog.build(shown, previous)
-            }
-        }
+        val allTracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+        val catalog by controller.catalog.collectAsStateWithLifecycle()
         val tracks = catalog.tracks
         val likedTracks by controller.libraryRepository.likedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
         val artistProfiles by controller.libraryRepository.artistProfiles.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -410,7 +396,7 @@ fun AcoustiQAppShell(
                         dspState = dspState,
                         activeDspRoute = activeDspRoute,
                         isUsbConnected = isUsbConnectedNow,
-                        tracks = allTracks.orEmpty(),
+                        tracks = allTracks,
                         folders = folders,
                         activeRouteLabel = routeLabel,
                         currentVersionName = verInfo.versionName,

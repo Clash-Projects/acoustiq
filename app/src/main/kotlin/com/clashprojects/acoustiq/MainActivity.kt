@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
         playbackController = PlaybackController.getInstance(this)
         themePreferences = ThemePreferences(this)
 
+        // Not again after a rotation or a return from recents, which hand the same intent back.
+        if (savedInstanceState == null) playOpenedFile(intent)
+
         setContent {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
@@ -208,6 +211,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        playOpenedFile(intent)
+    }
+
+    private fun playOpenedFile(intent: Intent?) {
+        val fromRecents = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW && !fromRecents }?.data ?: return
+        playbackController.playExternal(uri)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

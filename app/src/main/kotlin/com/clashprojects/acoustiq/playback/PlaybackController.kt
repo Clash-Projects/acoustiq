@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq.playback
 
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import com.clashprojects.acoustiq.NativeAudioEngine
@@ -13,20 +14,30 @@ import com.clashprojects.acoustiq.settings.AppSettingsPreferences
 import com.clashprojects.acoustiq.updater.UpdateRepository
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.LibraryRepository
 import com.clashprojects.acoustiq.library.LibraryWatcher
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -42,6 +53,7 @@ class PlaybackController private constructor(context: Context) {
         private const val COUNTED_PLAY_MS = 30_000L
         private const val SKIP_THRESHOLD_MS = 20_000L
         private const val MAX_CONSECUTIVE_FAILURES = 4
+        private const val QUEUE_RESTORE_WAIT_MS = 3_000L
         const val SLEEP_FADE_WINDOW_MS = 4_000L
 
         internal fun computeSleepFadeGain(remainingMs: Long, fadeWindowMs: Long = SLEEP_FADE_WINDOW_MS): Float {
@@ -75,6 +87,18 @@ class PlaybackController private constructor(context: Context) {
     val queueManager = QueueManager()
     private val queuePreferences = QueuePreferences(appContext)
     private val libraryWatcher = LibraryWatcher(appContext, libraryRepository)
+
+    /** The library without excluded folders, grouped and ranked. Shared by the app and by media browsers. */
+    val catalog: StateFlow<LibraryCatalog> = combine(
+        libraryRepository.tracks,
+        appSettings.state.map { it.excludedFolders }.distinctUntilChanged(),
+    ) { tracks, excluded ->
+        if (excluded.isEmpty()) tracks
+        else tracks.filterNot { AppSettingsPreferences.isPathExcluded(it.filePath, excluded) }
+    }
+        .scan(LibraryCatalog.EMPTY) { previous, tracks -> LibraryCatalog.build(tracks, previous) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Lazily, LibraryCatalog.EMPTY)
 
     val activeOutput: StateFlow<ActiveAudioOutput> = usbDacMonitor.activeOutput
     val availableOutputs: StateFlow<List<OutputDeviceOption>> = usbDacMonitor.availableOutputs
@@ -120,6 +144,7 @@ class PlaybackController private constructor(context: Context) {
 
     @Volatile
     private var hasAttemptedRestore = false
+    private val queueRestored = CompletableDeferred<Unit>()
     private var periodicSaveJob: Job? = null
     private val resolvedDurationCache = ConcurrentHashMap<Long, Long>()
 
@@ -165,6 +190,7 @@ class PlaybackController private constructor(context: Context) {
                 if (hasAttemptedRestore || tracks.isEmpty()) return@collect
                 hasAttemptedRestore = true
                 if (appSettings.state.value.restoreQueueOnOpen) restoreSavedQueue(tracks)
+                queueRestored.complete(Unit)
             }
         }
     }
@@ -223,6 +249,20 @@ class PlaybackController private constructor(context: Context) {
         startTrackInternal(track, initialPositionMs = 0L)
     }
 
+    /** Plays an audio file handed over by another app. */
+    fun playExternal(uri: Uri) {
+        scope.launch {
+            val library = libraryRepository.tracks.first()
+            val track = withContext(Dispatchers.IO) {
+                val opened = inspectRepository.buildTrackFromUri(uri)
+                findInLibrary(opened, inspectRepository.fileNameOf(uri), library) ?: opened.withTagsFrom(appContext, uri)
+            }
+            // Otherwise the restore would put the old queue over this track a moment later.
+            if (library.isNotEmpty()) withTimeoutOrNull(QUEUE_RESTORE_WAIT_MS) { queueRestored.await() }
+            playAll(listOf(track))
+        }
+    }
+
     fun playSampleFromLibrary() {
         val current = queueManager.state.value.currentTrack
         if (current != null) {
@@ -236,7 +276,14 @@ class PlaybackController private constructor(context: Context) {
                 _lastError.value = "No indexed audio tracks yet. Run Scan Library first."
                 return@launch
             }
-            playAll(libraryTracks, startIndex = 0)
+            // A widget or headset can press play before the saved queue is back, and must not replace it.
+            withTimeoutOrNull(QUEUE_RESTORE_WAIT_MS) { queueRestored.await() }
+            val restored = queueManager.state.value.currentTrack
+            if (restored != null) {
+                startTrackInternal(restored, initialPositionMs = _pendingRestorePositionMs.value)
+            } else {
+                playAll(libraryTracks, startIndex = 0)
+            }
         }
     }
 
