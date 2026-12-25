@@ -186,15 +186,21 @@ float DspChain::computeAutoPreampDb(
 
     double maxPeakDb = 0.0;
     const double logRatio = std::log(fMax / fMin);
-    for (std::size_t p = 0; p < kAutoPreampGridPoints; ++p) {
-        const double t = static_cast<double>(p) / static_cast<double>(kAutoPreampGridPoints - 1);
-        const double freq = fMin * std::exp(t * logRatio);
+    const auto measure = [&](double freq) {
         double totalDb = 0.0;
         for (std::size_t i = 0; i < count; ++i) {
             if (!active[i]) continue;
             totalDb += biquadMagnitudeDb(coeffs[i], fs, freq);
         }
         if (totalDb > maxPeakDb) maxPeakDb = totalDb;
+    };
+    for (std::size_t p = 0; p < kAutoPreampGridPoints; ++p) {
+        const double t = static_cast<double>(p) / static_cast<double>(kAutoPreampGridPoints - 1);
+        measure(fMin * std::exp(t * logRatio));
+    }
+    // A narrow boost fits between two grid points, so its own centre is measured too.
+    for (std::size_t i = 0; i < count; ++i) {
+        if (active[i]) measure(bands[i].freqHz);
     }
 
     // Reserve negative headroom matching the tallest combined boost (no automatic positive boost).

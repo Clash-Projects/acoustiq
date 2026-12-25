@@ -56,6 +56,14 @@ class DspModelsTest {
     }
 
     @Test
+    fun autoPreampCoversANarrowBoostBetweenGridPoints() {
+        for (freq in listOf(61f, 1033f, 3377f, 9871f)) {
+            val band = EqBand(freqHz = freq, gainDb = 9f, q = EqBand.MAX_Q)
+            assertEquals(-9f, DspCurveMath.computeAutoPreampDb(listOf(band)), 0.05f)
+        }
+    }
+
+    @Test
     fun bandClampingHandlesNonFiniteAndOutOfRangeValues() {
         val dirty = EqBand(freqHz = Float.NaN, gainDb = 99f, q = -5f)
         val clean = dirty.clamped()

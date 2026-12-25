@@ -237,12 +237,8 @@ object DspCurveMath {
     }
 
     fun computeAutoPreampDb(bands: List<EqBand>, sampleRateHz: Double = 48000.0): Float {
-        val active = bands.take(DspConfig.MAX_EQ_BANDS)
-            .filter { it.enabled }
-            .map { b ->
-                val safe = b.clamped()
-                computeBiquad(safe.type, sampleRateHz, safe.freqHz.toDouble(), safe.gainDb.toDouble(), safe.q.toDouble())
-            }
+        val enabled = bands.take(DspConfig.MAX_EQ_BANDS).filter { it.enabled }.map { it.clamped() }
+        val active = enabled.map { computeBiquad(it.type, sampleRateHz, it.freqHz.toDouble(), it.gainDb.toDouble(), it.q.toDouble()) }
         if (active.isEmpty()) return 0f
 
         val fs = max(8000.0, sampleRateHz)
@@ -250,13 +246,17 @@ object DspCurveMath {
         val fMax = min(20000.0, fs * 0.48)
         val logRatio = ln(fMax / fMin)
         var maxPeakDb = 0.0
-        for (p in 0 until AUTO_PREAMP_GRID_POINTS) {
-            val t = p.toDouble() / (AUTO_PREAMP_GRID_POINTS - 1)
-            val freq = fMin * exp(t * logRatio)
+        fun measure(freq: Double) {
             var total = 0.0
             for (c in active) total += magnitudeDb(c, fs, freq)
             if (total > maxPeakDb) maxPeakDb = total
         }
+        for (p in 0 until AUTO_PREAMP_GRID_POINTS) {
+            val t = p.toDouble() / (AUTO_PREAMP_GRID_POINTS - 1)
+            measure(fMin * exp(t * logRatio))
+        }
+        // A narrow boost fits between two grid points, so its own centre is measured too.
+        for (band in enabled) measure(band.freqHz.toDouble())
         return (-maxPeakDb).coerceIn(DspConfig.MIN_PREAMP_DB.toDouble(), 0.0).toFloat()
     }
 
