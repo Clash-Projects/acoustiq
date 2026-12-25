@@ -2,80 +2,73 @@
 
 <img src="screenshots/hero_banner.png" width="100%" alt="AcoustiQ: Lossless Audio Inspector and Player for Android" />
 
-<br /><br />
+<br />
 
-**Check if your FLAC files are genuinely lossless, clean up duplicate tracks, shape your sound with a 10-band equalizer, and play hi-res audio 100% offline on Android.**
+<sub>A free, open-source music player and audio checker for Android. 100% offline.</sub>
 
 <p>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Clash-Projects/acoustiq?style=flat-square&color=00E5FF&label=Release" alt="Latest Release" />
-  </a>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases">
-    <img src="https://img.shields.io/github/downloads/Clash-Projects/acoustiq/total?style=flat-square&color=10B981&label=Downloads" alt="Total Downloads" />
-  </a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
-  <a href="https://github.com/Clash-Projects/acoustiq/blob/main/LICENSE">
-    <img src="https://img.shields.io/badge/License-GPL--3.0-2563EB?style=flat-square" alt="GPL-3.0 License" />
-  </a>
+  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest"><img src="https://shieldcn.dev/github/release/Clash-Projects/acoustiq.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=22d3ee&logoColor=22d3ee" alt="Latest Release" /></a>
+  <a href="https://github.com/Clash-Projects/acoustiq/releases"><img src="https://shieldcn.dev/github/downloads/Clash-Projects/acoustiq.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=34d399&logoColor=34d399" alt="Total Downloads" /></a>
+  <a href="#download"><img src="https://shieldcn.dev/badge/Android-8.0%2B-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=fbbf24&logo=android&logoColor=fbbf24" alt="Android 8.0+" /></a>
+  <a href="https://github.com/Clash-Projects/acoustiq/blob/main/LICENSE"><img src="https://shieldcn.dev/github/license/Clash-Projects/acoustiq.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=e5e7eb&logoColor=e5e7eb" alt="GPL-3.0 License" /></a>
 </p>
 
 <p>
-  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest">
-    <img src="https://img.shields.io/badge/Download_APK-Latest_Release-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" />
-  </a>
+  <a href="https://github.com/Clash-Projects/acoustiq/releases/latest"><img src="https://shieldcn.dev/badge/Download%20APK-Latest%20Release-10b981.svg?mode=dark&radius=8&font=geist&split=true&height=30&fontSize=13&labelColor=0d1117&labelTextColor=f3f4f6&color=10b981&valueColor=0d1117&logo=android&logoColor=10b981" alt="Download Latest APK" /></a>
   &nbsp;
-  <a href="https://discord.gg/DmyM2p2fMe">
-    <img src="https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord Community" />
-  </a>
-</p>
-
-<p>
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#download--install">Download</a> ·
-  <a href="#permissions--privacy">Privacy</a> ·
-  <a href="#faq">FAQ</a> ·
-  <a href="#build-from-source">Build from Source</a>
+  <a href="https://discord.gg/DmyM2p2fMe"><img src="https://shieldcn.dev/badge/Discord-Join%20Community-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=30&fontSize=13&labelColor=0d1117&labelTextColor=f3f4f6&color=1c2128&valueColor=a5b4fc&logo=discord&logoColor=818cf8" alt="Discord Community" /></a>
 </p>
 
 </div>
 
 ---
 
-## Why AcoustiQ?
+## Features
 
-Renaming a low-bitrate MP3 to `.flac` doesn't improve its sound, and normal music players can't tell the difference.
+- **Check your files:** View frequency graphs and verify FLAC checksums to catch suspicious or upscaled tracks.
+- **Clean up duplicates:** Scan your library in bulk and compare duplicate copies side by side before deleting.
+- **Play local music:** Works offline with your folders, playlists (including M3U import), and optional keep-playing when closed.
+- **Tune your sound:** 10-band equalizer with per-output profiles (Speaker, Wired, Bluetooth, USB DAC) and direct USB DAC support.
+- **Synced lyrics:** Reads local lyric files and embedded tags with smooth word and line highlights.
+- **Looks your way:** Switch between Liquid Glass (Android 13+) and flat Matte mode, plus Artwork, Black, or White player backgrounds.
 
-**AcoustiQ** reads the actual audio frequencies and file checksums on your device, flags upscaled files, helps you clean duplicate copies safely, and gives you a fast native Android player with synced lyrics, a 10-band equalizer, and direct USB DAC support.
+<details>
+<summary>Full specs & audio details</summary>
+
+- **Formats:** FLAC, WAV (including 32-bit float), ALAC, AIFF/AIFC, MP3, M4A, AAC, OPUS, OGG, and DSD (`.dsf`/`.dff`).
+- **Inspection:** Spectrograms, evidence-based cutoff checks, dynamic range, loudness, and full-track decoded FLAC MD5 verification.
+- **Library:** Per-folder hide/show toggles (exact parent folder, with a 1-tap `Show all` reset) and M3U playlist import.
+- **Audio controls:** Auto Preamp, AutoEQ (`.txt`) and `.fac` preset import/export, ReplayGain volume leveling, headphone crossfeed, peak limiter, and dither.
+- **Signal Path:** Labels `Bit-Perfect` only when a USB DAC runs at the track's exact rate with verified USB hardware volume, no DSP, and no software scaling.
+- **Updates & logs:** On-demand GitHub Releases updater (Stable / Nightly) that blocks installs if the `.sha256` checksum is missing or invalid, plus a Debug Logs viewer in `Settings -> About`.
+- **Lyrics:** LRC, Enhanced LRC, SRT, TTML, and embedded tags, with sync offset adjustment and lyric or cover export.
+
+</details>
 
 ## Screenshots
 
 <p align="center">
   <img src="screenshots/01_now_playing.png" width="225" alt="Now Playing" />
   &nbsp;&nbsp;
-  <img src="screenshots/02_equalizer_sheet.png" width="225" alt="Equalizer & Sound" />
+  <img src="screenshots/02_equalizer_sheet.png" width="225" alt="Equalizer" />
   &nbsp;&nbsp;
-  <img src="screenshots/03_inspect_track.png" width="225" alt="Track Spectrogram Inspector" />
-</p>
-
-<p align="center">
-  <em>Now Playing · Equalizer & Sound · Track Spectrogram</em>
+  <img src="screenshots/03_inspect_track.png" width="225" alt="Track Inspector" />
 </p>
 
 <details>
-<summary>More Screenshots (Home, Synced Lyrics, Audit, Duplicates, Compare, Signal Path, Settings)</summary>
+<summary>More screenshots</summary>
 <br />
 <p align="center">
-  <img src="screenshots/04_home.png" width="225" alt="Home Screen" />
+  <img src="screenshots/04_home.png" width="225" alt="Home" />
   &nbsp;&nbsp;
   <img src="screenshots/05_synced_lyrics.png" width="225" alt="Synced Lyrics" />
   &nbsp;&nbsp;
-  <img src="screenshots/06_audit.png" width="225" alt="Library Audit" />
+  <img src="screenshots/06_audit.png" width="225" alt="Audit" />
 </p>
 <p align="center">
-  <img src="screenshots/07_duplicates.png" width="225" alt="Duplicates Resolver" />
+  <img src="screenshots/07_duplicates.png" width="225" alt="Duplicates" />
   &nbsp;&nbsp;
-  <img src="screenshots/08_compare_copies.png" width="225" alt="Compare Duplicate Copies" />
+  <img src="screenshots/08_compare_copies.png" width="225" alt="Compare Copies" />
   &nbsp;&nbsp;
   <img src="screenshots/09_signal_path.png" width="225" alt="Signal Path" />
 </p>
@@ -84,67 +77,50 @@ Renaming a low-bitrate MP3 to `.flac` doesn't improve its sound, and normal musi
 </p>
 </details>
 
-## Features
+## Download
 
-- **Spectrogram & Cutoff Inspection:** View high-frequency spectrograms, cutoff verdicts, dynamic range, loudness, and embedded FLAC MD5 checksums to spot upscaled or damaged files.
-- **Batch Library Audit & Duplicates:** Scan lossless tracks in bulk while clearly skipping lossy formats, review suspicious files, and compare duplicate copies side by side before deleting.
-- **Native Playback & Extra Formats:** Plays FLAC, WAV (including 32-bit float), ALAC, AIFF/AIFC, MP3, M4A, AAC, OPUS, OGG, and DSD (.dsf/.dff) smoothly on device.
-- **Honest Signal Path & USB DAC:** Uses exclusive low-latency output when available and direct USB DAC pass-through, labeling Bit-Perfect only when nothing alters the stream.
-- **Equalizer & Sound:** 10-band parametric EQ with a draggable curve, Auto Preamp, built-in presets, offline AutoEQ (.txt) and .fac import/export, separate profiles for Speaker, Wired, Bluetooth, and USB DAC, ReplayGain volume leveling, headphone crossfeed, peak limiter, and smart dither.
-- **Offline Synced Lyrics:** Supports LRC, Enhanced LRC, SRT, TTML, and embedded tags with smooth word and line highlights, sync offset adjustment, and lyric or cover export.
-- **Liquid Glass or Solid Matte:** Switch between frosted Liquid Glass chrome (Android 13+) and flat zero-blur Matte Mode, with Dark, Light, and Monochrome accents for both phones and tablets.
-- **In-App Updates:** Checks GitHub Releases only when you ask, verifies SHA-256 checksums, and supports Stable and Nightly channels.
+1. Grab `AcoustiQ.apk` from [GitHub Releases](https://github.com/Clash-Projects/acoustiq/releases/latest) (Android 8.0+).
+2. Allow audio/storage access so the app can find your local music.
+3. *(Optional)* Verify the APK with the `.sha256` file from the same release (`sha256sum -c AcoustiQ.apk.sha256`).
 
-## Download & Install
+> [!NOTE]
+> Upgrading from an old preview build and seeing *"Package conflicts with an existing package"*? Uninstall the preview first, then install the latest release.
 
-1. Download the signed APK (`AcoustiQ.apk`) from [**GitHub Releases**](https://github.com/Clash-Projects/acoustiq/releases/latest) and install it on **Android 8.0+**.
-2. Grant audio/storage access so AcoustiQ can index your local music folders.
-3. *(Optional)* Verify the download with the `.sha256` file from the same release (`sha256sum -c AcoustiQ.apk.sha256`).
+## Privacy
 
-> [!IMPORTANT]
-> **Upgrading from an older preview build?**
-> If Android shows *"Package conflicts with an existing package"*, uninstall the older preview first before installing the latest release.
+Everything stays on your device. No account, no ads, no trackers.
 
-## Permissions & Privacy
-
-AcoustiQ runs **100% offline**. Your music, tags, and listening history stay on your device. No ads, no trackers, no analytics.
-
-| Permission | Why It's Needed |
-| :--- | :--- |
-| **Storage / Audio Files** | Index local music, inspect audio files, and remove duplicates you approve |
-| **Bluetooth (Optional)** | Show connected Bluetooth headphone names in Audio Output (Android 12+) |
-| **USB Host (Optional)** | Send audio directly to an external USB DAC when connected |
-| **Internet (Optional)** | Used only when checking or downloading updates from GitHub Releases |
+- **Storage / Audio:** Required to read your music folders and delete duplicates you choose.
+- **Bluetooth (Optional):** Shows connected Bluetooth headphone names (Android 12+).
+- **USB Host (Optional):** Sends audio directly to an external USB DAC.
+- **Internet (Optional):** Used only when you check for or download updates from GitHub.
 
 ## FAQ
 
 <details>
-<summary>Common Questions</summary>
+<summary>Common questions</summary>
 
-**Why did my `24-bit / 96 kHz` FLAC score low?**
-A file's container label doesn't guarantee genuine high-frequency detail. If a lossy file was re-saved into a lossless container, AcoustiQ highlights the missing upper frequencies.
+**Why did my high-res FLAC score low?**
+A `.flac` label does not always mean the full high-frequency range is there. If a compressed file was re-saved as lossless, AcoustiQ highlights the missing upper frequencies.
 
-**Why does Signal Path show `AAudio` or `Direct to HAL` instead of `Bit-Perfect`?**
-Built-in speakers, headphone jacks, and Bluetooth route through Android's audio pipeline. `Bit-Perfect` appears only when a USB DAC plays at the track's exact clock rate with no DSP or software scaling.
+**Why does Signal Path not say `Bit-Perfect`?**
+Phone speakers, headphone jacks, and Bluetooth go through Android's audio mixer. `Bit-Perfect` only shows up when a USB DAC plays at the track's exact clock rate with verified USB hardware volume, no DSP, and no software scaling.
 
-**What happens if I turn on Equalizer while using a Bit-Perfect USB DAC?**
-AcoustiQ protects Bit-Perfect playback by default and asks you to confirm before enabling processing on the USB DAC profile.
+**What happens if I turn on the Equalizer with a USB DAC?**
+AcoustiQ keeps Bit-Perfect playback protected by default and asks before turning on processing for the USB DAC profile.
 
-**Does Matte Mode improve performance and battery life?**
-Yes. Turning off Liquid Glass removes live blur shaders on floating chrome for crisp flat surfaces and lower GPU usage.
+**Does turning off Liquid Glass help battery life?**
+Yes. Matte mode turns off live blur shaders on floating bars and menus, which uses less GPU power.
 
 </details>
 
 ## Build from Source
 
 <details>
-<summary>Prerequisites, Build Commands & Project Layout</summary>
+<summary>Build commands & requirements</summary>
 
-### Prerequisites
-- **Android Studio / JDK 17**
-- **Android SDK** (`minSdk 26`, `targetSdk 35`) · **NDK** `28.2.13676358` · **CMake** `3.22.1`
+Requires **Android Studio / JDK 17**, **Android SDK** (`minSdk 26`, `targetSdk 35`), **NDK** `28.2.13676358`, and **CMake** `3.22.1`.
 
-### Build & Test
 ```bash
 git clone https://github.com/Clash-Projects/acoustiq.git
 cd acoustiq
@@ -152,32 +128,13 @@ cd acoustiq
 ./gradlew assembleRelease
 ```
 
-### Project Layout
-```text
-.github/workflows/build.yml        CI verification & tagged release APKs
-app/src/main/
-├── cpp/
-│   ├── DirectOutputStream.cpp     Oboe 1.11.2 exclusive AAudio output
-│   ├── DspChain.cpp               10-band EQ, crossfeed, limiter & dither
-│   ├── DsdDecimator.cpp           DSF/DFF 1-bit DSD-to-PCM converter
-│   └── CMakeLists.txt             16 KB page-size alignment
-└── kotlin/com/clashprojects/acoustiq/
-    ├── NativeAudioEngine.kt       Playback engine & route management
-    ├── dsp/                       EQ models, ReplayGain & preset import
-    ├── formats/                   WAV float, AIFF & DSD readers
-    ├── forensics/                 FLAC parser, STFT & duplicate checks
-    ├── library/                   Indexing, folders & playlists
-    ├── playback/                  Service, Signal Path & sleep timer
-    ├── updater/                   GitHub Releases updater & SHA-256 check
-    └── ui/                        Compose screens, sheets & themes
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for bug report details and repo guidelines.
 
 </details>
 
-## Contributing & Community
+## Community & License
 
-Found a bug, edge-case audio file, or USB DAC quirk? Read the [Contributing Guide](CONTRIBUTING.md), [open an Issue](https://github.com/Clash-Projects/acoustiq/issues), or join us:
-
+- **Issues:** [Report a bug or idea](https://github.com/Clash-Projects/acoustiq/issues)
 - **Discord:** [Join Clash Projects](https://discord.gg/DmyM2p2fMe)
 - **Telegram:** [@clashprojects](https://t.me/clashprojects)
 - **License:** [GNU General Public License v3.0](LICENSE)
