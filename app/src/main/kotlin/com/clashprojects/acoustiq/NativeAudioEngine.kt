@@ -200,6 +200,7 @@ class NativeAudioEngine(
     @Volatile private var playbackCompleted = false
     @Volatile private var seekRequestedMs = -1L
     @Volatile private var outputGain = 1.0f
+    @Volatile var usbHardwareVolumeEnabled = true
     @Volatile private var currentPositionMs = 0L
     @Volatile private var totalDurationMs = 0L
     @Volatile private var currentSource: TrackSource? = null
@@ -636,9 +637,14 @@ class NativeAudioEngine(
 
         try {
             codec.start()
+            val positionTracker = com.clashprojects.acoustiq.playback.PlaybackPositionTracker(
+                sampleRateHz = sampleRate,
+                channelCount = channels,
+            )
 
             if (initialPositionMs > 0L) {
                 extractor.seekTo(initialPositionMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                positionTracker.reset(initialPositionMs)
                 currentPositionMs = initialPositionMs
             }
 
@@ -664,6 +670,7 @@ class NativeAudioEngine(
                             sinks.resampler?.reset()
                             dspEngine.reset()
                             extractor.seekTo(pausedSeek * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                            positionTracker.reset(pausedSeek)
                             currentPositionMs = pausedSeek
                             seekGenerationCounter.incrementAndGet()
                             sawInputEOS = false
@@ -696,6 +703,7 @@ class NativeAudioEngine(
                     sinks.resampler?.reset()
                     dspEngine.reset()
                     extractor.seekTo(seekTarget * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                    positionTracker.reset(seekTarget)
                     currentPositionMs = seekTarget
                     seekGenerationCounter.incrementAndGet()
                     sawInputEOS = false
@@ -738,7 +746,13 @@ class NativeAudioEngine(
 
                     val outputBuffer = codec.getOutputBuffer(outputIndex)
                     if (outputBuffer != null && info.size > 0 && isSessionActive && sessionCounter.get() == mySession) {
-                        currentPositionMs = info.presentationTimeUs / 1000L
+                        val bytesPerSample = when (outEncoding) {
+                            AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
+                            AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                            else -> 2
+                        }
+                        // Count decoded PCM frames so broken FLAC PTS resets never snap the seekbar to 0:00.
+                        currentPositionMs = positionTracker.advance(info.size, bytesPerSample)
                         emitSnapshot(force = false)
 
                         outputBuffer.position(info.offset)
@@ -930,7 +944,13 @@ class NativeAudioEngine(
             } else if (UsbDirectOutput.isUsbAudio(usbDevice)) {
                 try {
                     val candidate = UsbDirectOutput(appContext)
-                    if (candidate.openAndStart(usbDevice, sampleRate, bitDepth, channels)) {
+                    if (candidate.openAndStart(
+                            usbDevice = usbDevice,
+                            sourceRateHz = sampleRate,
+                            sourceBitDepth = bitDepth,
+                            channels = channels,
+                            allowHardwareVolume = usbHardwareVolumeEnabled,
+                        )) {
                         sinks.openedUsb = candidate
                         sinks.hardwareRateHz = sampleRate
                         sinks.hardwareBitDepth = bitDepth

@@ -15,6 +15,7 @@ data class AppSettingsState(
     val hardwareVolumeKeysEnabled: Boolean = true,
     val updateChannel: UpdateChannel = UpdateChannel.STABLE,
     val skippedUpdateTag: String? = null,
+    val excludedFolders: Set<String> = emptySet(),
 )
 
 /**
@@ -38,6 +39,7 @@ class AppSettingsPreferences(context: Context) {
             hardwareVolumeKeysEnabled = prefs.getBoolean(KEY_HW_VOL_KEYS, true),
             updateChannel = channel,
             skippedUpdateTag = prefs.getString(KEY_SKIPPED_TAG, null),
+            excludedFolders = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet() ?: emptySet(),
         )
     }
 
@@ -89,6 +91,21 @@ class AppSettingsPreferences(context: Context) {
         },
     )
 
+    fun toggleExcludedFolder(folderPath: String) {
+        val normalized = folderPath.trimEnd('/').ifEmpty { "/" }
+        val current = _state.value.excludedFolders
+        val updated = if (normalized in current) current - normalized else current + normalized
+        update(
+            transform = { it.copy(excludedFolders = updated) },
+            save = { prefs.edit().putStringSet(KEY_EXCLUDED_FOLDERS, updated).apply() },
+        )
+    }
+
+    fun clearExcludedFolders() = update(
+        transform = { it.copy(excludedFolders = emptySet()) },
+        save = { prefs.edit().remove(KEY_EXCLUDED_FOLDERS).apply() },
+    )
+
     companion object {
         private const val PREFS_NAME = "acoustiq_settings"
         private const val KEY_AUTO_WATCH = "auto_watch_folders"
@@ -99,5 +116,13 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_HW_VOL_KEYS = "hardware_vol_keys"
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_SKIPPED_TAG = "skipped_update_tag"
+        private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
+
+        /** Matches exact parent folder so excluding `/Download` never hides `/Download/LastWave`. */
+        fun isPathExcluded(filePath: String, excludedFolders: Set<String>): Boolean {
+            if (excludedFolders.isEmpty()) return false
+            val parent = java.io.File(filePath).parent?.trimEnd('/') ?: "/"
+            return parent in excludedFolders
+        }
     }
 }

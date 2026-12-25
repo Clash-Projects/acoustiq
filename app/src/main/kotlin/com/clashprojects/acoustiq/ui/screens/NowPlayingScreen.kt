@@ -138,6 +138,7 @@ import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
+import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -155,10 +156,15 @@ import java.util.Locale
 import kotlin.math.abs
 
 private val SheetMotionEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
-private val OverArtPrimary = Color.White
-private val OverArtSecondary = Color.White.copy(alpha = 0.72f)
-private val OverArtMuted = Color.White.copy(alpha = 0.54f)
-private val OverArtTrackInactive = Color.White.copy(alpha = 0.24f)
+private val LocalPlayerIsLightBg = androidx.compose.runtime.compositionLocalOf { false }
+private val OverArtPrimary: Color
+    @Composable get() = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C) else Color.White
+private val OverArtSecondary: Color
+    @Composable get() = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.72f)
+private val OverArtMuted: Color
+    @Composable get() = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.54f)
+private val OverArtTrackInactive: Color
+    @Composable get() = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.24f)
 private val LikedRose = Color(0xFFFF4D6D)
 private val UpscaleWarningAmber = Color(0xFFFFB74D)
 
@@ -370,7 +376,10 @@ fun NowPlayingScreen(
     val dragXRaw = remember { mutableFloatStateOf(0f) }
     var isSwipingX by remember { mutableStateOf(false) }
     val glassActive = glassMode != GlassMode.OFF
-    val meshBackdrop = playerBackdrop ?: rememberLayerBackdrop()
+    // Keep meshBackdrop (background only) separate from playerBackdrop (full player content)
+    // so neither Now Playing buttons nor outer popups ever recurse on their own backdrop.
+    val meshBackdrop = rememberLayerBackdrop()
+    val overlayBackdrop = playerBackdrop ?: rememberLayerBackdrop()
     val artworkModel = remember(current.id, current.filePath, current.artworkUri) {
         current.toArtworkModel()
     }
@@ -378,15 +387,27 @@ fun NowPlayingScreen(
     val currentIsDismissing by rememberUpdatedState(isDismissing)
     val currentDismissThreshold by rememberUpdatedState(dismissThresholdPx)
     val currentShowLyrics by rememberUpdatedState(showLyrics)
-    val overArtColors = remember(colors) {
-        colors.copy(
-            isDark = true,
-            textPrimary = OverArtPrimary,
-            textSecondary = OverArtSecondary,
-            hairline = Color.White.copy(alpha = 0.16f),
-            accent = Color.White,
-            onAccent = Color(0xFF101114),
-        )
+    val isLightPlayerBg = appearance.playerBackgroundMode == PlayerBackgroundMode.WHITE
+    val overArtColors = remember(colors, isLightPlayerBg) {
+        if (isLightPlayerBg) {
+            colors.copy(
+                isDark = false,
+                textPrimary = Color(0xFF0F141C),
+                textSecondary = Color(0xFF0F141C).copy(alpha = 0.72f),
+                hairline = Color(0xFF0F141C).copy(alpha = 0.14f),
+                accent = Color(0xFF0F141C),
+                onAccent = Color.White,
+            )
+        } else {
+            colors.copy(
+                isDark = true,
+                textPrimary = Color.White,
+                textSecondary = Color.White.copy(alpha = 0.72f),
+                hairline = Color.White.copy(alpha = 0.16f),
+                accent = Color.White,
+                onAccent = Color(0xFF101114),
+            )
+        }
     }
 
     Box(
@@ -489,17 +510,36 @@ fun NowPlayingScreen(
                     }
                 },
         ) {
-            // Atmospheric bilinear cover-art mesh spans edge-to-edge in BOTH Glass ON & Glass OFF modes.
-            ArtworkMeshBackdrop(
-                artworkModel = artworkModel,
-                fallbackSeedColor = coverSeed ?: colors.accent,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (glassActive) Modifier.layerBackdrop(meshBackdrop) else Modifier),
-            )
+                    .then(if (glassActive) Modifier.layerBackdrop(overlayBackdrop) else Modifier),
+            ) {
+                when (appearance.playerBackgroundMode) {
+                PlayerBackgroundMode.BLACK -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .then(if (glassActive) Modifier.layerBackdrop(meshBackdrop) else Modifier),
+                )
+                PlayerBackgroundMode.WHITE -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White)
+                        .then(if (glassActive) Modifier.layerBackdrop(meshBackdrop) else Modifier),
+                )
+                PlayerBackgroundMode.ARTWORK -> ArtworkMeshBackdrop(
+                    artworkModel = artworkModel,
+                    fallbackSeedColor = coverSeed ?: colors.accent,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (glassActive) Modifier.layerBackdrop(meshBackdrop) else Modifier),
+                )
+            }
 
             CompositionLocalProvider(
                 LocalAppBackdrop provides if (glassActive) meshBackdrop else null,
+                LocalPlayerIsLightBg provides isLightPlayerBg,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Column(
@@ -1253,92 +1293,101 @@ fun NowPlayingScreen(
                         overNowPlaying = true,
                         accentPreset = appearance.accentPreset,
                     ) {
-                        AnimatedOverlayPresence(visible = showPlayerMenu) {
-                            val timerSubtitle = when {
-                                sleepTimer.isActive && sleepTimer.endOfTrack -> "End of track"
-                                sleepTimer.isActive -> formatTimeMmSs(sleepTimer.remainingMs)
-                                else -> null
-                            }
-                            val menuColors = LocalAcoustiQColors.current
-                            AnchoredFrostPopover(
-                                anchorBoundsInWindow = moreAnchorBounds,
-                                onDismiss = { showPlayerMenu = false },
-                                width = 228.dp,
-                            ) {
-                                PopupMenuActionRow(
-                                    icon = Icons.Rounded.Bedtime,
-                                    label = "Sleep timer",
-                                    subtitle = timerSubtitle,
-                                    tint = if (sleepTimer.isActive) menuColors.accent else null,
-                                    onClick = {
-                                        showPlayerMenu = false
-                                        showSleepTimerSheet = true
-                                    },
-                                )
-                                PopupMenuActionRow(
-                                    icon = Icons.Rounded.Headphones,
-                                    label = "Audio output",
-                                    onClick = {
-                                        showPlayerMenu = false
-                                        onOpenAudioOutput()
-                                    },
-                                )
-                                PopupMenuActionRow(
-                                    icon = Icons.Rounded.GraphicEq,
-                                    label = "Signal path",
-                                    onClick = {
-                                        showPlayerMenu = false
-                                        onOpenSignalPath()
-                                    },
-                                )
-                                PopupMenuDivider()
-                                PopupMenuActionRow(
-                                    icon = Icons.Rounded.MoreVert,
-                                    label = "Track options",
-                                    onClick = {
-                                        showPlayerMenu = false
-                                        onOpenTrackOptions(current, moreAnchorBounds)
-                                    },
-                                )
-                            }
-                        }
+                    }
+                }
+            }
+        }
 
-                        AnimatedOverlayPresence(visible = showSleepTimerSheet) {
-                            SleepTimerSheet(
-                                state = sleepTimer,
-                                onSelectMinutes = { minutes ->
-                                    controller.startSleepTimer(minutes * 60_000L)
+        // Rendered as siblings outside overlayBackdrop so all Now Playing popups blur the full player.
+            CompositionLocalProvider(
+                LocalAppBackdrop provides if (glassActive) overlayBackdrop else null,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedOverlayPresence(visible = showPlayerMenu) {
+                        val timerSubtitle = when {
+                            sleepTimer.isActive && sleepTimer.endOfTrack -> "End of track"
+                            sleepTimer.isActive -> formatTimeMmSs(sleepTimer.remainingMs)
+                            else -> null
+                        }
+                        val menuColors = LocalAcoustiQColors.current
+                        AnchoredFrostPopover(
+                            anchorBoundsInWindow = moreAnchorBounds,
+                            onDismiss = { showPlayerMenu = false },
+                            width = 228.dp,
+                        ) {
+                            PopupMenuActionRow(
+                                icon = Icons.Rounded.Bedtime,
+                                label = "Sleep timer",
+                                subtitle = timerSubtitle,
+                                tint = if (sleepTimer.isActive) menuColors.accent else null,
+                                onClick = {
+                                    showPlayerMenu = false
+                                    showSleepTimerSheet = true
                                 },
-                                onSelectEndOfTrack = {
-                                    controller.startSleepAfterTrack()
+                            )
+                            PopupMenuActionRow(
+                                icon = Icons.Rounded.Headphones,
+                                label = "Audio output",
+                                onClick = {
+                                    showPlayerMenu = false
+                                    onOpenAudioOutput()
                                 },
-                                onCancelTimer = {
-                                    controller.cancelSleepTimer()
+                            )
+                            PopupMenuActionRow(
+                                icon = Icons.Rounded.GraphicEq,
+                                label = "Signal path",
+                                onClick = {
+                                    showPlayerMenu = false
+                                    onOpenSignalPath()
                                 },
-                                onDismiss = { showSleepTimerSheet = false },
+                            )
+                            PopupMenuDivider()
+                            PopupMenuActionRow(
+                                icon = Icons.Rounded.MoreVert,
+                                label = "Track options",
+                                onClick = {
+                                    showPlayerMenu = false
+                                    onOpenTrackOptions(current, moreAnchorBounds)
+                                },
                             )
                         }
+                    }
 
-                        AnimatedOverlayPresence(visible = showLyricsOptions) {
-                            LyricsOptionsDialog(
-                                document = lyricsDoc,
-                                fontScale = appearance.lyricsFontScale,
-                                centered = appearance.lyricsCentered,
-                                lyricsStyle = appearance.lyricsStyle,
-                                lyricsOffsetMs = lyricsOffsetMs,
-                                onChangeFontScale = onChangeLyricsFontScale,
-                                onChangeCentered = onChangeLyricsCentered,
-                                onChangeStyle = onChangeLyricsStyle,
-                                onAdjustOffset = { controller.adjustLyricsOffsetMs(it) },
-                                onResetOffset = { controller.setLyricsOffsetMs(0L) },
-                                onExportLrc = {
-                                    val savedName = exportLyricsToDownloads(context, current, lyricsDoc)
-                                    val msg = if (savedName != null) "Saved to Downloads/$savedName" else "Nothing to export"
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                },
-                                onDismiss = { showLyricsOptions = false },
-                            )
-                        }
+                    AnimatedOverlayPresence(visible = showSleepTimerSheet) {
+                        SleepTimerSheet(
+                            state = sleepTimer,
+                            onSelectMinutes = { minutes ->
+                                controller.startSleepTimer(minutes * 60_000L)
+                            },
+                            onSelectEndOfTrack = {
+                                controller.startSleepAfterTrack()
+                            },
+                            onCancelTimer = {
+                                controller.cancelSleepTimer()
+                            },
+                            onDismiss = { showSleepTimerSheet = false },
+                        )
+                    }
+
+                    AnimatedOverlayPresence(visible = showLyricsOptions) {
+                        LyricsOptionsDialog(
+                            document = lyricsDoc,
+                            fontScale = appearance.lyricsFontScale,
+                            centered = appearance.lyricsCentered,
+                            lyricsStyle = appearance.lyricsStyle,
+                            lyricsOffsetMs = lyricsOffsetMs,
+                            onChangeFontScale = onChangeLyricsFontScale,
+                            onChangeCentered = onChangeLyricsCentered,
+                            onChangeStyle = onChangeLyricsStyle,
+                            onAdjustOffset = { controller.adjustLyricsOffsetMs(it) },
+                            onResetOffset = { controller.setLyricsOffsetMs(0L) },
+                            onExportLrc = {
+                                val savedName = exportLyricsToDownloads(context, current, lyricsDoc)
+                                val msg = if (savedName != null) "Saved to Downloads/$savedName" else "Nothing to export"
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            },
+                            onDismiss = { showLyricsOptions = false },
+                        )
                     }
                 }
             }
@@ -1358,15 +1407,19 @@ private fun PlayerGlassCircleButton(
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val isLight = LocalPlayerIsLightBg.current
+    val resolvedTint = if (isLight) Color(0xFF0F141C).copy(alpha = 0.06f) else tintColor
+    val resolvedFlat = if (isLight) Color(0xFF0F141C).copy(alpha = 0.07f) else flatColor
+    val resolvedBorder = if (isLight) Color(0xFF0F141C).copy(alpha = 0.14f) else borderColor
     Box(
         modifier = modifier
             .size(38.dp)
             .playerGlassSurface(
                 shape = CircleShape,
                 glassMode = glassMode,
-                tintColor = tintColor,
-                flatColor = flatColor,
-                borderColor = borderColor,
+                tintColor = resolvedTint,
+                flatColor = resolvedFlat,
+                borderColor = resolvedBorder,
             )
             .clip(CircleShape)
             .clickable(
@@ -1675,26 +1728,28 @@ private fun TransportAndScrubberSection(
                 )
             }
 
+            val isLight = LocalPlayerIsLightBg.current
             val playShape = RoundedCornerShape(22.dp)
             val playInteraction = remember { MutableInteractionSource() }
-            val playSurfaceColor = if (glassMode != GlassMode.OFF) {
-                Color.White.copy(alpha = 0.90f)
+            val playSurfaceColor = if (isLight) {
+                if (glassMode != GlassMode.OFF) Color(0xFF0F141C).copy(alpha = 0.92f) else Color(0xFF0F141C)
             } else {
-                Color.White
+                if (glassMode != GlassMode.OFF) Color.White.copy(alpha = 0.90f) else Color.White
             }
+            val playIconTint = if (isLight) Color.White else Color(0xFF101114)
             Box(
                 modifier = Modifier
                     .size(width = 78.dp, height = 56.dp)
                     .shadow(
                         elevation = 14.dp,
                         shape = playShape,
-                        ambientColor = Color.Black.copy(alpha = 0.30f),
-                        spotColor = Color.Black.copy(alpha = 0.36f),
+                        ambientColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.30f),
+                        spotColor = Color.Black.copy(alpha = if (isLight) 0.22f else 0.36f),
                     )
                     .clip(playShape)
                     .background(playSurfaceColor)
                     .then(
-                        if (glassMode != GlassMode.OFF) {
+                        if (glassMode != GlassMode.OFF && !isLight) {
                             Modifier.border(0.75.dp, Color.White, playShape)
                         } else {
                             Modifier
@@ -1710,7 +1765,7 @@ private fun TransportAndScrubberSection(
                 Icon(
                     imageVector = if (isPlaying) AcoustiQIcons.Pause else AcoustiQIcons.Play,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = Color(0xFF101114),
+                    tint = playIconTint,
                     modifier = Modifier.size(31.dp),
                 )
             }
@@ -1769,7 +1824,11 @@ private fun BalancedPlayerFooter(
     val rightShape = remember { connectedFooterShape(2, 3) }
 
     val shuffleBg by animateColorAsState(
-        targetValue = Color.White.copy(alpha = if (shuffleEnabled) 0.24f else 0.12f),
+        targetValue = if (LocalPlayerIsLightBg.current) {
+            Color(0xFF0F141C).copy(alpha = if (shuffleEnabled) 0.14f else 0.06f)
+        } else {
+            Color.White.copy(alpha = if (shuffleEnabled) 0.24f else 0.12f)
+        },
         label = "shuffleFooterBg",
     )
     val shuffleFlat by animateColorAsState(
@@ -1778,7 +1837,11 @@ private fun BalancedPlayerFooter(
     )
     val repeatActive = repeatMode != RepeatMode.OFF
     val repeatBg by animateColorAsState(
-        targetValue = Color.White.copy(alpha = if (repeatActive) 0.24f else 0.12f),
+        targetValue = if (LocalPlayerIsLightBg.current) {
+            Color(0xFF0F141C).copy(alpha = if (repeatActive) 0.14f else 0.06f)
+        } else {
+            Color.White.copy(alpha = if (repeatActive) 0.24f else 0.12f)
+        },
         label = "repeatFooterBg",
     )
     val repeatFlat by animateColorAsState(
@@ -1840,8 +1903,9 @@ private fun BalancedPlayerFooter(
                     .playerGlassSurface(
                         shape = centerShape,
                         glassMode = glassMode,
-                        tintColor = Color.White.copy(alpha = 0.13f),
-                        flatColor = Color(0xFF17181C).copy(alpha = 0.74f),
+                        tintColor = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.13f),
+                        flatColor = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.07f) else Color(0xFF17181C).copy(alpha = 0.74f),
+                        borderColor = if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.18f),
                     )
                     .clip(centerShape),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1866,7 +1930,7 @@ private fun BalancedPlayerFooter(
                         modifier = Modifier
                             .width(0.75.dp)
                             .height(20.dp)
-                            .background(Color.White.copy(alpha = 0.22f)),
+                            .background(if (LocalPlayerIsLightBg.current) Color(0xFF0F141C).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.22f)),
                     )
                     Box(
                         modifier = Modifier

@@ -17,12 +17,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +52,13 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.ReleaseInfo
 import com.clashprojects.acoustiq.updater.UpdateChannel
 import com.clashprojects.acoustiq.updater.UpdateHelpers
 import com.clashprojects.acoustiq.updater.UpdateStatus
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -61,19 +67,36 @@ fun LibrarySettingsPage(
     tracks: List<AudioTrack>,
     folders: List<AudioFolder>,
     autoWatch: Boolean,
+    excludedFolders: Set<String> = emptySet(),
     showBack: Boolean,
     onBack: () -> Unit,
     onToggleAutoWatch: (Boolean) -> Unit,
+    onToggleExcludedFolder: (String) -> Unit = {},
+    onClearExcludedFolders: () -> Unit = {},
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val losslessCount = tracks.count { it.format.isLossless }
-    val totalGb = tracks.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0 * 1024.0)
+    val visibleTracks = remember(tracks, excludedFolders) {
+        if (excludedFolders.isEmpty()) tracks
+        else tracks.filter { (File(it.filePath).parent?.trimEnd('/') ?: "/") !in excludedFolders }
+    }
+    val losslessCount = visibleTracks.count { it.format.isLossless }
+    val realFolders = remember(tracks) {
+        tracks
+            .groupBy { File(it.filePath).parent?.trimEnd('/') ?: "/" }
+            .map { (dirPath, list) ->
+                val shortPath = dirPath.replace("/storage/emulated/0", "").ifBlank { "/" }
+                val name = File(dirPath).name.ifBlank { shortPath }
+                Triple(dirPath, name to shortPath, list.size)
+            }
+            .sortedBy { it.second.first.lowercase(Locale.US) }
+    }
+    val totalGb = visibleTracks.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0 * 1024.0)
     val sizeText = if (totalGb >= 1.0) {
         String.format(Locale.US, "%.1f GB", totalGb)
     } else {
-        val mb = (tracks.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0)).roundToInt()
+        val mb = (visibleTracks.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0)).roundToInt()
         "$mb MB"
     }
 
@@ -89,51 +112,88 @@ fun LibrarySettingsPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SettingsStatTile("TRACKS", tracks.size.toString(), colors.textPrimary, Modifier.weight(1f))
+            SettingsStatTile("TRACKS", visibleTracks.size.toString(), colors.textPrimary, Modifier.weight(1f))
             SettingsStatTile("LOSSLESS", losslessCount.toString(), colors.genuineEmerald, Modifier.weight(1f))
             SettingsStatTile("SIZE", sizeText, colors.textPrimary, Modifier.weight(1f))
         }
 
         SettingsGroupLabel("FOLDERS")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (excludedFolders.isEmpty()) {
+                    "All folders shown. Turn off any folder to hide it."
+                } else {
+                    val word = if (excludedFolders.size == 1) "folder" else "folders"
+                    "Hiding ${excludedFolders.size} $word."
+                },
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                color = colors.textSecondary,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            if (excludedFolders.isNotEmpty()) {
+                Text(
+                    text = "Show all",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent,
+                    modifier = Modifier.clickable(onClick = onClearExcludedFolders),
+                )
+            }
+        }
         SettingsGroupCard {
-            folders.take(8).forEachIndexed { idx, folder ->
+            realFolders.forEachIndexed { idx, (dirPath, nameAndShort, count) ->
                 if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                val (folderName, shortPath) = nameAndShort
+                val activeInLibrary = dirPath !in excludedFolders
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable { onToggleExcludedFolder(dirPath) }
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = folder.displayName,
+                            text = folderName,
                             style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
-                            color = colors.textPrimary,
+                            color = if (activeInLibrary) colors.textPrimary else colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = folder.path.replace("/storage/emulated/0", "").ifBlank { "/" },
+                            text = "$shortPath · $count ${if (count == 1) "track" else "tracks"}",
                             style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
                             color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = folder.totalTrackCount.toString(),
-                        style = AcoustiQTypography.MonoTelemetry,
-                        color = colors.textSecondary,
+                    Switch(
+                        checked = activeInLibrary,
+                        onCheckedChange = { onToggleExcludedFolder(dirPath) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.onAccent,
+                            checkedTrackColor = colors.accent,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.surfaceElevated,
+                        ),
                     )
                 }
             }
-            if (folders.isNotEmpty()) {
+            if (realFolders.isNotEmpty()) {
                 HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             }
             SettingsLinkRow(
-                title = "Browse Folders",
-                subtitle = "Inspect folders, rescan, or import .m3u playlists",
+                title = "Browse Storage",
+                subtitle = "Inspect device folders or import .m3u playlists",
                 titleColor = colors.accent,
                 onClick = onAddFolder,
             )
@@ -323,6 +383,7 @@ fun AppearanceSettingsPage(
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
+    onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
 ) {
     val colors = LocalAcoustiQColors.current
     val apiSupportsGlass = isLiquidGlassSupported()
@@ -356,6 +417,37 @@ fun AppearanceSettingsPage(
                         .clip(CircleShape)
                         .background(if (active) colors.accent else Color.Transparent)
                         .clickable { onSelectThemeMode(mode) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = mode.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) colors.onAccent else colors.textSecondary,
+                    )
+                }
+            }
+        }
+
+        SettingsGroupLabel("PLAYER BACKGROUND")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(colors.surfaceElevated)
+                .border(0.5.dp, colors.hairline, CircleShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PlayerBackgroundMode.entries.forEach { mode ->
+                val active = appearance.playerBackgroundMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (active) colors.accent else Color.Transparent)
+                        .clickable { onSelectPlayerBackgroundMode(mode) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {

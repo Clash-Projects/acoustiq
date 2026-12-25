@@ -32,7 +32,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -44,6 +60,7 @@ import com.clashprojects.acoustiq.ui.components.rememberOverlayProgress
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.updater.ReleaseInfo
+import com.clashprojects.acoustiq.updater.ReleaseNoteLine
 import com.clashprojects.acoustiq.updater.UpdateChannel
 import com.clashprojects.acoustiq.updater.UpdateHelpers
 import com.clashprojects.acoustiq.updater.UpdateStatus
@@ -138,30 +155,16 @@ fun UpdatesSettingsPage(
                         SmallStatusPill("New", colors.genuineEmerald)
                     }
 
-                    val bullets = UpdateHelpers.parseBulletLines(release.body)
-                    if (bullets.isNotEmpty()) {
-                        Column(
+                    val noteLines = UpdateHelpers.parseReleaseNotes(release.body)
+                    if (noteLines.isNotEmpty()) {
+                        ReleaseNotesBlock(
+                            lines = noteLines,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(colors.surfaceElevated)
                                 .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = "What's new",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            )
-                            bullets.forEach { line ->
-                                Text(
-                                    text = "- $line",
-                                    fontSize = 12.sp,
-                                    color = colors.textSecondary,
-                                )
-                            }
-                        }
+                        )
                     }
 
                     SettingsPrimaryButton(label = "Download Update", onClick = { onDownload(release) })
@@ -332,9 +335,12 @@ fun AboutSettingsPage(
     onOpenBugReport: () -> Unit,
     onOpenLicense: () -> Unit,
     onOpenCredits: () -> Unit,
-    onCopyDiagnostics: () -> Unit,
+    diagnosticsHeader: String = "",
 ) {
     val colors = LocalAcoustiQColors.current
+    val context = LocalContext.current
+    var showDebugLogs by remember { mutableStateOf(false) }
+    var logRefreshTick by remember { mutableIntStateOf(0) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -396,12 +402,104 @@ fun AboutSettingsPage(
             SettingsLinkRow(title = "License", trailingText = "GPL-3.0", onClick = onOpenLicense)
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsLinkRow(
-                title = "Copy Diagnostics",
-                subtitle = "Device, signal path, recent events, and last crash",
-                trailingText = "Copy",
-                onClick = onCopyDiagnostics,
+                title = "Debug Logs",
+                subtitle = "View, copy, share, or clear diagnostics and last crash",
+                trailingText = "View",
+                onClick = { showDebugLogs = true },
             )
         }
+    }
+
+    if (showDebugLogs) {
+        val logText = remember(logRefreshTick, diagnosticsHeader) {
+            val section = com.clashprojects.acoustiq.DebugLogBuffer.formatSection().trim()
+            buildString {
+                if (diagnosticsHeader.isNotBlank()) {
+                    appendLine(diagnosticsHeader.trim())
+                }
+                if (section.isNotBlank()) {
+                    if (isNotEmpty()) appendLine()
+                    append(section)
+                } else {
+                    appendLine()
+                    append("No recent events or crashes recorded yet.")
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showDebugLogs = false },
+            containerColor = colors.surfaceElevated,
+            title = {
+                Text(
+                    text = "Debug Logs",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
+                    color = colors.textPrimary,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surface)
+                            .border(0.5.dp, colors.hairline, RoundedCornerShape(10.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = logText,
+                                style = AcoustiQTypography.MonoTelemetry.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                                color = colors.textPrimary,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TextButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("AcoustiQ Debug Logs", logText))
+                                Toast.makeText(context, "Copied debug logs", Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Text("Copy", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(
+                            onClick = {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "AcoustiQ Debug Logs")
+                                    putExtra(Intent.EXTRA_TEXT, logText)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(share, "Share Debug Logs"))
+                                }
+                            },
+                        ) {
+                            Text("Share", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(
+                            onClick = {
+                                com.clashprojects.acoustiq.DebugLogBuffer.clear()
+                                logRefreshTick++
+                            },
+                        ) {
+                            Text("Clear", color = colors.textSecondary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDebugLogs = false }) {
+                    Text("Close", color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
     }
 }
 
@@ -525,7 +623,7 @@ fun UpdateAvailableOverlay(
     val alpha = progress.coerceIn(0f, 1f)
     BackHandler(enabled = overlayActive, onBack = onLater)
 
-    val bullets = UpdateHelpers.parseBulletLines(release.body)
+    val noteLines = UpdateHelpers.parseReleaseNotes(release.body)
     val sizeText = UpdateHelpers.formatBytes(release.apkSizeBytes)
 
     Box(
@@ -580,31 +678,17 @@ fun UpdateAvailableOverlay(
                 SmallStatusPill("New", colors.genuineEmerald)
             }
 
-            if (bullets.isNotEmpty()) {
-                Column(
+            if (noteLines.isNotEmpty()) {
+                ReleaseNotesBlock(
+                    lines = noteLines,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 220.dp)
+                        .heightIn(max = 260.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surfaceElevated)
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = "What's new",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                    )
-                    bullets.forEach { line ->
-                        Text(
-                            text = "- $line",
-                            fontSize = 12.sp,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -640,6 +724,61 @@ private fun SmallStatusPill(label: String, tint: Color) {
             fontWeight = FontWeight.SemiBold,
             color = tint,
         )
+    }
+}
+
+@Composable
+private fun ReleaseNotesBlock(
+    lines: List<ReleaseNoteLine>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAcoustiQColors.current
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        lines.forEach { line ->
+            when (line) {
+                is ReleaseNoteLine.Heading -> Text(
+                    text = line.text,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                is ReleaseNoteLine.Bullet -> Text(
+                    text = buildFormattedMarkdownText("- ${line.text}"),
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                )
+                is ReleaseNoteLine.Paragraph -> Text(
+                    text = buildFormattedMarkdownText(line.text),
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+private fun buildFormattedMarkdownText(input: String) = buildAnnotatedString {
+    var cursor = 0
+    while (cursor < input.length) {
+        val startBold = input.indexOf("**", cursor)
+        if (startBold == -1) {
+            append(input.substring(cursor))
+            break
+        }
+        val endBold = input.indexOf("**", startBold + 2)
+        if (endBold == -1) {
+            append(input.substring(cursor))
+            break
+        }
+        append(input.substring(cursor, startBold))
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+            append(input.substring(startBold + 2, endBold))
+        }
+        cursor = endBold + 2
     }
 }
 

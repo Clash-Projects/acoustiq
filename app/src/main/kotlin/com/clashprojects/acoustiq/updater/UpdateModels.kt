@@ -17,7 +17,14 @@ data class ReleaseInfo(
     val apkUrl: String?,
     val apkSizeBytes: Long,
     val expectedSha256: String?,
+    val sha256AssetUrl: String? = null,
 )
+
+sealed interface ReleaseNoteLine {
+    data class Heading(val text: String) : ReleaseNoteLine
+    data class Bullet(val text: String) : ReleaseNoteLine
+    data class Paragraph(val text: String) : ReleaseNoteLine
+}
 
 sealed interface UpdateStatus {
     data object Idle : UpdateStatus
@@ -56,13 +63,34 @@ object UpdateHelpers {
             val b = currCore.getOrElse(i) { 0 }
             if (a != b) return a.compareTo(b)
         }
-        val candPre = candNorm.contains('-')
-        val currPre = currNorm.contains('-')
+        val candPre = candNorm.substringAfter('-', "")
+        val currPre = currNorm.substringAfter('-', "")
         return when {
-            candPre == currPre -> candNorm.compareTo(currNorm, ignoreCase = true)
-            candPre -> -1
-            else -> 1
+            candPre.isEmpty() && currPre.isEmpty() -> 0
+            candPre.isEmpty() -> 1
+            currPre.isEmpty() -> -1
+            else -> comparePrerelease(candPre, currPre)
         }
+    }
+
+    private fun comparePrerelease(a: String, b: String): Int {
+        val aParts = a.split('.', '-', '_')
+        val bParts = b.split('.', '-', '_')
+        val count = maxOf(aParts.size, bParts.size)
+        for (i in 0 until count) {
+            val pa = aParts.getOrNull(i) ?: return -1
+            val pb = bParts.getOrNull(i) ?: return 1
+            val na = pa.toLongOrNull()
+            val nb = pb.toLongOrNull()
+            val cmp = when {
+                na != null && nb != null -> na.compareTo(nb)
+                na != null -> -1
+                nb != null -> 1
+                else -> pa.compareTo(pb, ignoreCase = true)
+            }
+            if (cmp != 0) return cmp
+        }
+        return 0
     }
 
     fun selectReleaseForChannel(
@@ -76,23 +104,51 @@ object UpdateHelpers {
     fun extractSha256FromText(text: String): String? =
         SHA256_REGEX.find(text)?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
 
-    fun parseBulletLines(markdown: String, maxLines: Int = 6): List<String> {
+    fun parseReleaseNotes(markdown: String): List<ReleaseNoteLine> {
         if (markdown.isBlank()) return emptyList()
-        return markdown.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("<!--") && !it.startsWith("```") }
-            .map { line ->
-                line.removePrefix("- ")
-                    .removePrefix("* ")
-                    .removePrefix("+ ")
-                    .replace("**", "")
-                    .replace("`", "")
-                    .trim()
+        val result = mutableListOf<ReleaseNoteLine>()
+        var inCodeFence = false
+        markdown.lineSequence().forEach { rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.startsWith("```")) {
+                inCodeFence = !inCodeFence
+                return@forEach
             }
-            .filter { it.isNotEmpty() && SHA256_REGEX.matchEntire(it) == null }
-            .take(maxLines)
-            .toList()
+            if (inCodeFence || trimmed.isEmpty() || trimmed.startsWith("<!--")) return@forEach
+            if (trimmed == "---" || trimmed == "***") return@forEach
+            if (SHA256_REGEX.matchEntire(trimmed) != null) return@forEach
+
+            when {
+                trimmed.startsWith("#") -> {
+                    val heading = trimmed.trimStart('#').trim().replace("**", "").replace("`", "")
+                    if (heading.isNotEmpty()) result += ReleaseNoteLine.Heading(heading)
+                }
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ") -> {
+                    val text = trimmed.drop(2).replace("`", "").trim()
+                    if (text.isNotEmpty()) result += ReleaseNoteLine.Bullet(text)
+                }
+                else -> {
+                    val text = trimmed.replace("`", "").trim()
+                    if (text.isNotEmpty()) result += ReleaseNoteLine.Paragraph(text)
+                }
+            }
+        }
+        return result
     }
+
+    fun parseBulletLines(markdown: String, maxLines: Int = 6): List<String> =
+        parseReleaseNotes(markdown)
+            .filter { it !is ReleaseNoteLine.Heading }
+            .map { line ->
+                val raw = when (line) {
+                    is ReleaseNoteLine.Bullet -> line.text
+                    is ReleaseNoteLine.Paragraph -> line.text
+                    is ReleaseNoteLine.Heading -> line.text
+                }
+                raw.replace("**", "").trim()
+            }
+            .filter { it.isNotEmpty() }
+            .take(maxLines)
 
     fun formatBytes(bytes: Long): String {
         if (bytes <= 0L) return "0 MB"

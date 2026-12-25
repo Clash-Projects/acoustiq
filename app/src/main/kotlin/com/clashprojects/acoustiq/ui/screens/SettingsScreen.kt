@@ -65,6 +65,7 @@ import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
+import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.ReleaseInfo
 import com.clashprojects.acoustiq.updater.UpdateChannel
@@ -104,7 +105,10 @@ fun SettingsScreen(
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
+    onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
     onToggleAutoWatch: (Boolean) -> Unit,
+    onToggleExcludedFolder: (String) -> Unit = {},
+    onClearExcludedFolders: () -> Unit = {},
     onToggleKeepPlaying: (Boolean) -> Unit,
     onToggleRestoreQueue: (Boolean) -> Unit,
     onTogglePauseUnplugged: (Boolean) -> Unit,
@@ -128,7 +132,7 @@ fun SettingsScreen(
     onOpenReleasePage: (String) -> Unit,
     onOpenInstallPermission: () -> Unit,
     onOpenCredits: () -> Unit,
-    onCopyDiagnostics: () -> Unit,
+    diagnosticsHeader: String = "",
     onDismiss: () -> Unit,
     initialPage: SettingsPage? = null,
 ) {
@@ -171,9 +175,12 @@ fun SettingsScreen(
                 tracks = tracks,
                 folders = folders,
                 autoWatch = appSettings.autoWatchFolders,
+                excludedFolders = appSettings.excludedFolders,
                 showBack = showBack,
                 onBack = { activePage = null },
                 onToggleAutoWatch = onToggleAutoWatch,
+                onToggleExcludedFolder = onToggleExcludedFolder,
+                onClearExcludedFolders = onClearExcludedFolders,
                 onAddFolder = onAddFolder,
                 onRescanLibrary = onRescanLibrary,
             )
@@ -219,6 +226,7 @@ fun SettingsScreen(
                 onToggleProgressiveBlur = onToggleProgressiveBlur,
                 onToggleAutoFoldDock = onToggleAutoFoldDock,
                 onToggleDynamicTint = onToggleDynamicTint,
+                onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
             )
 
             SettingsPage.UPDATES -> UpdatesSettingsPage(
@@ -248,7 +256,7 @@ fun SettingsScreen(
                 onOpenBugReport = { onOpenReleasePage("https://github.com/Clash-Projects/acoustiq/issues/new") },
                 onOpenLicense = { onOpenReleasePage("https://github.com/Clash-Projects/acoustiq/blob/main/LICENSE") },
                 onOpenCredits = onOpenCredits,
-                onCopyDiagnostics = onCopyDiagnostics,
+                diagnosticsHeader = diagnosticsHeader,
             )
         }
     }

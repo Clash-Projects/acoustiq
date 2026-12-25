@@ -211,7 +211,7 @@ fun Modifier.frostedPopupSurface(
 
     val density = LocalDensity.current
     val blurPx = with(density) { 22.dp.toPx() }
-    val fill = flatFill.copy(alpha = if (isDark) 0.76f else 0.82f)
+    val fill = flatFill.copy(alpha = if (isDark) 0.86f else 0.88f)
 
     return drawBackdrop(
         backdrop = backdrop,

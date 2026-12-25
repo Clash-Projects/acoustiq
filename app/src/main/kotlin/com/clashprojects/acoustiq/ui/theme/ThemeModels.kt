@@ -24,6 +24,12 @@ enum class AppFontOption(val label: String) {
     MONOSPACE("Monospace"),
 }
 
+enum class PlayerBackgroundMode(val label: String) {
+    ARTWORK("Artwork"),
+    BLACK("Black"),
+    WHITE("White"),
+}
+
 data class AppearanceState(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentPreset: AccentPreset = AccentPreset.CYAN,
@@ -33,6 +39,7 @@ data class AppearanceState(
     val progressiveBlurEnabled: Boolean = true,
     val autoFoldDock: Boolean = true,
     val dynamicTintEnabled: Boolean = false,
+    val playerBackgroundMode: PlayerBackgroundMode = PlayerBackgroundMode.ARTWORK,
     val lyricsFontScale: Float = 1.0f,
     val lyricsCentered: Boolean = false,
     val lyricsStyle: String = "flow",

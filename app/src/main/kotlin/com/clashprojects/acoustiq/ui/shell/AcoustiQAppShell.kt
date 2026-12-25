@@ -166,6 +166,7 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.UpdateStatus
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -202,6 +203,7 @@ fun AcoustiQAppShell(
     onToggleProgressiveBlur: (Boolean) -> Unit,
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
+    onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
     onChangeLyricsFontScale: (Float) -> Unit = {},
     onChangeLyricsCentered: (Boolean) -> Unit = {},
     onChangeLyricsStyle: (String) -> Unit = {},
@@ -233,7 +235,20 @@ fun AcoustiQAppShell(
             skippedVersion = appSettings.skippedUpdateTag,
         )
     }
-    val tracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allTracks by controller.libraryRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val excludedFolders = appSettings.excludedFolders
+    val tracks = remember(allTracks, excludedFolders) {
+        if (excludedFolders.isEmpty()) {
+            allTracks
+        } else {
+            allTracks.filter { track ->
+                !com.clashprojects.acoustiq.settings.AppSettingsPreferences.isPathExcluded(
+                    track.filePath,
+                    excludedFolders,
+                )
+            }
+        }
+    }
     val likedTracks by controller.libraryRepository.likedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val artistProfiles by controller.libraryRepository.artistProfiles.collectAsStateWithLifecycle(initialValue = emptyMap())
     val scanState by controller.libraryRepository.scanState.collectAsStateWithLifecycle()
@@ -849,7 +864,7 @@ fun AcoustiQAppShell(
                     dspState = dspState,
                     activeDspRoute = activeDspRoute,
                     isUsbConnected = isUsbConnectedNow,
-                    tracks = tracks,
+                    tracks = allTracks,
                     folders = folders,
                     activeRouteLabel = routeLabel,
                     currentVersionName = verInfo.versionName,
@@ -863,7 +878,10 @@ fun AcoustiQAppShell(
                     onToggleProgressiveBlur = onToggleProgressiveBlur,
                     onToggleAutoFoldDock = onToggleAutoFoldDock,
                     onToggleDynamicTint = onToggleDynamicTint,
+                    onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
                     onToggleAutoWatch = { controller.appSettings.setAutoWatchFolders(it) },
+                    onToggleExcludedFolder = { controller.appSettings.toggleExcludedFolder(it) },
+                    onClearExcludedFolders = { controller.appSettings.clearExcludedFolders() },
                     onToggleKeepPlaying = { controller.appSettings.setKeepPlayingWhenClosed(it) },
                     onToggleRestoreQueue = { controller.appSettings.setRestoreQueueOnOpen(it) },
                     onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },
@@ -904,20 +922,14 @@ fun AcoustiQAppShell(
                     onOpenReleasePage = { url -> controller.updateRepository.openReleasePage(url) },
                     onOpenInstallPermission = { controller.updateRepository.openUnknownSourcesSettings() },
                     onOpenCredits = { showCreditsDialog = true },
-                    onCopyDiagnostics = {
+                    diagnosticsHeader = buildString {
                         val sp = signalPathForSettings
-                        val diag = buildString {
-                            appendLine("AcoustiQ v${verInfo.versionName} (${verInfo.versionCode})")
-                            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
-                            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-                            appendLine("Output: $routeLabel")
-                            appendLine("Signal: ${sp.verdict.name} · ${sp.driverLabel} (${sp.outputRateHz}Hz/${sp.outputBitDepth}b, hwVol=${sp.hardwareVolumeActive})")
-                            appendLine("Tracks: ${tracks.size} (${tracks.count { it.format.isLossless }} lossless)")
-                            append(DebugLogBuffer.formatSection())
-                        }
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("AcoustiQ Diagnostics", diag))
-                        settingsToast = "Copied diagnostics"
+                        appendLine("AcoustiQ v${verInfo.versionName} (${verInfo.versionCode})")
+                        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                        appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                        appendLine("Output: $routeLabel")
+                        appendLine("Signal: ${sp.verdict.name} · ${sp.driverLabel} (${sp.outputRateHz}Hz/${sp.outputBitDepth}b, hwVol=${sp.hardwareVolumeActive})")
+                        appendLine("Tracks: ${tracks.size} (${tracks.count { it.format.isLossless }} lossless)")
                     },
                     onDismiss = {
                         showSettingsSheet = false

@@ -127,6 +127,11 @@ class PlaybackController private constructor(context: Context) {
     init {
         audioEngine.startMonitoring()
         libraryWatcher.start()
+        scope.launch {
+            appSettings.state.collect { s ->
+                audioEngine.usbHardwareVolumeEnabled = s.hardwareVolumeKeysEnabled
+            }
+        }
         observeDspSettings()
         observeQueueRestore()
         observePlaybackPersistence()
@@ -387,7 +392,9 @@ class PlaybackController private constructor(context: Context) {
 
     /** Routes physical volume keys directly to USB DAC gain while USB Direct is active. */
     fun handleHardwareVolumeKey(direction: Int): Boolean {
-        if (!appSettings.state.value.hardwareVolumeKeysEnabled) return false
+        val enabled = appSettings.state.value.hardwareVolumeKeysEnabled
+        audioEngine.usbHardwareVolumeEnabled = enabled
+        if (!enabled) return false
         return audioEngine.adjustUsbVolumeByStep(direction)
     }
 

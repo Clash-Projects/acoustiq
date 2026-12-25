@@ -39,6 +39,9 @@ class ThemePreferences(context: Context) {
         val progressiveBlur = prefs[KEY_PROGRESSIVE_BLUR] ?: true
         val autoFoldDock = prefs[KEY_AUTO_FOLD_DOCK] ?: true
         val dynamicTint = prefs[KEY_DYNAMIC_TINT] ?: false
+        val playerBgMode = prefs[KEY_PLAYER_BG_MODE]
+            ?.let { raw -> PlayerBackgroundMode.entries.firstOrNull { it.name == raw } }
+            ?: PlayerBackgroundMode.ARTWORK
         val lyricsFontScale = (prefs[KEY_LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.5f)
         val lyricsCentered = prefs[KEY_LYRICS_CENTERED] ?: false
         val lyricsStyle = prefs[KEY_LYRICS_STYLE]?.takeIf { it in setOf("default", "flow", "halo") } ?: "flow"
@@ -51,6 +54,7 @@ class ThemePreferences(context: Context) {
             progressiveBlurEnabled = progressiveBlur,
             autoFoldDock = autoFoldDock,
             dynamicTintEnabled = dynamicTint,
+            playerBackgroundMode = playerBgMode,
             lyricsFontScale = lyricsFontScale,
             lyricsCentered = lyricsCentered,
             lyricsStyle = lyricsStyle,
@@ -88,6 +92,10 @@ class ThemePreferences(context: Context) {
         appContext.appearanceDataStore.edit { it[KEY_DYNAMIC_TINT] = enabled }
     }
 
+    suspend fun setPlayerBackgroundMode(mode: PlayerBackgroundMode) {
+        appContext.appearanceDataStore.edit { it[KEY_PLAYER_BG_MODE] = mode.name }
+    }
+
     suspend fun setLyricsFontScale(scale: Float) {
         appContext.appearanceDataStore.edit { it[KEY_LYRICS_FONT_SCALE] = scale.coerceIn(0.8f, 1.5f) }
     }
@@ -110,6 +118,7 @@ class ThemePreferences(context: Context) {
         private val KEY_PROGRESSIVE_BLUR = booleanPreferencesKey("progressive_blur")
         private val KEY_AUTO_FOLD_DOCK = booleanPreferencesKey("auto_fold_dock")
         private val KEY_DYNAMIC_TINT = booleanPreferencesKey("dynamic_tint")
+        private val KEY_PLAYER_BG_MODE = stringPreferencesKey("player_background_mode")
         private val KEY_LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
         private val KEY_LYRICS_CENTERED = booleanPreferencesKey("lyrics_centered")
         private val KEY_LYRICS_STYLE = stringPreferencesKey("lyrics_style")

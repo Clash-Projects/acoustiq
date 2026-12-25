@@ -123,8 +123,10 @@ object SignalPathEvaluator {
         val xRayPadded24 = input.xRayMetrics?.isPadded16Bit == true
         val suspectUpscale = input.isAuditUpscaledSuspect || xRayPadded24
 
+        // Software volume scaling alters PCM samples, so Bit-Perfect requires verified hardware volume.
         val bitPerfect = input.isUsbDirectActive &&
             input.isUsbClockMatched &&
+            input.isUsbHardwareVolume &&
             !resampled &&
             !input.dspActive &&
             unityAppGain &&
