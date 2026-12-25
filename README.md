@@ -35,52 +35,14 @@
   </picture>
 </p>
 
-## Features
+### Features
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/readme/feat-inspect.svg" width="42" alt="" /><br />
-      <strong>Check your files</strong><br />
-      Inspect frequency graphs and full-track FLAC checksums to catch suspicious or upscaled tracks.<br /><br />
-      <code>Spectrogram</code> <code>FLAC MD5</code> <code>Audit</code>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/readme/feat-duplicates.svg" width="42" alt="" /><br />
-      <strong>Clean up duplicates</strong><br />
-      Scan your library in bulk and compare duplicate copies side by side before deleting anything.<br /><br />
-      <code>Batch scan</code> <code>Side by side</code> <code>Safe delete</code>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/readme/feat-playback.svg" width="42" alt="" /><br />
-      <strong>Play local music</strong><br />
-      Works 100% offline with folders, per-folder hide/show toggles, M3U import, and optional keep-playing when closed.<br /><br />
-      <code>FLAC</code> <code>WAV</code> <code>ALAC</code> <code>DSD</code> <code>M3U</code>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/readme/feat-eq.svg" width="42" alt="" /><br />
-      <strong>Tune your sound</strong><br />
-      10-band equalizer with separate profiles for Speaker, Wired, Bluetooth, and direct USB DAC playback.<br /><br />
-      <code>10-band EQ</code> <code>AutoEQ</code> <code>USB DAC</code>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/readme/feat-lyrics.svg" width="42" alt="" /><br />
-      <strong>Synced lyrics</strong><br />
-      Reads local lyric files and embedded tags with word and line highlights plus sync offset controls.<br /><br />
-      <code>LRC</code> <code>ELRC</code> <code>SRT</code> <code>TTML</code>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/readme/feat-theme.svg" width="42" alt="" /><br />
-      <strong>Looks your way</strong><br />
-      Switch between Liquid Glass (Android 13+) and flat Matte mode, with Artwork, Black, or White player backgrounds.<br /><br />
-      <code>Liquid Glass</code> <code>Matte</code> <code>Phone &amp; Tablet</code>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg" />
+    <img src="assets/readme/features-light.svg" alt="AcoustiQ features: Check your files, Clean up duplicates, Play local music, Tune your sound, Synced lyrics, Looks your way" width="100%" />
+  </picture>
+</p>
 
 <details>
 <summary>Full specs &amp; audio details</summary>
@@ -102,36 +64,21 @@
   </picture>
 </p>
 
-## Screenshots
+### Screenshots
 
-<table>
-  <tr>
-    <td width="33%" align="center"><img src="screenshots/01_now_playing.png" width="100%" alt="Now Playing" /></td>
-    <td width="33%" align="center"><img src="screenshots/02_equalizer_sheet.png" width="100%" alt="Equalizer" /></td>
-    <td width="33%" align="center"><img src="screenshots/03_inspect_track.png" width="100%" alt="Track Inspector" /></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/readme/screenshots_main.png" width="100%" alt="Now Playing, Equalizer, and Track Inspector" />
+</p>
 
 <details>
 <summary>More screenshots</summary>
 <br />
-<table>
-  <tr>
-    <td width="33%" align="center"><img src="screenshots/04_home.png" width="100%" alt="Home" /></td>
-    <td width="33%" align="center"><img src="screenshots/05_synced_lyrics.png" width="100%" alt="Synced Lyrics" /></td>
-    <td width="33%" align="center"><img src="screenshots/06_audit.png" width="100%" alt="Audit" /></td>
-  </tr>
-  <tr>
-    <td width="33%" align="center"><img src="screenshots/07_duplicates.png" width="100%" alt="Duplicates" /></td>
-    <td width="33%" align="center"><img src="screenshots/08_compare_copies.png" width="100%" alt="Compare Copies" /></td>
-    <td width="33%" align="center"><img src="screenshots/09_signal_path.png" width="100%" alt="Signal Path" /></td>
-  </tr>
-  <tr>
-    <td width="33%" align="center"><img src="screenshots/10_settings.png" width="100%" alt="Settings" /></td>
-    <td width="33%"></td>
-    <td width="33%"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/readme/screenshots_more_1.png" width="100%" alt="Home, Synced Lyrics, and Audit" />
+</p>
+<p align="center">
+  <img src="assets/readme/screenshots_more_2.png" width="100%" alt="Duplicates, Compare Copies, and Signal Path" />
+</p>
 </details>
 
 <p align="center">
@@ -141,7 +88,7 @@
   </picture>
 </p>
 
-## Download
+### Download
 
 1. Grab `AcoustiQ.apk` from [GitHub Releases](https://github.com/Clash-Projects/acoustiq/releases/latest) (Android 8.0+).
 2. Allow audio/storage access so AcoustiQ can find your local music.
@@ -150,7 +97,7 @@
 > [!NOTE]
 > Upgrading from an old preview build and seeing *"Package conflicts with an existing package"*? Uninstall the preview first, then install the latest release.
 
-## Privacy
+### Privacy
 
 Everything stays on your device. No account, no ads, no trackers.
 
@@ -166,7 +113,7 @@ Everything stays on your device. No account, no ads, no trackers.
   </picture>
 </p>
 
-## FAQ
+### FAQ
 
 <details>
 <summary><strong>Why did my 24-bit / 96 kHz FLAC score low?</strong></summary>
@@ -210,7 +157,7 @@ Sadly no. Physics still wins. It just helps you stop wasting storage on bloated 
 
 </details>
 
-## Build from Source
+### Build from Source
 
 <details>
 <summary>Build commands &amp; requirements</summary>
