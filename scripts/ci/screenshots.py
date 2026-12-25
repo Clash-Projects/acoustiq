@@ -20,7 +20,11 @@ def shell(command):
 
 def shot(name, wait=1.2):
     time.sleep(wait)
-    (OUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    picture = adb("exec-out", "screencap", "-p")
+    if picture:
+        (OUT / f"{name}.png").write_bytes(picture)
+    else:
+        missing.append(f"picture {name}")
 
 
 def find(label):
@@ -141,7 +145,6 @@ def walk():
 
     open_from_another_app()
     light_theme()
-    tablet()
 
 
 def open_from_another_app():
@@ -178,7 +181,7 @@ def light_theme():
 
 
 def tablet():
-    shell("wm size 1600x2560; wm density 320; settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    shell("wm size 800x1280; wm density 160; settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     time.sleep(4)
     shot("tablet-home", 2)
     if tap("Library"):
@@ -196,7 +199,13 @@ if __name__ == "__main__":
     shell(f"am start -W -n {PACKAGE}/.MainActivity")
     time.sleep(8)
     walk()
-    (OUT / "logcat.txt").write_text(shell("logcat -d -v time '*:W'"), encoding="utf-8")
+    log = shell("logcat -d -v time '*:W'")
     crashed = f"Process: {PACKAGE}" in shell("logcat -d -b crash")
+    (OUT / "logcat.txt").write_text(log, encoding="utf-8")
+    # Last, because the emulator itself can die when its screen changes size.
+    tablet()
+    crashed = crashed or f"Process: {PACKAGE}" in shell("logcat -d -b crash")
     print("missing labels:", missing)
-    sys.exit(1 if crashed else 0)
+    if not log:
+        print("the emulator stopped before the crash log could be read")
+    sys.exit(1 if crashed or not log else 0)
