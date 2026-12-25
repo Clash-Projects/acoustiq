@@ -1,0 +1,332 @@
+package com.clashprojects.acoustiq.ui.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clashprojects.acoustiq.library.AudioFolder
+import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryFormatFilter
+import com.clashprojects.acoustiq.library.LibraryOrganizer
+import com.clashprojects.acoustiq.playback.PlaybackController
+import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
+import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
+import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
+import com.clashprojects.acoustiq.ui.screens.FolderDetailView
+import com.clashprojects.acoustiq.ui.screens.HomeScreen
+import com.clashprojects.acoustiq.ui.screens.LibraryScreen
+import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
+import com.clashprojects.acoustiq.ui.screens.LikedSongsDetailView
+import com.clashprojects.acoustiq.ui.screens.PlaylistDetailView
+import kotlinx.coroutines.launch
+
+/** Actions of the shell that need an Android launcher or permission from the activity. */
+internal class ShellActions(
+    val onScanOrGrantAudio: () -> Unit,
+    val onOpenSystemFiles: () -> Unit,
+    val onOpenInspectSystemFiles: () -> Unit,
+    val onImportM3u: () -> Unit,
+    val onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
+)
+
+/** The current tab, search, or detail page. Deeper pages slide in from the right, going back reverses it. */
+@Composable
+internal fun ShellState.ShellContent(
+    controller: PlaybackController,
+    library: ShellLibrary,
+    currentTrack: AudioTrack?,
+    isPlaying: Boolean,
+    hasAudioPermission: Boolean,
+    topInset: Dp,
+    actions: ShellActions,
+) {
+    val onTrackOptions = { track: AudioTrack, anchor: Rect? ->
+        selectedTrackForOptions = track to anchor
+    }
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = { pageTransition() },
+        label = "shellPage",
+    ) { shown ->
+        when (shown) {
+            is ShellPage.Detail -> DetailPage(
+                page = shown,
+                controller = controller,
+                library = library,
+                currentTrackId = currentTrack?.id,
+                isPlaying = isPlaying,
+                topInset = topInset,
+                onPlayTracks = actions.onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+
+            ShellPage.Search -> LibraryPage(true, library, currentTrack, isPlaying, hasAudioPermission, topInset, actions, onTrackOptions)
+
+            is ShellPage.Tab -> when (shown.tab) {
+                AcoustiQTab.HOME -> HomeScreen(
+                    controller = controller,
+                    tracks = library.tracks,
+                    listState = homeListState,
+                    currentTrack = currentTrack,
+                    isPlaying = isPlaying,
+                    hasAudioPermission = hasAudioPermission,
+                    topInset = topInset,
+                    onOpenSignalPath = { showSignalPathModal = true },
+                    onOpenNowPlaying = { showNowPlaying = true },
+                    onOpenLikedSongs = { openDetail(LibraryDetailRoute.LikedSongs) },
+                    onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
+                    onAlbumHold = { album -> heldAlbum = album },
+                    onScanOrGrant = actions.onScanOrGrantAudio,
+                    onPlayTracks = actions.onPlayTracks,
+                    onTrackOptions = onTrackOptions,
+                )
+
+                AcoustiQTab.LIBRARY -> LibraryPage(false, library, currentTrack, isPlaying, hasAudioPermission, topInset, actions, onTrackOptions)
+
+                AcoustiQTab.INSPECT -> InspectTabContent(
+                    controller = controller,
+                    tracks = library.tracks,
+                    subTab = inspectSubTab,
+                    onSelectSubTab = { inspectSubTab = it },
+                    scrollState = inspectScrollState,
+                    auditListState = auditListState,
+                    duplicatesListState = duplicatesListState,
+                    topInset = topInset,
+                    onOpenSearchPicker = { showInspectSearchSheet = true },
+                    onOpenFolderPicker = { showInspectFolderSheet = true },
+                    onOpenSystemFiles = actions.onOpenInspectSystemFiles,
+                    onOpenGuide = { showInspectGuideModal = true },
+                    onOpenStartAudit = { showStartAuditSheet = true },
+                    onSelectAuditRecord = { record -> selectedAuditRecord = record },
+                    onHoldAuditRecord = { heldAuditRecord = it },
+                    onOpenDuplicatesGuide = { showDuplicatesGuide = true },
+                    onOpenDuplicateGroup = { entry -> selectedDuplicateGroupKey = entry.key },
+                    onRemoveAllDuplicates = { extraTracks, label ->
+                        if (extraTracks.isNotEmpty()) pendingDuplicateDelete = extraTracks to label
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun AnimatedContentTransitionScope<ShellPage>.pageTransition(): ContentTransform {
+    val from = initialState
+    val to = targetState
+    val forward = if (from is ShellPage.Tab && to is ShellPage.Tab) {
+        to.tab.ordinal > from.tab.ordinal
+    } else {
+        to.depth > from.depth
+    }
+    val direction = if (forward) 1 else -1
+    val slide = tween<IntOffset>(PAGE_SLIDE_MS, easing = FastOutSlowInEasing)
+    return (
+        fadeIn(tween(PAGE_SLIDE_MS, delayMillis = PAGE_FADE_OUT_MS / 2)) +
+            slideInHorizontally(slide) { width -> direction * width / 10 }
+        ) togetherWith (
+        fadeOut(tween(PAGE_FADE_OUT_MS)) +
+            slideOutHorizontally(slide) { width -> -direction * width / 16 }
+        )
+}
+
+@Composable
+private fun ShellState.LibraryPage(
+    search: Boolean,
+    library: ShellLibrary,
+    currentTrack: AudioTrack?,
+    isPlaying: Boolean,
+    hasAudioPermission: Boolean,
+    topInset: Dp,
+    actions: ShellActions,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
+) {
+    val shownTracks = remember(library.tracks, searchQuery, search) {
+        if (search) LibraryOrganizer.filterTracks(library.tracks, LibraryFormatFilter.ALL, searchQuery) else library.tracks
+    }
+    LibraryScreen(
+        title = if (search) "Search" else "Library",
+        subTab = if (search) LibrarySubTab.TRACKS else librarySubTab,
+        onSelectSubTab = { librarySubTab = it },
+        tracks = shownTracks,
+        folders = library.folders,
+        playlists = library.playlists,
+        artistProfiles = library.artistProfiles,
+        listState = if (search) searchListState else libraryListStates.getValue(librarySubTab),
+        searchQuery = searchQuery,
+        showSearchInput = search,
+        onSearchQueryChange = { searchQuery = it },
+        sortOption = sortOption,
+        sortAscending = sortAscending,
+        formatFilter = if (search) LibraryFormatFilter.ALL else formatFilter,
+        currentTrackId = currentTrack?.id,
+        isPlaying = isPlaying,
+        hasAudioPermission = hasAudioPermission,
+        topInset = topInset,
+        onRescan = actions.onScanOrGrantAudio,
+        onOpenDirectoryPicker = { showDirectoryPicker = true },
+        onImportM3u = actions.onImportM3u,
+        onOpenSystemFiles = actions.onOpenSystemFiles,
+        onOpenSortSheet = { anchor ->
+            sortFilterAnchor = anchor
+            showSortFilterSheet = true
+        },
+        onCreatePlaylist = { showCreatePlaylistDialog = true },
+        onOpenLikedSongs = { openDetail(LibraryDetailRoute.LikedSongs) },
+        onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
+        onAlbumHold = { album -> heldAlbum = album },
+        onOpenArtist = { artist -> openDetail(LibraryDetailRoute.Artist(artist.key)) },
+        onArtistHold = { artist -> heldArtist = artist },
+        onOpenFolder = { folder -> openDetail(LibraryDetailRoute.Folder(folder.path)) },
+        onOpenPlaylist = { playlist -> openDetail(LibraryDetailRoute.PlaylistDetail(playlist.id)) },
+        onPlaylistHold = { playlist -> heldPlaylist = playlist },
+        onPlayTracks = actions.onPlayTracks,
+        onTrackOptions = onTrackOptions,
+    )
+}
+
+@Composable
+private fun ShellState.DetailPage(
+    page: ShellPage.Detail,
+    controller: PlaybackController,
+    library: ShellLibrary,
+    currentTrackId: Long?,
+    isPlaying: Boolean,
+    topInset: Dp,
+    onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
+    onTrackOptions: (AudioTrack, Rect?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val listState = remember(page) { listStateFor(page) }
+    when (val route = page.route) {
+        LibraryDetailRoute.LikedSongs -> LikedSongsDetailView(
+            tracks = library.likedTracks,
+            listState = listState,
+            currentTrackId = currentTrackId,
+            isPlaying = isPlaying,
+            topInset = topInset,
+            onBack = { goBack() },
+            onPlayTracks = onPlayTracks,
+            onTrackOptions = onTrackOptions,
+        )
+
+        is LibraryDetailRoute.Album -> {
+            val album = library.lookup.albumsByKey[route.key] ?: return MissingDetail(route)
+            AlbumDetailView(
+                album = album,
+                listState = listState,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                topInset = topInset,
+                onBack = { goBack() },
+                onPlayTracks = onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+        }
+
+        is LibraryDetailRoute.Artist -> {
+            val artist = library.lookup.artistsByKey[route.key] ?: return MissingDetail(route)
+            ArtistDetailView(
+                artist = artist,
+                profile = library.artistProfiles[artist.key],
+                listState = listState,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                topInset = topInset,
+                onBack = { goBack() },
+                onSaveProfile = { customImageUri, bio ->
+                    scope.launch {
+                        controller.libraryRepository.saveArtistProfile(
+                            artistKey = artist.key,
+                            displayName = artist.name,
+                            customImageUri = customImageUri,
+                            bio = bio,
+                        )
+                    }
+                },
+                onOpenAlbum = { album -> openDetail(LibraryDetailRoute.Album(album.key)) },
+                onPlayTracks = onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+        }
+
+        is LibraryDetailRoute.Folder -> {
+            val folder = findFolderByPath(library.folders, route.path) ?: return MissingDetail(route)
+            FolderDetailView(
+                folder = folder,
+                allTracks = library.tracks,
+                listState = listState,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                topInset = topInset,
+                onBack = { goBack() },
+                onOpenSubFolder = { sub -> openDetail(LibraryDetailRoute.Folder(sub.path)) },
+                onPlayTracks = onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+        }
+
+        is LibraryDetailRoute.PlaylistDetail -> {
+            // A new playlist opens before the list of playlists has caught up, so wait instead of leaving.
+            val playlist = library.playlists.firstOrNull { it.id == route.playlistId } ?: return
+            val playlistTracks by remember(playlist.id) {
+                controller.libraryRepository.observePlaylistTracks(playlist.id)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            PlaylistDetailView(
+                playlist = playlist,
+                tracks = playlistTracks,
+                listState = listState,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                topInset = topInset,
+                showReorderControls = reorderPlaylistId == playlist.id,
+                onBack = { goBack() },
+                onOpenPlaylistMenu = { anchor -> playlistMenuTarget = playlist to anchor },
+                onEditPlaylist = { editingPlaylist = playlist },
+                onAddTracks = { pickTracksPlaylist = playlist },
+                onMoveTrack = { track, newPos ->
+                    scope.launch {
+                        controller.libraryRepository.reorderPlaylistTrack(playlist.id, track.id, newPos)
+                    }
+                },
+                onRemoveTrack = { track ->
+                    scope.launch {
+                        controller.libraryRepository.removeTrackFromPlaylist(playlist.id, track.id)
+                    }
+                },
+                onPlayTracks = onPlayTracks,
+                onTrackOptions = onTrackOptions,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShellState.MissingDetail(route: LibraryDetailRoute) {
+    LaunchedEffect(route) { removeDetail(route) }
+}
+
+private fun findFolderByPath(nodes: List<AudioFolder>, targetPath: String): AudioFolder? {
+    for (node in nodes) {
+        if (node.path == targetPath) return node
+        findFolderByPath(node.subFolders, targetPath)?.let { return it }
+    }
+    return null
+}
+
+private const val PAGE_SLIDE_MS = 280
+private const val PAGE_FADE_OUT_MS = 110
