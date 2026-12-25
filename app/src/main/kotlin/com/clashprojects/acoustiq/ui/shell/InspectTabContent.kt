@@ -67,7 +67,7 @@ internal fun InspectTabContent(
     val duplicatesHasScanned by controller.duplicateRepository.hasScanned.collectAsStateWithLifecycle()
     val losslessCount = remember(tracks) { tracks.count { it.format.isLossless } }
     val suggestions = remember(tracks) {
-        SmartCollection.RECENTLY_PLAYED.select(tracks).ifEmpty { SmartCollection.RECENTLY_ADDED.select(tracks) }.take(5)
+        (SmartCollection.RECENTLY_PLAYED.select(tracks) + SmartCollection.RECENTLY_ADDED.select(tracks)).distinctBy { it.id }.take(5)
     }
     val lossyCount = (tracks.size - losslessCount).coerceAtLeast(0)
     val tracksByAuditKey = remember(tracks) {

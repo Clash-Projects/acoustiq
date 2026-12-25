@@ -90,6 +90,7 @@ fun TrackListRow(
     var menuAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     val showDetailedSpecs = widthClass.isTabletOrWide
     val isHiRes = track.isHiRes
+    val hasOptions = onOptionsClick != null || onAnchoredOptionsClick != null || onHoldOptions != null
     val specChipLabel = remember(track, showDetailedSpecs) {
         val lossless = track.format.isLossless
         when {
@@ -229,29 +230,30 @@ fun TrackListRow(
                 }
             }
 
-            IconButton(
-                onClick = {
-                    val anchor = menuAnchorBounds
-                    when {
-                        onAnchoredOptionsClick != null && anchor != null -> onAnchoredOptionsClick(anchor)
-                        onOptionsClick != null -> onOptionsClick()
-                        onHoldOptions != null -> onHoldOptions()
-                        else -> onClick()
-                    }
-                },
-                modifier = Modifier
-                    .size(40.dp)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .onGloballyPositioned { coords ->
-                        menuAnchorBounds = coords.boundsInWindow()
+            if (hasOptions) {
+                IconButton(
+                    onClick = {
+                        val anchor = menuAnchorBounds
+                        when {
+                            onAnchoredOptionsClick != null && anchor != null -> onAnchoredOptionsClick(anchor)
+                            onOptionsClick != null -> onOptionsClick()
+                            onHoldOptions != null -> onHoldOptions()
+                        }
                     },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Track options",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
+                    modifier = Modifier
+                        .size(40.dp)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .onGloballyPositioned { coords ->
+                            menuAnchorBounds = coords.boundsInWindow()
+                        },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Track options",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
