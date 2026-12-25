@@ -118,7 +118,7 @@ Everything stays on your device. No account, no ads, no trackers.
 <details>
 <summary><strong>Why did my 24-bit / 96 kHz FLAC score low?</strong></summary>
 
-Renaming a compressed MP3 to `.flac` doesn't add the missing frequencies back — it just makes the file bigger. AcoustiQ checks the actual audio spectrum and flags what's missing.
+Renaming a compressed MP3 to `.flac` doesn't add the missing frequencies back. It just makes the file bigger. AcoustiQ checks the actual audio spectrum and flags what's missing.
 
 </details>
 
@@ -146,14 +146,14 @@ Yes. Matte mode turns off live blur shaders on floating bars and menus, which sa
 <details>
 <summary><strong>Can I stream music or log in with an account?</strong></summary>
 
-No — and that's on purpose. Your files, your phone, zero accounts, zero monthly fees.
+No, and that's on purpose. Your files, your phone, zero accounts, zero monthly fees.
 
 </details>
 
 <details>
-<summary><strong>Will catching a fake FLAC automatically make it sound better?</strong></summary>
+<summary><strong>Can AcoustiQ fix a fake or upscaled FLAC?</strong></summary>
 
-Sadly no. Physics still wins. It just helps you stop wasting storage on bloated MP3s wearing a FLAC costume.
+No. Once high frequencies are lost during compression, no app can bring them back. AcoustiQ helps you spot those files so you can replace them or save the storage space.
 
 </details>
 
