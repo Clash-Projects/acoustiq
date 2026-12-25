@@ -290,11 +290,10 @@ fun DuplicateCompareOverlay(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "KEEP COPY",
-                    fontSize = 9.5.sp,
+                    text = "Keep",
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp,
-                    color = colors.textSecondary.copy(alpha = 0.68f),
+                    color = colors.textSecondary,
                 )
                 KeepSelectorRow(
                     count = items.size,

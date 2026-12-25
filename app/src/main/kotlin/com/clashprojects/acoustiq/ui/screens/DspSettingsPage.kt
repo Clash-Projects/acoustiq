@@ -225,9 +225,9 @@ fun DspSettingsPage(
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(dotColor))
                         Text(
                             text = if (isUsbProtected) {
-                                if (isUsbConnected) "Bit-Perfect active — processing bypassed" else "Protected for Bit-Perfect USB DAC"
+                                if (isUsbConnected) "Bit-Perfect active, processing bypassed" else "Protected for Bit-Perfect USB DAC"
                             } else {
-                                "Processing enabled — left Bit-Perfect"
+                                "Processing enabled, not Bit-Perfect"
                             },
                             fontSize = 12.sp,
                             color = colors.textSecondary,

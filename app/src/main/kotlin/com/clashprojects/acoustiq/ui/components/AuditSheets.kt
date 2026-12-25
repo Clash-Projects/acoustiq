@@ -143,7 +143,7 @@ fun StartAuditSheet(
                 )
             }
 
-            SectionMiniLabel("SOURCE")
+            SectionMiniLabel("Source")
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SourceOptionRow(
@@ -210,7 +210,7 @@ fun StartAuditSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SectionMiniLabel("SCAN DEPTH")
+                SectionMiniLabel("Scan Depth")
                 Box(
                     modifier = Modifier
                         .size(26.dp)
@@ -811,10 +811,9 @@ private fun SectionMiniLabel(text: String) {
     val colors = LocalAcoustiQColors.current
     Text(
         text = text,
-        fontSize = 10.sp,
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.5.sp,
-        color = colors.textSecondary.copy(alpha = 0.68f),
+        color = colors.textSecondary,
         modifier = Modifier.padding(top = 2.dp),
     )
 }

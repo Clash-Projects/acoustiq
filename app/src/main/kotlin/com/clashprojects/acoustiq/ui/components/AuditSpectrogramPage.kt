@@ -254,12 +254,12 @@ fun AuditSpectrogramOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SpectrogramStatTile(
-                            label = "BANDWIDTH",
+                            label = "Bandwidth",
                             value = formatHzReadable(bandwidthHz),
                             modifier = Modifier.weight(1f),
                         )
                         SpectrogramStatTile(
-                            label = "BIT DEPTH",
+                            label = "Bit Depth",
                             value = "${currentReport.effectiveBitDepth}-bit",
                             modifier = Modifier.weight(1f),
                         )
@@ -408,10 +408,9 @@ private fun SpectrogramStatTile(
     ) {
         Text(
             text = label,
-            fontSize = 9.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.4.sp,
-            color = colors.textSecondary.copy(alpha = 0.68f),
+            color = colors.textSecondary,
             maxLines = 1,
         )
         Text(

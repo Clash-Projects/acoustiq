@@ -243,11 +243,11 @@ private fun VerdictHeroCard(
 ) {
     val colors = LocalAcoustiQColors.current
     val (statusWord, accentColor) = when (report.verdictKind) {
-        TrackVerdictKind.GENUINE -> "GENUINE" to colors.genuineEmerald
-        TrackVerdictKind.SUSPICIOUS -> "SUSPICIOUS" to colors.suspiciousAmber
-        TrackVerdictKind.FAKE -> "FAKE" to colors.fakeCoral
-        TrackVerdictKind.UNCLEAR -> "UNCLEAR" to colors.suspiciousAmber
-        TrackVerdictKind.LOSSY_EXPECTED -> "LOSSY" to colors.textSecondary
+        TrackVerdictKind.GENUINE -> "Genuine" to colors.genuineEmerald
+        TrackVerdictKind.SUSPICIOUS -> "Suspicious" to colors.suspiciousAmber
+        TrackVerdictKind.FAKE -> "Fake" to colors.fakeCoral
+        TrackVerdictKind.UNCLEAR -> "Unclear" to colors.suspiciousAmber
+        TrackVerdictKind.LOSSY_EXPECTED -> "Lossy" to colors.textSecondary
     }
     val showPct = report.verdictKind != TrackVerdictKind.LOSSY_EXPECTED
 
@@ -322,7 +322,6 @@ private fun VerdictHeroCard(
                         text = statusWord,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
                         color = accentColor,
                     )
                     if (showPct) {
@@ -358,13 +357,13 @@ private fun VerdictHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 QuickStatCell(
-                    label = "BANDWIDTH",
+                    label = "Bandwidth",
                     value = formatKhz(report.cutoffHz?.takeIf { it < 20_500f } ?: report.reachHz),
                     hint = bandwidthHint,
                     modifier = Modifier.weight(1f),
                 )
                 QuickStatCell(
-                    label = "BIT DEPTH",
+                    label = "Bit Depth",
                     value = if (report.isLossless) "${report.effectiveBitDepth}-bit" else report.formatLabel,
                     hint = depthHint,
                     modifier = Modifier.weight(1f),
@@ -467,10 +466,9 @@ private fun QuickStatCell(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            color = colors.textSecondary.copy(alpha = 0.68f),
+            color = colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

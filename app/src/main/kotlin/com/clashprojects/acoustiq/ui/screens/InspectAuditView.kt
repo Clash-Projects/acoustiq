@@ -316,25 +316,25 @@ private fun AuditSummaryCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             AuditStatTile(
-                label = "GENUINE",
+                label = "Genuine",
                 value = summary.genuineCount.toString(),
                 valueColor = if (summary.auditedCount > 0) colors.genuineEmerald else colors.textSecondary,
                 modifier = Modifier.weight(1f),
             )
             AuditStatTile(
-                label = "SUSPECT",
+                label = "Suspect",
                 value = summary.suspiciousCount.toString(),
                 valueColor = if (summary.auditedCount > 0) colors.suspiciousAmber else colors.textSecondary,
                 modifier = Modifier.weight(1f),
             )
             AuditStatTile(
-                label = "FAKE",
+                label = "Fake",
                 value = summary.fakeCount.toString(),
                 valueColor = if (summary.auditedCount > 0) colors.fakeCoral else colors.textSecondary,
                 modifier = Modifier.weight(1f),
             )
             AuditStatTile(
-                label = "AVERAGE",
+                label = "Average",
                 value = summary.avgScore?.let { "$it%" } ?: "N/A",
                 valueColor = if (summary.avgScore != null) colors.textPrimary else colors.textSecondary,
                 modifier = Modifier.weight(1f),
@@ -362,10 +362,9 @@ private fun AuditStatTile(
     ) {
         Text(
             text = label,
-            fontSize = 9.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.4.sp,
-            color = colors.textSecondary.copy(alpha = 0.68f),
+            color = colors.textSecondary,
             maxLines = 1,
         )
         Text(

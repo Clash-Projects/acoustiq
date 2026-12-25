@@ -216,19 +216,19 @@ private fun DuplicatesSummaryCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             DuplicateStatTile(
-                label = "GROUPS",
+                label = "Groups",
                 value = summary.groupCount.toString(),
                 valueColor = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             DuplicateStatTile(
-                label = "EXTRAS",
+                label = "Extras",
                 value = summary.extraCount.toString(),
                 valueColor = if (summary.extraCount > 0) colors.suspiciousAmber else colors.textSecondary,
                 modifier = Modifier.weight(1f),
             )
             DuplicateStatTile(
-                label = "TO FREE",
+                label = "To Free",
                 value = if (summary.extraCount > 0) freeText else "0.0 MB",
                 valueColor = if (summary.extraCount > 0) colors.genuineEmerald else colors.textSecondary,
                 modifier = Modifier.weight(1f),
@@ -286,10 +286,9 @@ private fun DuplicateStatTile(
     ) {
         Text(
             text = label,
-            fontSize = 9.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.4.sp,
-            color = colors.textSecondary.copy(alpha = 0.68f),
+            color = colors.textSecondary,
             maxLines = 1,
         )
         Text(
