@@ -49,7 +49,10 @@
 
 - **Formats:** FLAC, WAV (including 32-bit float), ALAC, AIFF/AIFC, MP3, M4A, AAC, OPUS, OGG, and DSD (`.dsf`/`.dff`).
 - **Inspection:** Spectrograms, evidence-based cutoff checks, dynamic range, loudness, and full-track decoded FLAC MD5 verification.
-- **Library:** Per-folder hide/show toggles (exact parent folder, with a 1-tap `Show all` reset) and M3U playlist import.
+- **Library:** Browse by track, album, artist, genre, folder, or playlist, with automatic lists such as Most Played, Hi-Res, and Never Played. Search covers all of them.
+- **Listening stats:** Time listened and top artists, albums, tracks, and genres, counted on your phone only.
+- **Folders & playlists:** Hide or show each folder, import M3U playlists, and back up or restore likes, history, and playlists as one file.
+- **Outside the app:** Home screen widget, browsing and voice search from Android Auto, and opening audio files from a file manager.
 - **Audio controls:** Auto Preamp, AutoEQ (`.txt`) and `.fac` preset import/export, ReplayGain volume leveling, headphone crossfeed, peak limiter, and dither.
 - **Signal Path:** Labels `Bit-Perfect` only when a USB DAC runs at the track's exact rate with verified USB hardware volume, no DSP, and no software scaling.
 - **Updates & logs:** On-demand GitHub Releases updater (Stable / Nightly) that blocks installs if the `.sha256` checksum is missing or invalid, plus a Debug Logs viewer in `Settings -> About`.
