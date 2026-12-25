@@ -356,18 +356,17 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         thread.start()
     }
 
-    private fun stopWriterLocked() {
+    /** Returns false when the writer is still inside a native call after the timeout. */
+    private fun stopWriterLocked(): Boolean {
         writerStop = true
         synchronized(pcmLock) {
             pcmQueue.clear()
             queuedBytes = 0
             pcmLock.notifyAll()
         }
-        try {
-            // Bounded join prevents UI/session deadlock if a USB URB stalls.
-            writer?.join(WRITER_JOIN_TIMEOUT_MS)
-        } catch (_: InterruptedException) {}
+        val stopped = writer?.joinUninterruptibly(WRITER_JOIN_TIMEOUT_MS) ?: true
         writer = null
+        return stopped
     }
 
     private fun writeLoop(target: UsbAudioStream) {
@@ -503,9 +502,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         val worker = volumeWorker
         volumeWorker = null
         if (worker != null && worker !== Thread.currentThread()) {
-            try {
-                worker.join(VOLUME_WORKER_JOIN_TIMEOUT_MS)
-            } catch (_: InterruptedException) {}
+            worker.joinUninterruptibly(VOLUME_WORKER_JOIN_TIMEOUT_MS)
         }
     }
 
@@ -621,11 +618,14 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         val running = stream
         // Stop native stream first so blocked URB writes return, then join writer, then drain/release.
         runCatching { running?.stop() }
-        stopWriterLocked()
+        val writerStopped = stopWriterLocked()
         stopVolumeWorkerLocked()
-        if (running != null) {
+        if (running != null && writerStopped) {
             runCatching { running.drainUrbs() }
             runCatching { running.release() }
+        } else if (running != null) {
+            // Leaking one stream is safe; freeing it under a live writer crashes the app.
+            DebugLogBuffer.logAndRecord(TAG, "USB writer did not stop in time; native stream left open")
         }
         stream = null
         runCatching { usbAudio.closeDevice() }
@@ -663,8 +663,9 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         private const val MAX_SPARE_CHUNKS = 4
         private const val ATTACH_MAX_PIN_GAIN = 0.999f
         private const val MIN_REMEMBERED_GAIN = 0.01f
-        private const val WRITER_JOIN_TIMEOUT_MS = 400L
-        private const val VOLUME_WORKER_JOIN_TIMEOUT_MS = 250L
+        // Longer than the native URB waits (200 ms + 300 ms) the writer can be blocked in.
+        private const val WRITER_JOIN_TIMEOUT_MS = 2_000L
+        private const val VOLUME_WORKER_JOIN_TIMEOUT_MS = 1_500L
         private val FLUSH_MARKER = QueuedPcm(null, null, -1, 0)
         private val IDLE_MARKER = QueuedPcm(null, null, -2, 0)
 

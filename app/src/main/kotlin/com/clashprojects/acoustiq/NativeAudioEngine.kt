@@ -139,6 +139,7 @@ class NativeAudioEngine(
     companion object {
         private const val TAG = "NativeAudioEngine"
         private const val SNAPSHOT_EMIT_INTERVAL_MS = 180L
+        private const val SESSION_HANDOVER_TIMEOUT_MS = 5_000L
 
         /**
          * 0 = trusted AOSP/Google reference decoder (`c2.android.*`, `OMX.google.*`),
@@ -366,7 +367,8 @@ class NativeAudioEngine(
         playbackThread = thread(name = "AcoustiQAudioThread") {
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
             if (previousThread != null && previousThread !== Thread.currentThread()) {
-                runCatching { previousThread.join(1500) }
+                // Two sessions must never hold the same DAC, so wait out the whole USB teardown.
+                previousThread.joinUninterruptibly(SESSION_HANDOVER_TIMEOUT_MS)
             }
             if (sessionCounter.get() != mySession || !isSessionActive) {
                 return@thread
