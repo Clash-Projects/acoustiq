@@ -105,11 +105,7 @@ fun QueueSheet(
                     )
                     val trackWord = if (queueState.items.size == 1) "track" else "tracks"
                     Text(
-                        text = if (queueState.shuffleEnabled) {
-                            "${queueState.items.size} $trackWord · shuffled order"
-                        } else {
-                            "${queueState.items.size} $trackWord · drag handle to reorder"
-                        },
+                        text = "${queueState.items.size} $trackWord",
                         style = AcoustiQTypography.MonoBadge,
                         color = colors.textSecondary,
                     )
@@ -120,7 +116,7 @@ fun QueueSheet(
                 ) {
                     QueueModeTogglePill(
                         icon = Icons.Rounded.Shuffle,
-                        label = if (queueState.shuffleEnabled) "Shuffle" else "Shuffle",
+                        label = "Shuffle",
                         active = queueState.shuffleEnabled,
                         onClick = onToggleShuffle,
                     )
@@ -204,7 +200,7 @@ fun QueueListContent(
     val displayIndices = localOrder ?: orderedIndices
     val latestOrderedIndices by rememberUpdatedState(orderedIndices)
     val latestItemKeys by rememberUpdatedState(itemKeys)
-    val latestShuffleEnabled by rememberUpdatedState(queueState.shuffleEnabled)
+
 
     val handleHitWidthPx = remember(density) { with(density) { 48.dp.toPx() } }
     val edgeZonePx = remember(density) { with(density) { 34.dp.toPx() } }
@@ -257,7 +253,7 @@ fun QueueListContent(
         modifier = modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (latestShuffleEnabled || down.position.x > handleHitWidthPx) {
+                if (down.position.x > handleHitWidthPx) {
                     return@awaitEachGesture
                 }
                 val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
@@ -293,12 +289,10 @@ fun QueueListContent(
             val itemKey = itemKeys[actualIdx]
             val track = queueState.items[actualIdx]
             val isCurrent = actualIdx == queueState.currentIndex
-            val isDragging = !queueState.shuffleEnabled && itemKey == dragState.draggingItemKey
+            val isDragging = itemKey == dragState.draggingItemKey
 
             QueueTrackRow(
-                pos = pos,
                 track = track,
-                showDragHandle = !queueState.shuffleEnabled,
                 isCurrent = isCurrent,
                 isDragging = isDragging,
                 showDivider = pos < displayIndices.lastIndex,
@@ -313,9 +307,7 @@ fun QueueListContent(
 
 @Composable
 private fun QueueTrackRow(
-    pos: Int,
     track: AudioTrack,
-    showDragHandle: Boolean,
     isCurrent: Boolean,
     isDragging: Boolean,
     showDivider: Boolean,
@@ -351,29 +343,16 @@ private fun QueueTrackRow(
                 .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showDragHandle) {
-                Box(
-                    modifier = Modifier.size(34.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = "Reorder track",
-                        tint = if (isDragging || isCurrent) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier.size(34.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "${pos + 1}",
-                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp),
-                        color = if (isCurrent) colors.accent else colors.textSecondary,
-                    )
-                }
+            Box(
+                modifier = Modifier.size(34.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DragHandle,
+                    contentDescription = "Reorder track",
+                    tint = if (isDragging || isCurrent) colors.accent else colors.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
 
             Box(

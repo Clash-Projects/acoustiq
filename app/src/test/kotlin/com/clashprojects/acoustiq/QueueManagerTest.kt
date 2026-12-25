@@ -138,6 +138,36 @@ class QueueManagerTest {
     }
 
     @Test
+    fun playNextUnderShufflePlaysNextAndKeepsTheRest() {
+        val mgr = QueueManager(random = Random(7))
+        mgr.setQueue(fakeTracks(6), startIndex = 2, shuffle = true)
+        val upcoming = mgr.state.value.let { s -> s.shuffleOrder.map { s.items[it].id } }
+
+        mgr.enqueueNext(fakeTracks(9).last())
+
+        val after = mgr.state.value.let { s -> s.shuffleOrder.map { s.items[it].id } }
+        assertEquals(listOf(upcoming.first(), 9L) + upcoming.drop(1), after)
+        assertEquals(9L, mgr.next()?.id)
+    }
+
+    @Test
+    fun queueEditsUnderShuffleKeepTheOrder() {
+        val mgr = QueueManager(random = Random(7))
+        mgr.setQueue(fakeTracks(6), startIndex = 2, shuffle = true)
+        fun order() = mgr.state.value.let { s -> s.shuffleOrder.map { s.items[it].id } }
+        val before = order()
+
+        mgr.moveTrack(5, 1)
+        val moved = listOf(before[0], before[5]) + before.subList(1, 5)
+        assertEquals(moved, order())
+        assertEquals(before.first(), mgr.state.value.currentTrack?.id)
+
+        val playing = mgr.state.value.currentIndex
+        assertEquals(moved[1], mgr.removeTrackAt(playing)?.id)
+        assertEquals(moved.drop(1), order())
+    }
+
+    @Test
     fun sleepFadeGainRampsSmoothly() {
         assertEquals(1.0f, PlaybackController.computeSleepFadeGain(4_000L, 4_000L), 0.001f)
         assertEquals(0.5f, PlaybackController.computeSleepFadeGain(2_000L, 4_000L), 0.001f)

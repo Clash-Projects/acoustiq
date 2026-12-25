@@ -149,10 +149,17 @@ class QueueManager(
         nextMode
     }
 
+    /** Moves a track between two positions of the order on screen, which is the shuffle order while shuffled. */
     fun moveTrack(fromIndex: Int, toIndex: Int) {
         synchronized(lock) {
         val current = _state.value
         if (fromIndex !in current.items.indices || toIndex !in current.items.indices || fromIndex == toIndex) {
+            return
+        }
+        if (current.shuffleEnabled) {
+            val order = current.effectiveOrder().toMutableList()
+            order.add(toIndex, order.removeAt(fromIndex))
+            _state.value = current.copy(shuffleOrder = order)
             return
         }
         val mutable = current.items.toMutableList()
@@ -165,16 +172,7 @@ class QueueManager(
                 if (fromIndex < toIndex) current.currentIndex - 1 else current.currentIndex + 1
             else -> current.currentIndex
         }
-        val newOrder = if (current.shuffleEnabled) {
-            buildShuffleOrder(mutable.size, newCurrent.coerceAtLeast(0))
-        } else {
-            emptyList()
-        }
-        _state.value = current.copy(
-            items = mutable,
-            currentIndex = newCurrent,
-            shuffleOrder = newOrder,
-        )
+        _state.value = current.copy(items = mutable, currentIndex = newCurrent)
         }
     }
 
@@ -192,15 +190,13 @@ class QueueManager(
             return null
         }
 
+        val newOrder = current.shuffleOrder.filter { it != index }.map { if (it > index) it - 1 else it }
         val newCurrent = when {
             index < current.currentIndex -> current.currentIndex - 1
-            index == current.currentIndex -> current.currentIndex.coerceAtMost(mutable.lastIndex)
-            else -> current.currentIndex
-        }
-        val newOrder = if (current.shuffleEnabled) {
-            buildShuffleOrder(mutable.size, newCurrent.coerceAtLeast(0))
-        } else {
-            emptyList()
+            index > current.currentIndex -> current.currentIndex
+            newOrder.isEmpty() -> index.coerceAtMost(mutable.lastIndex)
+            // Shuffled: the removed track's successor in shuffle order now sits at its old position.
+            else -> newOrder[current.shuffleOrder.indexOf(index).coerceIn(0, newOrder.lastIndex)]
         }
         _state.value = current.copy(
             items = mutable,
@@ -219,10 +215,9 @@ class QueueManager(
         }
         val insertIdx = (current.currentIndex + 1).coerceIn(0, current.items.size)
         val mutable = current.items.toMutableList().apply { add(insertIdx, track) }
-        val newOrder = if (current.shuffleEnabled) {
-            buildShuffleOrder(mutable.size, current.currentIndex.coerceAtLeast(0))
-        } else {
-            emptyList()
+        val newOrder = current.shuffleOrder.flatMap { slot ->
+            val shifted = if (slot >= insertIdx) slot + 1 else slot
+            if (slot == current.currentIndex) listOf(shifted, insertIdx) else listOf(shifted)
         }
         _state.value = current.copy(items = mutable, shuffleOrder = newOrder)
         }
