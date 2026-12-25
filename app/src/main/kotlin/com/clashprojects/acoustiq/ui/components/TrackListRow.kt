@@ -140,7 +140,7 @@ fun TrackListRow(
                         }
                     },
                 )
-                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = if (hasOptions) 8.dp else 20.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingNumber != null) {
