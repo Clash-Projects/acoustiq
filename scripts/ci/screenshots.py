@@ -1,0 +1,135 @@
+"""Walks the installed debug app on an emulator and saves one PNG per screen. Usage: screenshots.py OUT_DIR"""
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PACKAGE = "com.clashprojects.acoustiq"
+OUT = Path(sys.argv[1])
+missing = []
+
+
+def adb(*args, check=False):
+    return subprocess.run(["adb", *args], check=check, capture_output=True).stdout
+
+
+def shell(command):
+    return adb("shell", command).decode("utf-8", "replace")
+
+
+def shot(name, wait=1.2):
+    time.sleep(wait)
+    (OUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+def find(label):
+    """Centre of the first node whose text or description matches, or None."""
+    for _ in range(3):
+        shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+        xml = shell("cat /sdcard/ui.xml")
+        for node in re.findall(r"<node [^>]*>", xml):
+            values = re.findall(r'(?:text|content-desc)="([^"]*)"', node)
+            if any(re.fullmatch(label, v) for v in values):
+                x0, y0, x1, y1 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+                if x1 > x0 and y1 > y0:
+                    return (x0 + x1) // 2, (y0 + y1) // 2
+        time.sleep(0.5)
+    return None
+
+
+def tap(label, hold=False):
+    spot = find(label)
+    if spot is None:
+        missing.append(label)
+        print("not found:", label)
+        return False
+    x, y = spot
+    shell(f"input swipe {x} {y} {x} {y} 700" if hold else f"input tap {x} {y}")
+    return True
+
+
+def back():
+    shell("input keyevent BACK")
+    time.sleep(0.7)
+
+
+def swipe_up(times=1):
+    for _ in range(times):
+        shell("input swipe 540 1700 540 700 250")
+        time.sleep(0.4)
+
+
+def swipe_down(times=1):
+    for _ in range(times):
+        shell("input swipe 540 700 540 1900 200")
+        time.sleep(0.3)
+
+
+def walk():
+    shot("home", 4)
+    swipe_up()
+    shot("home-scrolled")
+    swipe_down(3)
+
+    tap("Library")
+    shot("library-tracks")
+    if tap("Low Cloud"):
+        # Paused, because uiautomator cannot read a screen that never stops moving.
+        time.sleep(2)
+        shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    shot("library-playing")
+    for tab in ["Albums", "Artists", "Folders", "Playlists"]:
+        if tap(tab):
+            shot(f"library-{tab.lower()}")
+    if tap("Albums") and tap("Glass Coast"):
+        shot("album")
+        swipe_up()
+        shot("album-scrolled")
+        back()
+    if tap("Artists") and tap("Halden"):
+        shot("artist")
+        back()
+
+    if tap("Search"):
+        shot("search-empty")
+        shell("input text gl")
+        shot("search-results")
+        back()
+        back()
+
+    tap("Home")
+    if tap("Open Now Playing|Now Playing.*|Low Cloud"):
+        shot("player", 2)
+        if tap("Open Lyrics"):
+            shot("player-lyrics", 2)
+            tap("Close Lyrics")
+        if tap("Open Queue"):
+            shot("player-queue")
+            back()
+        back()
+
+    tap("Inspect")
+    shot("inspect")
+    tap("Home")
+    if tap("Settings"):
+        shot("settings")
+        for page in ["Appearance", "Audio & Playback|Audio &amp; Playback", "Library & Folders|Library &amp; Folders", "About"]:
+            if tap(page):
+                shot("settings-" + re.split(r"\W", page)[0].lower())
+                back()
+        back()
+
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
+    for permission in ["READ_MEDIA_AUDIO", "POST_NOTIFICATIONS", "BLUETOOTH_CONNECT"]:
+        shell(f"pm grant {PACKAGE} android.permission.{permission}")
+    shell(f"am start -W -n {PACKAGE}/.MainActivity")
+    time.sleep(8)
+    walk()
+    (OUT / "logcat.txt").write_text(shell("logcat -d -v time '*:W'"), encoding="utf-8")
+    crashed = f"Process: {PACKAGE}" in shell("logcat -d -b crash")
+    print("missing labels:", missing)
+    sys.exit(1 if crashed else 0)
