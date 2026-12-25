@@ -47,6 +47,8 @@ import com.clashprojects.acoustiq.ui.components.AcoustiQSwitch
 import com.clashprojects.acoustiq.ui.components.GlassOpticsPreviewCard
 import com.clashprojects.acoustiq.ui.components.MiniEqSketch
 import com.clashprojects.acoustiq.ui.theme.AccentPreset
+import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
+import com.clashprojects.acoustiq.ui.theme.wallpaperAccent
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
@@ -483,18 +485,15 @@ fun AppearanceSettingsPage(
             )
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 4.dp),
         ) {
-            AccentPreset.entries.forEach { preset ->
-                val swatch = when (preset) {
-                    AccentPreset.CYAN -> if (colors.isDark) Color(0xFF00D2FF) else Color(0xFF00739E)
-                    AccentPreset.AMBER -> if (colors.isDark) Color(0xFFFFA726) else Color(0xFF9E5800)
-                    AccentPreset.MONOCHROME -> if (colors.isDark) Color(0xFFFFFFFF) else Color(0xFF111317)
-                }
+            val wallpaper = wallpaperAccent(colors.isDark)
+            // Without a system palette the wallpaper accent would only repeat the default one.
+            AccentPreset.entries.filter { it != AccentPreset.WALLPAPER || wallpaper != null }.forEach { preset ->
                 AccentSwatchCircle(
-                    swatch = swatch,
+                    swatch = AcoustiQPaletteResolver.resolveAccent(preset, colors.isDark, wallpaper),
                     selected = appearance.accentPreset == preset,
                     onClick = { onSelectAccent(preset) },
                 )

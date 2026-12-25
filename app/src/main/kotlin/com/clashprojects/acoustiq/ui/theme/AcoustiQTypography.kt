@@ -85,9 +85,18 @@ object AcoustiQTypography {
         get() = TextStyle(
             fontFamily = familyOr(GsBoldDisplay),
             fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
-            lineHeight = 32.sp,
-            letterSpacing = (-0.4).sp,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-0.6).sp,
+        )
+
+    val SectionTitle: TextStyle
+        get() = TextStyle(
+            fontFamily = familyOr(GsBold),
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
+            letterSpacing = (-0.2).sp,
         )
 
     val PlayerTitle: TextStyle

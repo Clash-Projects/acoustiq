@@ -177,9 +177,26 @@ fun TactileScrubber(
     }
 }
 
+/** "3:24", or "1:02:09" from an hour up. */
 fun formatTimeMmSs(ms: Long): String {
-    val totalSec = (ms.coerceAtLeast(0L) / 1000L)
-    val min = totalSec / 60L
+    val totalSec = ms.coerceAtLeast(0L) / 1000L
+    val hours = totalSec / 3600L
+    val min = totalSec / 60L % 60L
     val sec = totalSec % 60L
-    return String.format(Locale.US, "%02d:%02d", min, sec)
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, min, sec)
+    } else {
+        String.format(Locale.US, "%d:%02d", min, sec)
+    }
+}
+
+/** Length of a list in words, such as "58 min" or "3 hr 12 min". */
+fun formatTotalTime(ms: Long): String {
+    val minutes = (ms.coerceAtLeast(0L) + 30_000L) / 60_000L
+    val hours = minutes / 60L
+    return when {
+        hours == 0L -> "$minutes min"
+        minutes % 60L == 0L -> "$hours hr"
+        else -> "$hours hr ${minutes % 60L} min"
+    }
 }

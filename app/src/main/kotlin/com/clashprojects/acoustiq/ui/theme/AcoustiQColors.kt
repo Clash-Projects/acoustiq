@@ -48,6 +48,7 @@ object AcoustiQPaletteResolver {
         state: AppearanceState,
         coverSeedColor: Color? = null,
         systemIsDark: Boolean = true,
+        wallpaperAccent: Color? = null,
     ): AcoustiQColors {
         val isDark = when (state.themeMode) {
             ThemeMode.DARK -> true
@@ -63,7 +64,7 @@ object AcoustiQPaletteResolver {
             baseCanvas
         }
 
-        val accent = resolveAccent(state.accentPreset, isDark = isDark)
+        val accent = resolveAccent(state.accentPreset, isDark, wallpaperAccent)
         val onAccent = computeOnAccent(accent)
 
         return if (isDark) {
@@ -111,8 +112,8 @@ object AcoustiQPaletteResolver {
      * Dark-over-art palette for menus and sheets opened on top of Now Playing artwork,
      * preventing bright Light-mode boxes from flashing over dark blurred covers.
      */
-    fun resolveOverArt(accentPreset: AccentPreset): AcoustiQColors {
-        val accent = resolveAccent(accentPreset, isDark = true)
+    fun resolveOverArt(accentPreset: AccentPreset, wallpaperAccent: Color? = null): AcoustiQColors {
+        val accent = resolveAccent(accentPreset, isDark = true, wallpaperAccent)
         return AcoustiQColors(
             isDark = true,
             canvas = Color(0xFF0B0C10),
@@ -133,10 +134,15 @@ object AcoustiQPaletteResolver {
         )
     }
 
-    private fun resolveAccent(preset: AccentPreset, isDark: Boolean): Color = when (preset) {
+    /** [wallpaperAccent] is the system palette colour, which only exists from Android 12 on. */
+    fun resolveAccent(preset: AccentPreset, isDark: Boolean, wallpaperAccent: Color? = null): Color = when (preset) {
         AccentPreset.CYAN -> if (isDark) Color(0xFF00D2FF) else Color(0xFF00739E)
         AccentPreset.AMBER -> if (isDark) Color(0xFFFFA726) else Color(0xFF9E5800)
         AccentPreset.MONOCHROME -> if (isDark) Color(0xFFFFFFFF) else Color(0xFF111317)
+        AccentPreset.VIOLET -> if (isDark) Color(0xFFB79CFF) else Color(0xFF6A3FD1)
+        AccentPreset.ROSE -> if (isDark) Color(0xFFFF8FB4) else Color(0xFFB3205C)
+        AccentPreset.INDIGO -> if (isDark) Color(0xFF8FA8FF) else Color(0xFF3650C7)
+        AccentPreset.WALLPAPER -> wallpaperAccent ?: resolveAccent(AccentPreset.CYAN, isDark)
     }
 
     fun computeOnAccent(accent: Color): Color {

@@ -10,6 +10,10 @@ enum class AccentPreset(val label: String) {
     CYAN("Cyan"),
     AMBER("Amber"),
     MONOCHROME("Monochrome"),
+    VIOLET("Violet"),
+    ROSE("Rose"),
+    INDIGO("Indigo"),
+    WALLPAPER("Wallpaper"),
 }
 
 enum class GlassMode(val label: String) {

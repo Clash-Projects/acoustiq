@@ -1,16 +1,27 @@
 package com.clashprojects.acoustiq.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.colorResource
 import androidx.core.view.WindowCompat
+
+/** Accent Android derives from the wallpaper, or null before Android 12. */
+@Composable
+@ReadOnlyComposable
+fun wallpaperAccent(isDark: Boolean): Color? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    return colorResource(if (isDark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+}
 
 @Composable
 fun AcoustiQTheme(
@@ -20,7 +31,18 @@ fun AcoustiQTheme(
 ) {
     val systemIsDark = isSystemInDarkTheme()
     AcoustiQTypography.applyAppFont(appearanceState.appFont)
-    val colors = AcoustiQPaletteResolver.resolve(appearanceState, coverSeedColor, systemIsDark)
+    val colors = AcoustiQPaletteResolver.resolve(
+        state = appearanceState,
+        coverSeedColor = coverSeedColor,
+        systemIsDark = systemIsDark,
+        wallpaperAccent = wallpaperAccent(
+            isDark = when (appearanceState.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> systemIsDark
+            },
+        ),
+    )
     val widthClass = rememberWindowWidthClass()
 
     val materialScheme = if (colors.isDark) {

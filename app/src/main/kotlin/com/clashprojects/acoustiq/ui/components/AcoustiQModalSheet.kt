@@ -48,6 +48,7 @@ import com.clashprojects.acoustiq.ui.chrome.frostedPopupSurface
 import com.clashprojects.acoustiq.ui.theme.AccentPreset
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.wallpaperAccent
 import kotlinx.coroutines.launch
 
 /** Driven open/close transition fraction (0 -> hidden, 1 -> resting) for active overlays. */
@@ -142,8 +143,9 @@ fun ProvideOverArtPolarity(
         content()
         return
     }
-    val overArtColors = remember(accentPreset) {
-        AcoustiQPaletteResolver.resolveOverArt(accentPreset)
+    val wallpaperAccent = wallpaperAccent(isDark = true)
+    val overArtColors = remember(accentPreset, wallpaperAccent) {
+        AcoustiQPaletteResolver.resolveOverArt(accentPreset, wallpaperAccent)
     }
     CompositionLocalProvider(LocalAcoustiQColors provides overArtColors) {
         content()
