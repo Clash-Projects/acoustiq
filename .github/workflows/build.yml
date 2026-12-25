@@ -28,6 +28,11 @@ jobs:
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Run Native DSP Tests
+        run: |
+          g++ -std=c++20 -O2 -Wall -o /tmp/dsp-test app/src/test/cpp/DspChainTest.cpp app/src/main/cpp/DspChain.cpp
+          /tmp/dsp-test
+
       - name: Run Unit Tests & Debug Build
         run: ./gradlew :app:testDebugUnitTest assembleDebug
 
