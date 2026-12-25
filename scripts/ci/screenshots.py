@@ -66,11 +66,23 @@ def swipe_down(times=1):
         time.sleep(0.3)
 
 
+def swipe_right_on_tabs():
+    """Brings the first library sub-tabs back into view."""
+    y = (find("Playlists") or find("Albums") or (540, 420))[1]
+    shell(f"input swipe 200 {y} 1000 {y} 200")
+    time.sleep(0.6)
+
+
 def walk():
     shot("home", 4)
     swipe_up()
     shot("home-scrolled")
-    swipe_down(3)
+    swipe_up()
+    shot("home-bottom")
+    swipe_down(4)
+    if tap("Daily Mix"):
+        shot("daily-mix")
+        back()
 
     tap("Library")
     shot("library-tracks")
@@ -79,14 +91,16 @@ def walk():
         time.sleep(2)
         shell("input keyevent KEYCODE_MEDIA_PAUSE")
     shot("library-playing")
-    for tab in ["Albums", "Artists", "Folders", "Playlists"]:
+    for tab in ["Albums", "Artists", "Genres", "Folders", "Playlists"]:
         if tap(tab):
             shot(f"library-{tab.lower()}")
+    swipe_right_on_tabs()
     if tap("Albums") and tap("Glass Coast"):
         shot("album")
         swipe_up()
         shot("album-scrolled")
         back()
+    swipe_right_on_tabs()
     if tap("Artists") and tap("Halden"):
         shot("artist")
         back()
@@ -112,6 +126,11 @@ def walk():
     tap("Inspect")
     shot("inspect")
     tap("Home")
+    time.sleep(1)
+    shot("home-played")
+    if tap("Your Stats"):
+        shot("stats")
+        back()
     if tap("Settings"):
         shot("settings")
         for page in ["Appearance", "Audio & Playback|Audio &amp; Playback", "Library & Folders|Library &amp; Folders", "About"]:
