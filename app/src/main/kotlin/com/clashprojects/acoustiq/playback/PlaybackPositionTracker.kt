@@ -27,6 +27,10 @@ class PlaybackPositionTracker(
         return currentPositionMs()
     }
 
+    /** Decoded position minus what is still queued in the output, never before the last start or seek. */
+    fun heardPositionMs(bufferedMs: Long): Long =
+        (currentPositionMs() - bufferedMs).coerceAtLeast(basePositionMs)
+
     fun currentPositionMs(): Long =
         basePositionMs + (decodedFrames * 1000L) / safeRate.toLong()
 }

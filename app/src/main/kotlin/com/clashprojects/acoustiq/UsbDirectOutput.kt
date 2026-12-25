@@ -12,10 +12,11 @@ import android.media.AudioManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.clashprojects.acoustiq.playback.bytesPerSample
+import com.clashprojects.acoustiq.playback.decodePcmToFloats
 import com.decent.usbaudio.UsbAudioDevice
 import com.decent.usbaudio.UsbAudioStream
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -53,7 +54,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
     private val spareBytes = ArrayDeque<ByteArray>()
     private var resampleScratch = FloatArray(0)
 
-    @Volatile private var queuedBytes = 0
+    @Volatile private var queuedFrames = 0
     @Volatile private var flushRequested = false
     @Volatile private var writerStop = false
     @Volatile private var paused = false
@@ -74,7 +75,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
     @Volatile var isResampled: Boolean = false
         private set
 
-    @Volatile private var activeChannels = 2
+    private var upmixMono = false
     @Volatile private var listeningGain = 1f
     @Volatile private var softwareGainValue = 1f
     @Volatile private var lastPcmGain = 1f
@@ -99,6 +100,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         }
     }
 
+    /** Handles mono and stereo; DAC streams here are always stereo, so mono is sent to both sides. */
     fun openAndStart(
         usbDevice: UsbDevice,
         sourceRateHz: Int,
@@ -106,6 +108,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         channels: Int,
         allowHardwareVolume: Boolean = true,
     ): Boolean {
+        if (channels !in 1..WIRE_CHANNELS) return false
         synchronized(configLock) {
             closeInternal()
 
@@ -201,7 +204,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
                 selectedOut.address,
                 selectedFeedback?.address ?: 0,
                 effectiveRate,
-                channels,
+                WIRE_CHANNELS,
                 wireBits,
                 maxPacket,
                 dataInterval,
@@ -216,11 +219,11 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
             }
 
             stream = created
-            activeChannels = channels.coerceIn(1, 2)
+            upmixMono = channels == 1
             configuredRateHz = effectiveRate
             activeWireBits = wireBits
             isResampled = autoResampled || effectiveRate != sourceRateHz
-            resampler = if (isResampled) Resampler(sourceRateHz, effectiveRate, activeChannels) else null
+            resampler = if (isResampled) Resampler(sourceRateHz, effectiveRate, WIRE_CHANNELS) else null
             clockMatched = if (reported > 0) {
                 reported == effectiveRate && !isResampled
             } else {
@@ -287,64 +290,68 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         resampler?.reset()
         synchronized(pcmLock) {
             pcmQueue.clear()
-            queuedBytes = 0
+            queuedFrames = 0
             flushRequested = true
             pcmLock.notifyAll()
         }
     }
 
+    fun bufferedMs(): Long = queuedFrames * 1000L / configuredRateHz.coerceAtLeast(1)
+
+    /**
+     * Queues one block, waiting while the queue is full. [raw] keeps the original bytes for
+     * bit-exact output; [floats] is used, and kept, when the samples were processed.
+     * Returns false once the DAC has stopped taking audio.
+     */
     fun writePcm(
-        buffer: ByteBuffer,
-        pcmEncoding: Int,
+        raw: ByteBuffer?,
+        encoding: Int,
         byteSize: Int,
-        shouldContinue: () -> Boolean,
-        floatDecoder: (ByteBuffer, Int, Int) -> FloatArray,
-    ) {
-        val running = stream ?: return
-        if (!active || !running.isAlive) return
-
-        val r = resampler
-        val isFloat = pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT || r != null
-        val chunk: QueuedPcm = if (isFloat) {
-            val decoded = floatDecoder(buffer, pcmEncoding, byteSize)
-            val floatsToQueue: FloatArray
-            val floatCount: Int
-            if (r != null) {
-                val maxOut = r.maxOutFrames(decoded.size / activeChannels) * activeChannels
-                if (resampleScratch.size < maxOut) resampleScratch = FloatArray(maxOut)
-                floatCount = r.process(decoded, decoded.size, resampleScratch)
-                if (floatCount <= 0) return
-                floatsToQueue = synchronized(pcmLock) { spareFloats.removeFirstOrNull() }
-                    ?.takeIf { it.size == floatCount } ?: FloatArray(floatCount)
-                System.arraycopy(resampleScratch, 0, floatsToQueue, 0, floatCount)
-            } else {
-                floatCount = decoded.size
-                floatsToQueue = decoded
-            }
-            QueuedPcm(floatsToQueue, null, 0, floatCount * 4)
-        } else {
-            val rawEnc = toRawEncoding(pcmEncoding) ?: return
-            val bytes = synchronized(pcmLock) { spareBytes.removeFirstOrNull() }
-                ?.takeIf { it.size == byteSize } ?: ByteArray(byteSize)
-            buffer.get(bytes, 0, byteSize)
-            QueuedPcm(null, bytes, rawEnc, byteSize)
-        }
-
+        floats: FloatArray?,
+        keepGoing: () -> Boolean,
+    ): Boolean {
+        if (!isAlive()) return false
+        val chunk = buildChunk(raw, encoding, byteSize, floats) ?: return true
+        val maxQueuedFrames = configuredRateHz / 2
         synchronized(pcmLock) {
-            while (queuedBytes > 0 && queuedBytes + chunk.byteSize > MAX_QUEUED_BYTES &&
-                !writerStop && active && shouldContinue()
-            ) {
+            while (queuedFrames > 0 && queuedFrames + chunk.frames > maxQueuedFrames && keepGoing()) {
+                if (!isAlive()) return false
                 try {
                     pcmLock.wait(10)
                 } catch (_: InterruptedException) {
-                    return
+                    return true
                 }
             }
-            if (writerStop || !active || !shouldContinue()) return
+            if (writerStop || !keepGoing()) return true
             pcmQueue.addLast(chunk)
-            queuedBytes += chunk.byteSize
+            queuedFrames += chunk.frames
             pcmLock.notifyAll()
         }
+        return true
+    }
+
+    private fun buildChunk(raw: ByteBuffer?, encoding: Int, byteSize: Int, floats: FloatArray?): QueuedPcm? {
+        val r = resampler
+        val rawEncoding = if (raw != null && r == null) toRawEncoding(encoding) else null
+        if (raw != null && rawEncoding != null) {
+            val spare = synchronized(pcmLock) { spareBytes.removeFirstOrNull() }
+            var bytes = spare?.takeIf { it.size == byteSize && !upmixMono } ?: ByteArray(byteSize)
+            raw.get(bytes, 0, byteSize)
+            if (upmixMono) bytes = ExclusivePcmGain.monoToStereo(bytes, bytesPerSample(encoding))
+            return QueuedPcm(null, bytes, rawEncoding, bytes.size / (bytesPerSample(encoding) * WIRE_CHANNELS))
+        }
+        var samples = floats ?: decodePcmToFloats(raw!!, encoding, byteSize)
+        if (upmixMono) samples = FloatArray(samples.size * 2) { samples[it / 2] }
+        if (r != null) {
+            val maxOut = r.maxOutFrames(samples.size / WIRE_CHANNELS) * WIRE_CHANNELS
+            if (resampleScratch.size < maxOut) resampleScratch = FloatArray(maxOut)
+            val count = r.process(samples, samples.size, resampleScratch)
+            if (count <= 0) return null
+            samples = synchronized(pcmLock) { spareFloats.removeFirstOrNull() }
+                ?.takeIf { it.size == count } ?: FloatArray(count)
+            System.arraycopy(resampleScratch, 0, samples, 0, count)
+        }
+        return QueuedPcm(samples, null, 0, samples.size / WIRE_CHANNELS)
     }
 
     private fun startWriterLocked(target: UsbAudioStream) {
@@ -361,7 +368,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         writerStop = true
         synchronized(pcmLock) {
             pcmQueue.clear()
-            queuedBytes = 0
+            queuedFrames = 0
             pcmLock.notifyAll()
         }
         val stopped = writer?.joinUninterruptibly(WRITER_JOIN_TIMEOUT_MS) ?: true
@@ -387,7 +394,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
                 }
                 if (paused || pcmQueue.isEmpty()) return@synchronized IDLE_MARKER
                 val chunk = pcmQueue.removeFirst()
-                queuedBytes = (queuedBytes - chunk.byteSize).coerceAtLeast(0)
+                queuedFrames = (queuedFrames - chunk.frames).coerceAtLeast(0)
                 pcmLock.notifyAll()
                 chunk
             } ?: break
@@ -418,7 +425,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         val rampFrames = (configuredRateHz / 100).coerceAtLeast(1)
 
         chunk.floats?.let { floats ->
-            ExclusivePcmGain.applyRamped(floats, fromGain, gain, activeChannels, rampFrames)
+            ExclusivePcmGain.applyRamped(floats, fromGain, gain, WIRE_CHANNELS, rampFrames)
             target.write(floats)
             return
         }
@@ -426,12 +433,12 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         val bytes = chunk.raw ?: return
         val attenuate = gain >= 0f && (gain < 1f - 1e-6f || fromGain < 1f - 1e-6f)
         if (attenuate && chunk.encoding == ExclusivePcmGain.RAW_PCM16 && activeWireBits > 16) {
-            val scaled24 = ExclusivePcmGain.scalePcm16To24(bytes, fromGain, gain, activeChannels, rampFrames)
+            val scaled24 = ExclusivePcmGain.scalePcm16To24(bytes, fromGain, gain, WIRE_CHANNELS, rampFrames)
             target.writeRaw(scaled24, ExclusivePcmGain.RAW_PCM24)
             return
         }
         if (attenuate) {
-            ExclusivePcmGain.scalePcmRamped(bytes, chunk.encoding, fromGain, gain, activeChannels, rampFrames)
+            ExclusivePcmGain.scalePcmRamped(bytes, chunk.encoding, fromGain, gain, WIRE_CHANNELS, rampFrames)
         }
         target.writeRaw(bytes, chunk.encoding)
     }
@@ -651,7 +658,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         val floats: FloatArray?,
         val raw: ByteArray?,
         val encoding: Int,
-        val byteSize: Int,
+        val frames: Int,
     )
 
     companion object {
@@ -659,7 +666,7 @@ class UsbDirectOutput(context: Context) : AutoCloseable {
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         private const val KEY_LAST_NON_MAX_GAIN = "last_non_max_stream_gain"
-        private const val MAX_QUEUED_BYTES = 512 * 1024
+        private const val WIRE_CHANNELS = 2
         private const val MAX_SPARE_CHUNKS = 4
         private const val ATTACH_MAX_PIN_GAIN = 0.999f
         private const val MIN_REMEMBERED_GAIN = 0.01f

@@ -30,6 +30,15 @@ class PlaybackPositionTrackerTest {
     }
 
     @Test
+    fun heardPositionLagsByTheQueueButNeverPassesTheSeekPoint() {
+        val tracker = PlaybackPositionTracker(sampleRateHz = 48_000, channelCount = 2)
+        tracker.reset(10_000L)
+        tracker.advance(48_000 * 2 * 2, bytesPerSample = 2)
+        assertEquals(10_600L, tracker.heardPositionMs(bufferedMs = 400L))
+        assertEquals(10_000L, tracker.heardPositionMs(bufferedMs = 1_500L))
+    }
+
+    @Test
     fun ignoresNonPositiveByteCounts() {
         val tracker = PlaybackPositionTracker(sampleRateHz = 44_100, channelCount = 2)
         tracker.reset(22_000L)

@@ -11,6 +11,12 @@ internal object ExclusivePcmGain {
     const val RAW_PCM32 = 0x16
     private const val RAMP_BLOCK_FRAMES = 32
 
+    fun monoToStereo(bytes: ByteArray, bytesPerSample: Int): ByteArray =
+        ByteArray(bytes.size * 2) { i ->
+            val sample = i / (bytesPerSample * 2)
+            bytes[sample * bytesPerSample + i % bytesPerSample]
+        }
+
     fun apply(samples: FloatArray, gain: Float) {
         if (!gain.isFinite()) return
         val normalized = gain.coerceIn(0f, 1f)

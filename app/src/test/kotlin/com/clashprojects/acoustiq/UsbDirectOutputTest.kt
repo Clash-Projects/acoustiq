@@ -32,6 +32,14 @@ class UsbDirectOutputTest {
     }
 
     @Test
+    fun monoToStereo_duplicatesWholeSamples() {
+        assertArrayEquals(
+            byteArrayOf(1, 2, 3, 1, 2, 3, 4, 5, 6, 4, 5, 6),
+            ExclusivePcmGain.monoToStereo(byteArrayOf(1, 2, 3, 4, 5, 6), bytesPerSample = 3),
+        )
+    }
+
+    @Test
     fun parseFeatureUnitIds_handlesMalformedOrEmptySafely() {
         assertTrue(UacFeatureVolume.parseFeatureUnitIds(null).isEmpty())
         assertTrue(UacFeatureVolume.parseFeatureUnitIds(byteArrayOf()).isEmpty())

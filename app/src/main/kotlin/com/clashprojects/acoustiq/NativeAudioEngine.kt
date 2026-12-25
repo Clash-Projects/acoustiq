@@ -12,11 +12,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import android.media.MediaCodec
-import android.media.MediaCodecList
-import android.media.MediaExtractor
-import android.media.MediaFormat
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -27,24 +22,24 @@ import com.clashprojects.acoustiq.dsp.NativeDspEngine
 import com.clashprojects.acoustiq.dsp.ReplayGainInfo
 import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.dsp.ReplayGainReader
+import com.clashprojects.acoustiq.playback.AudioSinks
 import com.clashprojects.acoustiq.playback.AudioXRayAnalyzer
 import com.clashprojects.acoustiq.playback.AudioXRayMetrics
-import com.clashprojects.acoustiq.playback.ExtraFormatSource
-import com.clashprojects.acoustiq.playback.FragmentedMp4DataSourceFactory
-import com.clashprojects.acoustiq.playback.MediaDurationResolver
 import com.clashprojects.acoustiq.playback.OutputRoute
+import com.clashprojects.acoustiq.playback.PcmChunk
+import com.clashprojects.acoustiq.playback.PcmSource
+import com.clashprojects.acoustiq.playback.PlaybackPositionTracker
 import com.clashprojects.acoustiq.playback.SignalPathEvaluator
 import com.clashprojects.acoustiq.playback.SignalPathInput
 import com.clashprojects.acoustiq.playback.SignalPathReport
 import com.clashprojects.acoustiq.playback.SilentAudioKeepAlive
 import com.clashprojects.acoustiq.playback.UsbDacMonitor
+import com.clashprojects.acoustiq.playback.bytesPerSample
+import com.clashprojects.acoustiq.playback.openPcmSource
 import com.clashprojects.acoustiq.playback.readSystemMusicVolume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -112,34 +107,14 @@ class NativeAudioEngine(
         val seekGeneration: Long = 0L,
     )
 
-    private class ActiveSinks(
-        var openedUsb: UsbDirectOutput? = null,
-        var openedDirect: InternalDirectStream? = null,
-        var openedTrack: AudioTrack? = null,
-        var resampler: Resampler? = null,
-        var hardwareRateHz: Int = 0,
-        var hardwareBitDepth: Int = 0,
-        var hardwareChannels: Int = 0,
-    ) {
-        fun closeAll() {
-            runCatching { openedUsb?.close() }
-            runCatching { openedDirect?.close() }
-            runCatching { openedTrack?.stop() }
-            runCatching { openedTrack?.release() }
-            openedUsb = null
-            openedDirect = null
-            openedTrack = null
-            resampler = null
-            hardwareRateHz = 0
-            hardwareBitDepth = 0
-            hardwareChannels = 0
-        }
-    }
-
     companion object {
         private const val TAG = "NativeAudioEngine"
         private const val SNAPSHOT_EMIT_INTERVAL_MS = 180L
         private const val SESSION_HANDOVER_TIMEOUT_MS = 5_000L
+        private const val PAUSE_POLL_MS = 20L
+        private const val NO_SEEK = -1L
+        private const val USB_FAILURES_BEFORE_MIXER = 3
+        private const val MAX_QUICK_FAILURES = 5
 
         /**
          * 0 = trusted AOSP/Google reference decoder (`c2.android.*`, `OMX.google.*`),
@@ -185,9 +160,9 @@ class NativeAudioEngine(
 
     fun isDspBypassedByBitPerfect(): Boolean = dspBypassedByBitPerfect
 
-    private var directOutput: InternalDirectStream? = null
-    private var audioTrackFallback: AudioTrack? = null
-    private var usbOutput: UsbDirectOutput? = null
+    @Volatile private var directOutput: InternalDirectStream? = null
+    @Volatile private var audioTrackFallback: AudioTrack? = null
+    @Volatile private var usbOutput: UsbDirectOutput? = null
     private var playbackThread: Thread? = null
     private var receiverRegistered = false
 
@@ -199,9 +174,19 @@ class NativeAudioEngine(
     @Volatile private var isSessionActive = false
     @Volatile private var isPaused = false
     @Volatile private var playbackCompleted = false
-    @Volatile private var seekRequestedMs = -1L
+    private val seekRequest = AtomicLong(NO_SEEK)
+    @Volatile private var outputReopenRequested = false
     @Volatile private var outputGain = 1.0f
     @Volatile var usbHardwareVolumeEnabled = true
+    @Volatile var pauseWhenUnplugged = true
+
+    /** Exclusive DAC access. Changing it moves the playing track to the other output at once. */
+    @Volatile var usbDirectEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            outputReopenRequested = isSessionActive
+        }
     @Volatile private var currentPositionMs = 0L
     @Volatile private var totalDurationMs = 0L
     @Volatile private var currentSource: TrackSource? = null
@@ -235,6 +220,8 @@ class NativeAudioEngine(
                 val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                 Log.i(TAG, "USB DAC permission result: granted=$granted")
                 dacMonitor.refresh()
+                // Move the current track over now instead of waiting for the next one.
+                if (granted && isSessionActive && usbDirectEnabled) outputReopenRequested = true
             }
         }
     }
@@ -302,7 +289,7 @@ class NativeAudioEngine(
 
     fun seekTo(positionMs: Long) {
         seekGenerationCounter.incrementAndGet()
-        seekRequestedMs = positionMs.coerceAtLeast(0L)
+        seekRequest.set(positionMs.coerceAtLeast(0L))
     }
 
     fun getEngineStatus(): EngineStatus {
@@ -322,33 +309,11 @@ class NativeAudioEngine(
 
     @Synchronized
     fun startPlayback(
-        filePath: String,
-        preferUsb: Boolean = true,
-        onStarted: (Result<PlaybackStartInfo>) -> Unit = {},
-    ) {
-        startPlayback(
-            source = TrackSource(filePath = filePath),
-            preferUsb = preferUsb,
-            onStarted = onStarted,
-        )
-    }
-
-    @Synchronized
-    fun startPlayback(
         source: TrackSource,
         initialPositionMs: Long = 0L,
-        preferUsb: Boolean = true,
         onStarted: (Result<PlaybackStartInfo>) -> Unit = {},
         onCompleted: () -> Unit = {},
     ) {
-        val hasUri = !source.uri.isNullOrBlank() && source.uri.startsWith("content://")
-        if (!hasUri && !File(source.filePath).exists()) {
-            mainHandler.post {
-                onStarted(Result.failure(IllegalArgumentException("File not found: ${source.filePath}")))
-            }
-            return
-        }
-
         val previousThread = stopInternal(emitStopSnapshot = false)
         val mySession = sessionCounter.incrementAndGet()
         seekGenerationCounter.incrementAndGet()
@@ -359,7 +324,7 @@ class NativeAudioEngine(
         playbackCompleted = false
         isSessionActive = true
         isPaused = false
-        seekRequestedMs = -1L
+        seekRequest.set(NO_SEEK)
         completionCallback.set(onCompleted)
         xRayAnalyzer.reset()
         emitSnapshot(force = true)
@@ -374,7 +339,9 @@ class NativeAudioEngine(
                 return@thread
             }
             try {
-                runPlaybackSession(mySession, source, initialPositionMs, preferUsb, onStarted)
+                runPlaybackSession(mySession, source, initialPositionMs, onStarted)
+            } catch (_: InterruptedException) {
+                // Interrupted only by a newer session or a stop, both of which already reset the state.
             } catch (e: Exception) {
                 DebugLogBuffer.logAndRecord(TAG, "Playback error: ${e.message}", e)
                 if (sessionCounter.get() == mySession) {
@@ -398,57 +365,31 @@ class NativeAudioEngine(
         mySession: Long,
         initialSource: TrackSource,
         initialPositionMs: Long,
-        preferUsb: Boolean,
-        onInitialStarted: (Result<PlaybackStartInfo>) -> Unit,
+        onStarted: (Result<PlaybackStartInfo>) -> Unit,
     ) {
-        val sinks = ActiveSinks()
-        var trackToPlay: TrackSource? = initialSource
+        val sinks = AudioSinks()
         var startPosMs = initialPositionMs.coerceAtLeast(0L)
-        var firstCallbackPending = true
-
+        var next: TrackSource? = initialSource
         try {
-            while (trackToPlay != null && isSessionActive && sessionCounter.get() == mySession) {
-                val activeTrack = trackToPlay
-                currentSource = activeTrack
+            while (next != null && isCurrent(mySession)) {
+                currentSource = next
                 xRayAnalyzer.reset()
-
-                val callback: (Result<PlaybackStartInfo>) -> Unit = if (firstCallbackPending) {
-                    firstCallbackPending = false
-                    onInitialStarted
-                } else {
-                    { }
-                }
-
-                val nextGapless = decodeAndStreamTrack(
-                    mySession = mySession,
-                    source = activeTrack,
-                    initialPositionMs = startPosMs,
-                    preferUsb = preferUsb,
-                    sinks = sinks,
-                    onStarted = callback,
-                )
-
-                if (nextGapless != null && isSessionActive && sessionCounter.get() == mySession) {
-                    trackToPlay = nextGapless
-                    startPosMs = 0L
-                    seekGenerationCounter.incrementAndGet()
-                    val cb = nextTrackCallback.get()
-                    mainHandler.post {
-                        if (sessionCounter.get() == mySession) {
-                            runCatching { cb?.invoke(nextGapless) }
-                        }
+                next = playTrack(mySession, next, startPosMs, sinks, onStarted)
+                startPosMs = 0L
+                val gapless = next ?: break
+                seekGenerationCounter.incrementAndGet()
+                val advanceQueue = nextTrackCallback.get()
+                mainHandler.post {
+                    if (sessionCounter.get() == mySession) {
+                        runCatching { advanceQueue?.invoke(gapless) }
                     }
-                } else {
-                    trackToPlay = null
                 }
             }
         } finally {
             sinks.closeAll()
             keepAlive.setActive(false)
             if (sessionCounter.get() == mySession) {
-                usbOutput = null
-                directOutput = null
-                audioTrackFallback = null
+                forgetOutputs()
                 isSessionActive = false
                 isPaused = false
                 emitSnapshot(force = true)
@@ -457,484 +398,229 @@ class NativeAudioEngine(
         }
     }
 
+    private fun isCurrent(mySession: Long): Boolean = isSessionActive && sessionCounter.get() == mySession
+
     /**
-     * Decodes [source] and streams PCM to [sinks]. If a queued next track exists on EOS and the
-     * user didn't interrupt, returns that next [TrackSource] while keeping [sinks] alive for
-     * potential gapless reuse.
+     * Decodes [track] into [sinks]. Returns the queued next track when this one played to its end,
+     * leaving the output open so a matching format continues without a gap. Throws on failure.
      */
-    private fun decodeAndStreamTrack(
+    private fun playTrack(
         mySession: Long,
-        source: TrackSource,
-        initialPositionMs: Long,
-        preferUsb: Boolean,
-        sinks: ActiveSinks,
+        track: TrackSource,
+        startPositionMs: Long,
+        sinks: AudioSinks,
         onStarted: (Result<PlaybackStartInfo>) -> Unit,
     ): TrackSource? {
-        currentReplayGain = ReplayGainReader.read(source.filePath)
-        val dacOut = dacMonitor.activeOutput.value
-        val extraSource = ExtraFormatSource.openIfNeeded(
-            filePath = source.filePath,
-            dacSupports176k = preferUsb && dacOut.usbDevice != null &&
-                dacOut.sampleRatesHz.any { it >= 176400 },
-        )
-        if (extraSource != null) {
-            return streamExtraFormatTrack(
-                mySession = mySession,
-                extraSource = extraSource,
-                initialPositionMs = initialPositionMs,
-                preferUsb = preferUsb,
-                sinks = sinks,
-                onStarted = onStarted,
-            )
-        }
+        currentReplayGain = ReplayGainReader.read(track.filePath)
+        val dac = dacMonitor.activeOutput.value
+        val dacSupports176k = usbDirectEnabled && dac.usbDevice != null && dac.sampleRatesHz.any { it >= 176_400 }
+        openPcmSource(appContext, track, dacSupports176k).use { source ->
+            totalDurationMs = source.durationMs
+            prepareOutput(source, sinks, mySession)
+            var tracker = PlaybackPositionTracker(source.sampleRateHz, source.channels)
+            if (startPositionMs > 0L) tracker.reset(source.seekTo(startPositionMs))
+            currentPositionMs = tracker.currentPositionMs()
+            reportStarted(mySession, onStarted)
 
-        var virtualDataSource = FragmentedMp4DataSourceFactory.openIfFragmented(
-            context = appContext,
-            filePath = source.filePath,
-            contentUri = source.uri,
-        )
-        var extractor = MediaExtractor()
-        try {
-            if (virtualDataSource != null) {
-                try {
-                    extractor.setDataSource(virtualDataSource)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Virtual sidx fallback to standard extractor: ${e.message}")
-                    runCatching { extractor.release() }
-                    runCatching { virtualDataSource.close() }
-                    virtualDataSource = null
-                    extractor = MediaExtractor()
-                    setStandardExtractorSource(extractor, source)
-                }
-            } else {
-                setStandardExtractorSource(extractor, source)
-            }
-        } catch (e: Exception) {
-            runCatching { extractor.release() }
-            runCatching { virtualDataSource?.close() }
-            mainHandler.post { onStarted(Result.failure(e)) }
-            return null
-        }
-
-        var trackIndex = -1
-        var format: MediaFormat? = null
-        for (i in 0 until extractor.trackCount) {
-            val f = extractor.getTrackFormat(i)
-            val mime = f.getString(MediaFormat.KEY_MIME) ?: ""
-            if (mime.startsWith("audio/")) {
-                trackIndex = i
-                format = f
-                break
-            }
-        }
-
-        if (trackIndex == -1 || format == null) {
-            runCatching { extractor.release() }
-            runCatching { virtualDataSource?.close() }
-            mainHandler.post {
-                onStarted(Result.failure(IllegalStateException("No audio track in source")))
-            }
-            return null
-        }
-
-        extractor.selectTrack(trackIndex)
-        val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-        val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 44100
-        val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
-        val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
-        val bitDepth = resolveSourceBitDepth(format)
-
-        sourceSampleRate = sampleRate
-        sourceBitDepth = bitDepth
-        currentChannels = channels
-        totalDurationMs = virtualDataSource?.durationMs?.takeIf { it > 0L }
-            ?: (durationUs / 1000L).takeIf { it > 0L }
-            ?: MediaDurationResolver.resolveDurationMs(appContext, source.filePath, source.uri)
-
-        // Reuse already-open hardware sink only when stream geometry matches (gapless transition)
-        val canReuseSink = (sinks.openedUsb != null || sinks.openedDirect != null || sinks.openedTrack != null) &&
-            sinks.hardwareRateHz == sampleRate &&
-            sinks.hardwareBitDepth == bitDepth &&
-            sinks.hardwareChannels == channels
-
-        if (!canReuseSink) {
-            sinks.closeAll()
-            usbOutput = null
-            directOutput = null
-            audioTrackFallback = null
-
-            val openedOk = openBestHardwareSink(
-                sinks = sinks,
-                sampleRate = sampleRate,
-                bitDepth = bitDepth,
-                channels = channels,
-                preferUsb = preferUsb,
-            )
-            if (!openedOk) {
-                runCatching { extractor.release() }
-                runCatching { virtualDataSource?.close() }
-                if (sessionCounter.get() == mySession) {
-                    isSessionActive = false
-                    isBitPerfect = false
-                }
-                mainHandler.post {
-                    if (sessionCounter.get() == mySession) {
-                        onStarted(Result.failure(IllegalStateException("Could not open native audio output")))
-                    }
-                }
-                return null
-            }
-        } else {
-            Log.i(TAG, "Gapless stream reuse: rate=$sampleRate depth=$bitDepth ch=$channels")
-        }
-
-        keepAlive.setActive(sinks.openedUsb != null)
-
-        val (codec, codecName) = createPreferredDecoder(mime)
-        currentDecoderName = codecName
-        codec.configure(format, null, null, 0)
-        val initialOutFmt = runCatching { codec.outputFormat }.getOrNull()
-        var outEncoding = when {
-            initialOutFmt?.containsKey(MediaFormat.KEY_PCM_ENCODING) == true ->
-                initialOutFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
-            mime == MediaFormat.MIMETYPE_AUDIO_RAW && format.containsKey(MediaFormat.KEY_PCM_ENCODING) ->
-                format.getInteger(MediaFormat.KEY_PCM_ENCODING)
-            else -> AudioFormat.ENCODING_PCM_16BIT
-        }
-        currentOutEncodingLabel = pcmEncodingLabel(outEncoding)
-        if (sinks.openedUsb == null) {
-            currentBitDepth = resolveEffectiveBitDepth(outEncoding, bitDepth)
-        }
-
-        var resampleScratch = FloatArray(0)
-        var directScratch = ByteBuffer.allocateDirect(0)
-        var sawInputEOS = false
-        var sawOutputEOS = false
-
-        val reportedDriver = activeDriverName
-        val reportedEndpoint = activeEndpointName
-        val reportedBitPerfect = isBitPerfect
-        dspEngine.configure(sampleRate.toDouble(), channels)
-        dspEngine.reset()
-        syncDspState()
-
-        mainHandler.post {
-            if (sessionCounter.get() == mySession) {
-                onStarted(
-                    Result.success(
-                        PlaybackStartInfo(
-                            durationMs = totalDurationMs,
-                            sampleRate = currentSampleRate,
-                            bitDepth = currentBitDepth,
-                            channels = currentChannels,
-                            driver = reportedDriver,
-                            endpoint = reportedEndpoint,
-                            bitPerfect = reportedBitPerfect,
-                        )
-                    )
-                )
-            }
-        }
-        updateSignalPath()
-
-        try {
-            codec.start()
-            val positionTracker = com.clashprojects.acoustiq.playback.PlaybackPositionTracker(
-                sampleRateHz = sampleRate,
-                channelCount = channels,
-            )
-
-            if (initialPositionMs > 0L) {
-                extractor.seekTo(initialPositionMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                positionTracker.reset(initialPositionMs)
-                currentPositionMs = initialPositionMs
-            }
-
-            val info = MediaCodec.BufferInfo()
-            val timeoutUs = 10000L
-
-            while (isSessionActive && !sawOutputEOS && sessionCounter.get() == mySession) {
-                if (isPaused) {
-                    keepAlive.setActive(false)
-                    sinks.openedDirect?.pause()
-                    runCatching { sinks.openedTrack?.pause() }
-                    sinks.openedUsb?.setPaused(true)
-                    emitSnapshot(force = true)
-
-                    while (isPaused && isSessionActive && sessionCounter.get() == mySession) {
-                        val pausedSeek = seekRequestedMs
-                        if (pausedSeek >= 0) {
-                            seekRequestedMs = -1L
-                            runCatching { codec.flush() }
-                            sinks.openedDirect?.flush()
-                            runCatching { sinks.openedTrack?.flush() }
-                            sinks.openedUsb?.flush()
-                            sinks.resampler?.reset()
-                            dspEngine.reset()
-                            extractor.seekTo(pausedSeek * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                            positionTracker.reset(pausedSeek)
-                            currentPositionMs = pausedSeek
-                            seekGenerationCounter.incrementAndGet()
-                            sawInputEOS = false
-                            sawOutputEOS = false
-                            emitSnapshot(force = true)
-                        }
-                        try {
-                            Thread.sleep(20)
-                        } catch (_: InterruptedException) {
-                            break
-                        }
-                    }
-
-                    if (isSessionActive && sessionCounter.get() == mySession) {
-                        keepAlive.setActive(sinks.openedUsb != null)
-                        sinks.openedDirect?.start()
-                        runCatching { sinks.openedTrack?.play() }
-                        sinks.openedUsb?.setPaused(false)
+            val keepWriting = { isCurrent(mySession) && seekRequest.get() == NO_SEEK }
+            var holding = false
+            while (isCurrent(mySession)) {
+                if (isPaused && seekRequest.get() == NO_SEEK) {
+                    if (!holding) {
+                        holding = true
+                        keepAlive.setActive(false)
+                        sinks.pause()
                         emitSnapshot(force = true)
                     }
+                    Thread.sleep(PAUSE_POLL_MS)
+                    continue
                 }
-
-                val seekTarget = seekRequestedMs
-                if (seekTarget >= 0) {
-                    seekRequestedMs = -1L
-                    codec.flush()
-                    sinks.openedDirect?.flush()
-                    runCatching { sinks.openedTrack?.flush() }
-                    sinks.openedUsb?.flush()
-                    sinks.resampler?.reset()
-                    dspEngine.reset()
-                    extractor.seekTo(seekTarget * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                    positionTracker.reset(seekTarget)
-                    currentPositionMs = seekTarget
-                    seekGenerationCounter.incrementAndGet()
-                    sawInputEOS = false
-                    sawOutputEOS = false
+                if (holding && !isPaused) {
+                    holding = false
+                    keepAlive.setActive(sinks.usb != null)
+                    sinks.resume()
                     emitSnapshot(force = true)
                 }
 
-                if (!sawInputEOS) {
-                    val inputIndex = codec.dequeueInputBuffer(timeoutUs)
-                    if (inputIndex >= 0) {
-                        val inputBuffer = codec.getInputBuffer(inputIndex)
-                        if (inputBuffer != null) {
-                            val sampleSize = extractor.readSampleData(inputBuffer, 0)
-                            if (sampleSize < 0) {
-                                codec.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                sawInputEOS = true
-                            } else {
-                                codec.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
-                                extractor.advance()
-                            }
-                        }
-                    }
+                val seekTarget = seekRequest.getAndSet(NO_SEEK)
+                if (seekTarget != NO_SEEK) {
+                    sinks.flush()
+                    dspEngine.reset()
+                    tracker.reset(source.seekTo(seekTarget))
+                    currentPositionMs = tracker.currentPositionMs()
+                    seekGenerationCounter.incrementAndGet()
+                    emitSnapshot(force = true)
+                    continue
                 }
 
-                val outputIndex = codec.dequeueOutputBuffer(info, timeoutUs)
-                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    val outFmt = codec.outputFormat
-                    if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                        outEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                        currentOutEncodingLabel = pcmEncodingLabel(outEncoding)
-                        if (sinks.openedUsb == null) {
-                            currentBitDepth = resolveEffectiveBitDepth(outEncoding, bitDepth)
-                        }
-                        updateSignalPath()
-                    }
-                } else if (outputIndex >= 0) {
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
-                        sawOutputEOS = true
-                    }
+                if (outputReopenRequested) reopenOutput(sinks, failed = false)
+                if (!sinks.matches(source)) {
+                    prepareOutput(source, sinks, mySession)
+                    tracker = PlaybackPositionTracker(source.sampleRateHz, source.channels)
+                        .apply { reset(currentPositionMs) }
+                    continue
+                }
 
-                    val outputBuffer = codec.getOutputBuffer(outputIndex)
-                    if (outputBuffer != null && info.size > 0 && isSessionActive && sessionCounter.get() == mySession) {
-                        val bytesPerSample = when (outEncoding) {
-                            AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
-                            AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
-                            else -> 2
-                        }
-                        // Count decoded PCM frames so broken FLAC PTS resets never snap the seekbar to 0:00.
-                        currentPositionMs = positionTracker.advance(info.size, bytesPerSample)
+                val chunk = source.read()
+                if (chunk == null) {
+                    nextTrackSlot.getAndSet(null)?.let { return it }
+                    sinks.drain(keepWriting, { isPaused }) {
+                        currentPositionMs = tracker.heardPositionMs(sinks.bufferedMs())
                         emitSnapshot(force = false)
-
-                        outputBuffer.position(info.offset)
-                        outputBuffer.limit(info.offset + info.size)
-                        outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
-
-                        val is24OrHigher = outEncoding == AudioFormat.ENCODING_PCM_24BIT_PACKED ||
-                            outEncoding == AudioFormat.ENCODING_PCM_32BIT ||
-                            outEncoding == AudioFormat.ENCODING_PCM_FLOAT
-                        val gain = outputGain
-                        val duckingActive = gain < 0.999f
-                        val dspEngaged = dspEngine.isEngaged()
-
-                        // Inspect decoded samples cleanly for X-Ray before applying DSP or ducking gain
-                        val inspectPos = outputBuffer.position()
-                        val floatForInspect = if (is24OrHigher || duckingActive || dspEngaged || sinks.openedTrack != null || sinks.resampler != null) {
-                            decodeBufferToFloats(outputBuffer, outEncoding, info.size).also {
-                                outputBuffer.position(inspectPos)
-                            }
-                        } else {
-                            null
-                        }
-
-                        val prevXRay = xRayAnalyzer.metrics.value
-                        if (floatForInspect != null) {
-                            xRayAnalyzer.feed(
-                                samples = floatForInspect,
-                                decoderHas24BitPrecision = is24OrHigher,
-                            )
-                        } else if (outEncoding == AudioFormat.ENCODING_PCM_16BIT) {
-                            xRayAnalyzer.feedPcm16(outputBuffer, inspectPos, info.size)
-                        }
-                        if (xRayAnalyzer.metrics.value !== prevXRay) {
-                            updateSignalPath()
-                        }
-
-                        if (dspEngaged && floatForInspect != null) {
-                            dspEngine.processFloat(floatForInspect, floatForInspect.size / channels, channels)
-                        }
-
-                        try {
-                            val activeUsb = sinks.openedUsb
-                            val activeDirect = sinks.openedDirect
-                            val activeTrack = sinks.openedTrack
-
-                            if (activeUsb != null) {
-                                if ((duckingActive || dspEngaged) && floatForInspect != null) {
-                                    if (duckingActive) ExclusivePcmGain.apply(floatForInspect, gain)
-                                    val duckByteLen = floatForInspect.size * 4
-                                    if (directScratch.capacity() < duckByteLen) {
-                                        directScratch = ByteBuffer.allocateDirect(duckByteLen).order(ByteOrder.LITTLE_ENDIAN)
-                                    }
-                                    directScratch.clear()
-                                    directScratch.asFloatBuffer().put(floatForInspect)
-                                    directScratch.limit(duckByteLen)
-                                    activeUsb.writePcm(
-                                        buffer = directScratch,
-                                        pcmEncoding = AudioFormat.ENCODING_PCM_FLOAT,
-                                        byteSize = duckByteLen,
-                                        shouldContinue = { isSessionActive && !isPaused && seekRequestedMs < 0 && sessionCounter.get() == mySession },
-                                        floatDecoder = ::decodeBufferToFloats,
-                                    )
-                                } else {
-                                    activeUsb.writePcm(
-                                        buffer = outputBuffer,
-                                        pcmEncoding = outEncoding,
-                                        byteSize = info.size,
-                                        shouldContinue = { isSessionActive && !isPaused && seekRequestedMs < 0 && sessionCounter.get() == mySession },
-                                        floatDecoder = ::decodeBufferToFloats,
-                                    )
-                                }
-                            } else if (activeDirect != null) {
-                                val r = sinks.resampler
-                                val directInputEnc: Int
-                                val directBuf: ByteBuffer
-                                if (r != null) {
-                                    val floats = floatForInspect ?: decodeBufferToFloats(outputBuffer, outEncoding, info.size)
-                                    if (duckingActive) ExclusivePcmGain.apply(floats, gain)
-                                    val maxOut = r.maxOutFrames(floats.size / channels) * channels
-                                    if (resampleScratch.size < maxOut) resampleScratch = FloatArray(maxOut)
-                                    val written = r.process(floats, floats.size, resampleScratch)
-                                    val byteLen = written * 4
-                                    if (directScratch.capacity() < byteLen) {
-                                        directScratch = ByteBuffer.allocateDirect(byteLen).order(ByteOrder.LITTLE_ENDIAN)
-                                    }
-                                    directScratch.clear()
-                                    directScratch.asFloatBuffer().put(resampleScratch, 0, written)
-                                    directScratch.limit(byteLen)
-                                    directBuf = directScratch
-                                    directInputEnc = InternalDirectStream.ENC_FLOAT
-                                } else if ((duckingActive || dspEngaged) && floatForInspect != null) {
-                                    if (duckingActive) ExclusivePcmGain.apply(floatForInspect, gain)
-                                    val byteLen = floatForInspect.size * 4
-                                    if (directScratch.capacity() < byteLen) {
-                                        directScratch = ByteBuffer.allocateDirect(byteLen).order(ByteOrder.LITTLE_ENDIAN)
-                                    }
-                                    directScratch.clear()
-                                    directScratch.asFloatBuffer().put(floatForInspect)
-                                    directScratch.limit(byteLen)
-                                    directBuf = directScratch
-                                    directInputEnc = InternalDirectStream.ENC_FLOAT
-                                } else {
-                                    directInputEnc = when (outEncoding) {
-                                        AudioFormat.ENCODING_PCM_FLOAT -> InternalDirectStream.ENC_FLOAT
-                                        AudioFormat.ENCODING_PCM_32BIT -> InternalDirectStream.ENC_I32
-                                        AudioFormat.ENCODING_PCM_24BIT_PACKED -> InternalDirectStream.ENC_I24
-                                        else -> InternalDirectStream.ENC_I16
-                                    }
-                                    if (outputBuffer.isDirect) {
-                                        directBuf = outputBuffer
-                                    } else {
-                                        if (directScratch.capacity() < info.size) {
-                                            directScratch = ByteBuffer.allocateDirect(info.size).order(ByteOrder.LITTLE_ENDIAN)
-                                        }
-                                        directScratch.clear()
-                                        directScratch.put(outputBuffer)
-                                        directScratch.flip()
-                                        directBuf = directScratch
-                                    }
-                                }
-                                while (directBuf.hasRemaining() && isSessionActive && !isPaused &&
-                                    seekRequestedMs < 0 && sessionCounter.get() == mySession) {
-                                    val accepted = activeDirect.write(directBuf, directInputEnc, channels)
-                                    if (accepted <= 0) {
-                                        Thread.sleep(2)
-                                    }
-                                }
-                            } else if (activeTrack != null) {
-                                val floats = floatForInspect ?: decodeBufferToFloats(outputBuffer, outEncoding, info.size)
-                                if (duckingActive) ExclusivePcmGain.apply(floats, gain)
-                                activeTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
-                            }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Native write error: ${e.message}")
-                            break
-                        }
                     }
-                    codec.releaseOutputBuffer(outputIndex, false)
+                    // Seeking back while the last second plays out keeps the track going.
+                    if (seekRequest.get() != NO_SEEK) continue
+                    nextTrackSlot.getAndSet(null)?.let { return it }
+                    if (isCurrent(mySession)) finishQueue(mySession)
+                    return null
                 }
-            }
-        } finally {
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
-            runCatching { extractor.release() }
-            runCatching { virtualDataSource?.close() }
-        }
+                if (chunk === PcmChunk.PENDING) {
+                    publishDecodedFormat(source, sinks)
+                    continue
+                }
 
-        if (sawOutputEOS && isSessionActive && sessionCounter.get() == mySession) {
-            val nextGapless = nextTrackSlot.getAndSet(null)
-            if (nextGapless != null) {
-                return nextGapless
-            }
-            playbackCompleted = true
-            isSessionActive = false
-            emitSnapshot(force = true)
-            val doneCb = completionCallback.get()
-            mainHandler.post {
-                if (sessionCounter.get() == mySession) {
-                    runCatching { doneCb?.invoke() }
+                tracker.advance(chunk.byteSize, bytesPerSample(chunk.encoding))
+                if (streamChunk(chunk, source, sinks, keepWriting)) {
+                    currentPositionMs = tracker.heardPositionMs(sinks.bufferedMs())
+                    emitSnapshot(force = false)
+                } else {
+                    reopenOutput(sinks, failed = true)
                 }
             }
         }
         return null
     }
 
-    private fun setStandardExtractorSource(extractor: MediaExtractor, source: TrackSource) {
-        if (!source.uri.isNullOrBlank() && source.uri.startsWith("content://")) {
-            extractor.setDataSource(appContext, Uri.parse(source.uri), null)
+    /** Analyses, processes, and writes one block. Returns false when the output died. */
+    private fun streamChunk(
+        chunk: PcmChunk,
+        source: PcmSource,
+        sinks: AudioSinks,
+        keepWriting: () -> Boolean,
+    ): Boolean {
+        val gain = outputGain
+        val ducking = gain < 0.999f
+        val dspEngaged = dspEngine.isEngaged()
+        val raw = chunk.raw
+        val highPrecision =
+            if (raw == null) source.bitDepth >= 24 else chunk.encoding != AudioFormat.ENCODING_PCM_16BIT
+        val floats = if (raw == null || highPrecision || ducking || dspEngaged || sinks.needsFloats) {
+            chunk.toFloats()
         } else {
-            extractor.setDataSource(source.filePath)
+            null
+        }
+
+        val previousXRay = xRayAnalyzer.metrics.value
+        if (floats != null) {
+            xRayAnalyzer.feed(samples = floats, decoderHas24BitPrecision = highPrecision)
+        } else if (raw != null) {
+            xRayAnalyzer.feedPcm16(raw, raw.position(), chunk.byteSize)
+        }
+        if (xRayAnalyzer.metrics.value !== previousXRay) updateSignalPath()
+
+        if (floats != null) {
+            if (dspEngaged) dspEngine.processFloat(floats, floats.size / source.channels, source.channels)
+            if (ducking) ExclusivePcmGain.apply(floats, gain)
+        }
+        return sinks.write(
+            raw = raw.takeUnless { dspEngaged || ducking },
+            encoding = chunk.encoding,
+            byteSize = chunk.byteSize,
+            floats = floats,
+            keepGoing = keepWriting,
+        )
+    }
+
+    private fun prepareOutput(source: PcmSource, sinks: AudioSinks, mySession: Long) {
+        sourceSampleRate = source.sampleRateHz
+        sourceBitDepth = source.bitDepth
+        currentChannels = source.channels
+        currentDecoderName = source.decoderName
+        if (sinks.matches(source) && sinks.isAlive()) {
+            Log.i(TAG, "Gapless stream reuse: rate=${source.sampleRateHz} depth=${source.bitDepth} ch=${source.channels}")
+        } else {
+            sinks.drain({ isCurrent(mySession) && seekRequest.get() == NO_SEEK }, { isPaused }) {}
+            sinks.closeAll()
+            forgetOutputs()
+            check(openBestHardwareSink(sinks, source)) { "Could not open an audio output" }
+        }
+        publishDecodedFormat(source, sinks)
+        keepAlive.setActive(sinks.usb != null)
+        dspEngine.configure(source.sampleRateHz.toDouble(), source.channels)
+        dspEngine.reset()
+        syncDspState()
+        updateSignalPath()
+    }
+
+    private fun publishDecodedFormat(source: PcmSource, sinks: AudioSinks) {
+        if (currentOutEncodingLabel == source.encodingLabel) return
+        currentOutEncodingLabel = source.encodingLabel
+        if (sinks.usb == null) currentBitDepth = source.decodedBitDepth
+        updateSignalPath()
+    }
+
+    /**
+     * Closes the output so the playback loop opens the best one again and carries on from what was
+     * last heard. Pauses first when the headphones or DAC are gone, so the speaker never takes over.
+     */
+    private fun reopenOutput(sinks: AudioSinks, failed: Boolean) {
+        outputReopenRequested = false
+        val hadExternalOutput = currentRoute != OutputRoute.SPEAKER
+        sinks.closeAll()
+        forgetOutputs()
+        seekRequest.compareAndSet(NO_SEEK, currentPositionMs)
+        if (!failed) return
+
+        sinks.noteFailure()
+        DebugLogBuffer.logAndRecord(TAG, "Output on $activeEndpointName stopped (${sinks.quickFailures} in a row)")
+        check(sinks.quickFailures <= MAX_QUICK_FAILURES) { "The audio output keeps disconnecting" }
+        if (pauseWhenUnplugged && hadExternalOutput && dacMonitor.refresh().route == OutputRoute.SPEAKER) {
+            isPaused = true
+            keepAlive.setActive(false)
+            emitSnapshot(force = true)
+        }
+    }
+
+    private fun forgetOutputs() {
+        usbOutput = null
+        directOutput = null
+        audioTrackFallback = null
+    }
+
+    private fun reportStarted(mySession: Long, onStarted: (Result<PlaybackStartInfo>) -> Unit) {
+        val info = PlaybackStartInfo(
+            durationMs = totalDurationMs,
+            sampleRate = currentSampleRate,
+            bitDepth = currentBitDepth,
+            channels = currentChannels,
+            driver = activeDriverName,
+            endpoint = activeEndpointName,
+            bitPerfect = isBitPerfect,
+        )
+        mainHandler.post {
+            if (sessionCounter.get() == mySession) onStarted(Result.success(info))
+        }
+    }
+
+    private fun finishQueue(mySession: Long) {
+        playbackCompleted = true
+        isSessionActive = false
+        emitSnapshot(force = true)
+        val onDone = completionCallback.get()
+        mainHandler.post {
+            if (sessionCounter.get() == mySession) runCatching { onDone?.invoke() }
         }
     }
 
     private fun openBestHardwareSink(
-        sinks: ActiveSinks,
-        sampleRate: Int,
-        bitDepth: Int,
-        channels: Int,
-        preferUsb: Boolean,
+        sinks: AudioSinks,
+        source: PcmSource,
     ): Boolean {
+        val sampleRate = source.sampleRateHz
+        val bitDepth = source.bitDepth
+        val channels = source.channels
+        // A DAC that keeps dropping out is left to the system mixer for the rest of the session.
+        val preferUsb = usbDirectEnabled && channels <= 2 && sinks.quickFailures < USB_FAILURES_BEFORE_MIXER
         val outputInfo = dacMonitor.refresh()
         currentRoute = outputInfo.route
         val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -953,10 +639,7 @@ class NativeAudioEngine(
                             channels = channels,
                             allowHardwareVolume = usbHardwareVolumeEnabled,
                         )) {
-                        sinks.openedUsb = candidate
-                        sinks.hardwareRateHz = sampleRate
-                        sinks.hardwareBitDepth = bitDepth
-                        sinks.hardwareChannels = channels
+                        sinks.attachUsb(candidate, source)
                         usbOutput = candidate
                         val volTag = if (candidate.hardwareVolume) "HW Vol" else "SW Gain"
                         activeDriverName = "USB Direct (${candidate.uacClassLabel} · $volTag)"
@@ -999,14 +682,8 @@ class NativeAudioEngine(
                 }
             }
             if (openedRate > 0 && directCandidate.start()) {
-                sinks.openedDirect = directCandidate
-                sinks.hardwareRateHz = sampleRate
-                sinks.hardwareBitDepth = bitDepth
-                sinks.hardwareChannels = channels
+                sinks.attachDirect(directCandidate, source, openedRate)
                 directOutput = directCandidate
-                if (openedRate != sampleRate) {
-                    sinks.resampler = Resampler(sampleRate, openedRate, channels)
-                }
                 val info = directCandidate.info()
                 val isMmap = info?.mmap ?: false
                 activeDriverName = if (isMmap) "AAudio Exclusive (MMAP)" else "AAudio Exclusive"
@@ -1023,7 +700,7 @@ class NativeAudioEngine(
             directCandidate.close()
         }
 
-        val channelMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+        val channelMask = AudioSinks.channelMaskFor(channels)
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_FLOAT)
             .coerceAtLeast(4096)
         val track = AudioTrack.Builder()
@@ -1049,10 +726,7 @@ class NativeAudioEngine(
             return false
         }
         track.play()
-        sinks.openedTrack = track
-        sinks.hardwareRateHz = sampleRate
-        sinks.hardwareBitDepth = bitDepth
-        sinks.hardwareChannels = channels
+        sinks.attachTrack(track, source)
         audioTrackFallback = track
         activeDriverName = "AudioTrack Float"
         activeEndpointName = outputInfo.label
@@ -1113,39 +787,6 @@ class NativeAudioEngine(
         return oldThread
     }
 
-    /**
-     * Selects the trusted reference AOSP software decoder (`c2.android.*` / `OMX.google.*`)
-     * over proprietary vendor decoders (`sec.`, `exynos`, `mtk`, `mediatek`, `coloros`) to prevent
-     * 24-bit hi-res FLAC pitch shifts and buffer-packing noise distortion.
-     */
-    private fun createPreferredDecoder(mime: String): Pair<MediaCodec, String> {
-        val candidates = runCatching {
-            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-                .filter { info ->
-                    !info.isEncoder &&
-                        info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
-                }
-                .map { it.name }
-        }.getOrDefault(emptyList())
-
-        val ordered = sortDecodersByReliability(candidates)
-        for (name in ordered) {
-            val created = runCatching { MediaCodec.createByCodecName(name) }.getOrNull()
-            if (created != null) {
-                Log.i(TAG, "Selected decoder for $mime: $name (from ${ordered.joinToString()})")
-                return created to name
-            }
-        }
-        return MediaCodec.createDecoderByType(mime) to "MediaCodec ($mime)"
-    }
-
-    private fun resolveEffectiveBitDepth(outEncoding: Int, containerBitDepth: Int): Int = when (outEncoding) {
-        AudioFormat.ENCODING_PCM_FLOAT -> containerBitDepth.coerceIn(24, 32)
-        AudioFormat.ENCODING_PCM_32BIT -> 32
-        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
-        else -> 16
-    }
-
     private fun emitSnapshot(force: Boolean) {
         val now = System.currentTimeMillis()
         if (!force && (now - lastSnapshotEmitMs) < SNAPSHOT_EMIT_INTERVAL_MS) return
@@ -1188,57 +829,6 @@ class NativeAudioEngine(
         val report = SignalPathEvaluator.evaluate(input)
         isBitPerfect = report.isBitPerfect
         _signalPathFlow.value = report
-    }
-
-    private fun resolveSourceBitDepth(format: MediaFormat): Int {
-        if (format.containsKey("bits-per-sample")) {
-            return format.getInteger("bits-per-sample").coerceIn(8, 32)
-        }
-        if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-            return when (format.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
-                AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
-                AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 32
-                else -> 16
-            }
-        }
-        return 16
-    }
-
-    private fun pcmEncodingLabel(encoding: Int): String = when (encoding) {
-        AudioFormat.ENCODING_PCM_FLOAT -> "32-bit Float PCM"
-        AudioFormat.ENCODING_PCM_32BIT -> "32-bit Int PCM"
-        AudioFormat.ENCODING_PCM_24BIT_PACKED -> "24-bit Packed PCM"
-        else -> "16-bit Int PCM"
-    }
-
-    private fun decodeBufferToFloats(buf: ByteBuffer, encoding: Int, byteSize: Int): FloatArray {
-        return when (encoding) {
-            AudioFormat.ENCODING_PCM_FLOAT -> {
-                val count = byteSize / 4
-                FloatArray(count) {
-                    val f = buf.float
-                    if (!f.isFinite() || abs(f) > 8.0f) 0f else f
-                }
-            }
-            AudioFormat.ENCODING_PCM_32BIT -> {
-                val count = byteSize / 4
-                FloatArray(count) { buf.int / 2147483648.0f }
-            }
-            AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
-                val count = byteSize / 3
-                FloatArray(count) {
-                    val b0 = buf.get().toInt() and 0xFF
-                    val b1 = buf.get().toInt() and 0xFF
-                    val b2 = buf.get().toInt()
-                    val v = (b2 shl 16) or (b1 shl 8) or b0
-                    v / 8388608.0f
-                }
-            }
-            else -> {
-                val count = byteSize / 2
-                FloatArray(count) { buf.short / 32768.0f }
-            }
-        }
     }
 
     private fun findUsbAudioDevice(usbManager: UsbManager?): UsbDevice? {
@@ -1301,210 +891,5 @@ class NativeAudioEngine(
             hasRg -> "RG ${String.format(java.util.Locale.US, "%+.1f", rg)} dB"
             else -> base
         }
-    }
-
-    private fun streamExtraFormatTrack(
-        mySession: Long,
-        extraSource: ExtraFormatSource,
-        initialPositionMs: Long,
-        preferUsb: Boolean,
-        sinks: ActiveSinks,
-        onStarted: (Result<PlaybackStartInfo>) -> Unit,
-    ): TrackSource? {
-        val info = extraSource.info
-        val sampleRate = info.sampleRateHz
-        val channels = info.channels
-        val bitDepth = info.bitDepth
-
-        sourceSampleRate = sampleRate
-        sourceBitDepth = bitDepth
-        currentChannels = channels
-        totalDurationMs = info.durationMs
-        currentDecoderName = extraSource.decoderName
-        currentOutEncodingLabel = if (info.isFloat) "32-bit Float PCM" else "$bitDepth-bit PCM"
-
-        val canReuse = (sinks.openedUsb != null || sinks.openedDirect != null || sinks.openedTrack != null) &&
-            sinks.hardwareRateHz == sampleRate &&
-            sinks.hardwareBitDepth == bitDepth &&
-            sinks.hardwareChannels == channels
-
-        if (!canReuse) {
-            sinks.closeAll()
-            usbOutput = null
-            directOutput = null
-            audioTrackFallback = null
-            val ok = openBestHardwareSink(sinks, sampleRate, bitDepth, channels, preferUsb)
-            if (!ok) {
-                extraSource.close()
-                mainHandler.post {
-                    if (sessionCounter.get() == mySession) {
-                        onStarted(Result.failure(IllegalStateException("Could not open audio output for ${info.formatLabel}")))
-                    }
-                }
-                return null
-            }
-        }
-
-        keepAlive.setActive(sinks.openedUsb != null)
-        dspEngine.configure(sampleRate.toDouble(), channels)
-        dspEngine.reset()
-        syncDspState()
-        if (initialPositionMs > 0L) extraSource.seekToMs(initialPositionMs)
-
-        mainHandler.post {
-            if (sessionCounter.get() == mySession) {
-                onStarted(
-                    Result.success(
-                        PlaybackStartInfo(
-                            durationMs = totalDurationMs,
-                            sampleRate = currentSampleRate,
-                            bitDepth = currentBitDepth,
-                            channels = currentChannels,
-                            driver = activeDriverName,
-                            endpoint = activeEndpointName,
-                            bitPerfect = isBitPerfect,
-                        )
-                    )
-                )
-            }
-        }
-        updateSignalPath()
-
-        val chunkFrames = 1024
-        val floatBuf = FloatArray(chunkFrames * channels)
-        var resampleScratch = FloatArray(0)
-        var directScratch = ByteBuffer.allocateDirect(chunkFrames * channels * 4).order(ByteOrder.LITTLE_ENDIAN)
-        var sawEos = false
-
-        try {
-            while (isSessionActive && !sawEos && sessionCounter.get() == mySession) {
-                if (isPaused) {
-                    keepAlive.setActive(false)
-                    sinks.openedDirect?.pause()
-                    runCatching { sinks.openedTrack?.pause() }
-                    sinks.openedUsb?.setPaused(true)
-                    emitSnapshot(force = true)
-                    while (isPaused && isSessionActive && sessionCounter.get() == mySession) {
-                        val pausedSeek = seekRequestedMs
-                        if (pausedSeek >= 0L) {
-                            seekRequestedMs = -1L
-                            extraSource.seekToMs(pausedSeek)
-                            dspEngine.reset()
-                            sinks.openedDirect?.flush()
-                            runCatching { sinks.openedTrack?.flush() }
-                            sinks.openedUsb?.flush()
-                            sinks.resampler?.reset()
-                            currentPositionMs = pausedSeek
-                            seekGenerationCounter.incrementAndGet()
-                            emitSnapshot(force = true)
-                        }
-                        Thread.sleep(20)
-                    }
-                    if (isSessionActive && sessionCounter.get() == mySession) {
-                        keepAlive.setActive(sinks.openedUsb != null)
-                        sinks.openedDirect?.start()
-                        runCatching { sinks.openedTrack?.play() }
-                        sinks.openedUsb?.setPaused(false)
-                        emitSnapshot(force = true)
-                    }
-                    continue
-                }
-
-                val seekTarget = seekRequestedMs
-                if (seekTarget >= 0L) {
-                    seekRequestedMs = -1L
-                    extraSource.seekToMs(seekTarget)
-                    dspEngine.reset()
-                    sinks.openedDirect?.flush()
-                    runCatching { sinks.openedTrack?.flush() }
-                    sinks.openedUsb?.flush()
-                    sinks.resampler?.reset()
-                    currentPositionMs = seekTarget
-                    seekGenerationCounter.incrementAndGet()
-                    emitSnapshot(force = true)
-                    continue
-                }
-
-                val framesRead = extraSource.readFloatFrames(floatBuf, chunkFrames)
-                if (framesRead <= 0) {
-                    sawEos = true
-                    break
-                }
-
-                currentPositionMs = extraSource.positionMs
-                emitSnapshot(force = false)
-
-                val sampleCount = framesRead * channels
-                val activeSamples = if (sampleCount == floatBuf.size) floatBuf else floatBuf.copyOf(sampleCount)
-                xRayAnalyzer.feed(activeSamples, decoderHas24BitPrecision = bitDepth >= 24)
-                if (dspEngine.isEngaged()) {
-                    dspEngine.processFloat(activeSamples, framesRead, channels)
-                }
-                val gain = outputGain
-                if (gain < 0.999f) ExclusivePcmGain.apply(activeSamples, gain)
-
-                val activeUsb = sinks.openedUsb
-                val activeDirect = sinks.openedDirect
-                val activeTrack = sinks.openedTrack
-                if (activeUsb != null) {
-                    val byteLen = sampleCount * 4
-                    if (directScratch.capacity() < byteLen) {
-                        directScratch = ByteBuffer.allocateDirect(byteLen).order(ByteOrder.LITTLE_ENDIAN)
-                    }
-                    directScratch.clear()
-                    directScratch.asFloatBuffer().put(activeSamples, 0, sampleCount)
-                    directScratch.limit(byteLen)
-                    activeUsb.writePcm(
-                        buffer = directScratch,
-                        pcmEncoding = AudioFormat.ENCODING_PCM_FLOAT,
-                        byteSize = byteLen,
-                        shouldContinue = { isSessionActive && !isPaused && seekRequestedMs < 0 && sessionCounter.get() == mySession },
-                        floatDecoder = ::decodeBufferToFloats,
-                    )
-                } else if (activeDirect != null) {
-                    val r = sinks.resampler
-                    val outFloats: FloatArray
-                    val outCount: Int
-                    if (r != null) {
-                        val maxOut = r.maxOutFrames(framesRead) * channels
-                        if (resampleScratch.size < maxOut) resampleScratch = FloatArray(maxOut)
-                        outCount = r.process(activeSamples, sampleCount, resampleScratch)
-                        outFloats = resampleScratch
-                    } else {
-                        outFloats = activeSamples
-                        outCount = sampleCount
-                    }
-                    val byteLen = outCount * 4
-                    if (directScratch.capacity() < byteLen) {
-                        directScratch = ByteBuffer.allocateDirect(byteLen).order(ByteOrder.LITTLE_ENDIAN)
-                    }
-                    directScratch.clear()
-                    directScratch.asFloatBuffer().put(outFloats, 0, outCount)
-                    directScratch.limit(byteLen)
-                    while (directScratch.hasRemaining() && isSessionActive && !isPaused &&
-                        seekRequestedMs < 0 && sessionCounter.get() == mySession) {
-                        if (activeDirect.write(directScratch, InternalDirectStream.ENC_FLOAT, channels) <= 0) {
-                            Thread.sleep(2)
-                        }
-                    }
-                } else if (activeTrack != null) {
-                    activeTrack.write(activeSamples, 0, sampleCount, AudioTrack.WRITE_BLOCKING)
-                }
-            }
-        } finally {
-            extraSource.close()
-        }
-
-        if (sawEos && isSessionActive && sessionCounter.get() == mySession) {
-            nextTrackSlot.getAndSet(null)?.let { return it }
-            playbackCompleted = true
-            isSessionActive = false
-            emitSnapshot(force = true)
-            val doneCb = completionCallback.get()
-            mainHandler.post {
-                if (sessionCounter.get() == mySession) runCatching { doneCb?.invoke() }
-            }
-        }
-        return null
     }
 }

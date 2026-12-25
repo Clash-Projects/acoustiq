@@ -75,6 +75,11 @@ class InternalDirectStream : AutoCloseable {
         if (handle == 0L) LongArray(5)
         else runCatching { nativeCounters(handle) }.getOrDefault(LongArray(5))
 
+    fun bufferedFrames(): Long = counters()[1]
+
+    /** False once the system took the stream away, for example when headphones were unplugged. */
+    val isAlive: Boolean get() = counters()[3] == 1L
+
     fun info(): Info? {
         if (handle == 0L) return null
         val v = runCatching { nativeInfo(handle) }.getOrNull() ?: return null
