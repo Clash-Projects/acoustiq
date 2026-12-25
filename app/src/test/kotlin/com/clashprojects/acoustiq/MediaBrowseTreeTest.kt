@@ -58,6 +58,17 @@ class MediaBrowseTreeTest {
     }
 
     @Test
+    fun theSystemIsOfferedTheLastTrackToResume() = runBlocking {
+        assertTrue(tree.children(MediaBrowseTree.RECENT).isEmpty())
+
+        val played = tracks.map { it.copy(lastPlayedAtMs = it.id * 1_000L) }
+        val playedTree = MediaBrowseTree(LibraryCatalog.build(played, null), emptyList()) { emptyList() }
+        val offered = playedTree.children(MediaBrowseTree.RECENT).single()
+        assertEquals("Halden", offered.title)
+        assertEquals(3L, playedTree.select(offered.id)?.let { it.tracks[it.startIndex].id })
+    }
+
+    @Test
     fun voiceSearchPrefersAnExactTitleThenTheArtist() {
         assertEquals(3L, tree.search("halden").ids()?.first())
         assertEquals(listOf(3L), tree.search("mara").ids())

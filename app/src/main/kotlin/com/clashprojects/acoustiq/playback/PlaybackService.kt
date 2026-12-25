@@ -199,8 +199,11 @@ class PlaybackService : MediaBrowserServiceCompat() {
         return START_NOT_STICKY
     }
 
-    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? =
-        if (isTrustedMediaClient(clientPackageName, clientUid)) BrowserRoot(MediaBrowseTree.ROOT, null) else null
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? {
+        if (!isTrustedMediaClient(clientPackageName, clientUid)) return null
+        if (rootHints?.getBoolean(BrowserRoot.EXTRA_RECENT) != true) return BrowserRoot(MediaBrowseTree.ROOT, null)
+        return BrowserRoot(MediaBrowseTree.RECENT, Bundle().apply { putBoolean(BrowserRoot.EXTRA_RECENT, true) })
+    }
 
     override fun onLoadChildren(parentId: String, result: Result<List<MediaBrowserCompat.MediaItem>>) {
         result.detach()

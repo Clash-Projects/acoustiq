@@ -38,6 +38,15 @@ class MediaBrowseTree(
                 BrowseNode(ARTISTS, "Artists"),
                 BrowseNode(PLAYLISTS, "Playlists"),
             )
+            RECENT -> catalog.collections[SmartCollection.RECENTLY_PLAYED].orEmpty().take(1).map { track ->
+                BrowseNode(
+                    id = join(TRACK, track.id.toString(), COLLECTION, SmartCollection.RECENTLY_PLAYED.name),
+                    title = track.title,
+                    subtitle = track.artist,
+                    coverTrackId = track.id,
+                    playable = true,
+                )
+            }
             HOME -> home()
             ALBUMS -> catalog.albums.take(MAX_ENTRIES).map { album ->
                 BrowseNode(join(ALBUM, album.key), album.title, album.albumArtist, album.tracks.firstOrNull()?.id)
@@ -124,6 +133,9 @@ class MediaBrowseTree(
 
     companion object {
         const val ROOT = "root"
+
+        /** Holds only the last track, which the system offers to resume after a restart. */
+        const val RECENT = "recent"
         private const val HOME = "home"
         private const val ALBUMS = "albums"
         private const val ARTISTS = "artists"
