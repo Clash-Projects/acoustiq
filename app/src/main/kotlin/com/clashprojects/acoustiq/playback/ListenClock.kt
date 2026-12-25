@@ -18,9 +18,10 @@ class ListenClock(private val nowMs: () -> Long) {
         runningSinceMs = if (playing) now else -1L
     }
 
-    /** Time since the last call. The clock keeps running if it was running. */
-    fun takeUnreported(): Long {
+    /** Time since the last call, or 0 while that is less than [atLeastMs]. The clock keeps running if it was running. */
+    fun takeUnreported(atLeastMs: Long = 0L): Long {
         setPlaying(runningSinceMs >= 0L)
+        if (unreportedMs < atLeastMs) return 0L
         return unreportedMs.also { unreportedMs = 0L }
     }
 

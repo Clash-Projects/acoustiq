@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Binder
 import android.os.ParcelFileDescriptor
 import com.clashprojects.acoustiq.library.LibraryRepository
 import kotlinx.coroutines.runBlocking
@@ -24,6 +25,8 @@ class ArtworkProvider : ContentProvider() {
         val trackId = uri.lastPathSegment?.toLongOrNull()
         if (mode != "r" || trackId == null) throw FileNotFoundException("No cover at $uri")
         val context = requireNotNull(context)
+        val caller = callingPackage.orEmpty()
+        if (!context.isTrustedMediaClient(caller, Binder.getCallingUid())) throw SecurityException("Covers are not shared with $caller")
         val folder = File(context.cacheDir, "browser_covers").apply { mkdirs() }
         val file = File(folder, "$trackId.jpg")
         if (!file.exists()) {

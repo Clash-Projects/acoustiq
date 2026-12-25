@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -50,6 +49,9 @@ class PlaybackController private constructor(context: Context) {
     companion object {
         private const val TAG = "PlaybackController"
         private const val POSITION_SAVE_INTERVAL_MS = 5000L
+
+        // Every write makes the whole library list reload, so it happens less often than the position save.
+        private const val STATS_SAVE_INTERVAL_MS = 30_000L
         private const val COUNTED_PLAY_MS = 30_000L
         private const val SKIP_THRESHOLD_MS = 20_000L
         private const val MAX_CONSECUTIVE_FAILURES = 4
@@ -96,9 +98,10 @@ class PlaybackController private constructor(context: Context) {
         if (excluded.isEmpty()) tracks
         else tracks.filterNot { AppSettingsPreferences.isPathExcluded(it.filePath, excluded) }
     }
-        .scan(LibraryCatalog.EMPTY) { previous, tracks -> LibraryCatalog.build(tracks, previous) }
+        .map { tracks -> LibraryCatalog.build(tracks, previous = catalog.value) }
         .flowOn(Dispatchers.Default)
-        .stateIn(scope, SharingStarted.Lazily, LibraryCatalog.EMPTY)
+        // Nothing to group while no screen or car is looking, such as during playback with the screen off.
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000L), LibraryCatalog.EMPTY)
 
     val activeOutput: StateFlow<ActiveAudioOutput> = usbDacMonitor.activeOutput
     val availableOutputs: StateFlow<List<OutputDeviceOption>> = usbDacMonitor.availableOutputs
@@ -550,9 +553,9 @@ class PlaybackController private constructor(context: Context) {
         _currentTrack.value = null
     }
 
-    private fun flushListenStats(forcePlayCount: Boolean = false) {
+    private fun flushListenStats(forcePlayCount: Boolean = false, atLeastMs: Long = 0L) {
         val track = _currentTrack.value ?: return
-        val delta = listenClock.takeUnreported()
+        val delta = listenClock.takeUnreported(atLeastMs)
         val shouldCount = !currentPlayCountIncremented &&
             (forcePlayCount || listenClock.trackTotalMs >= COUNTED_PLAY_MS)
         if (shouldCount) currentPlayCountIncremented = true
@@ -701,7 +704,7 @@ class PlaybackController private constructor(context: Context) {
         val q = queueManager.state.value
         if (q.items.isEmpty()) return
         val snap = audioEngine.getPlaybackSnapshot()
-        if (snap.isPlaying) flushListenStats()
+        if (snap.isPlaying) flushListenStats(atLeastMs = STATS_SAVE_INTERVAL_MS)
         val pos = positionOverrideMs
             ?: if (snap.isPlaying || snap.isPaused) snap.positionMs else _pendingRestorePositionMs.value
 

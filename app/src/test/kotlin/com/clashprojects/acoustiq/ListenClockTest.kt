@@ -26,5 +26,10 @@ class ListenClockTest {
         now = 68_000L
         assertEquals(1_000L, clock.takeUnreported())
         assertEquals(1_000L, clock.trackTotalMs)
+
+        now = 88_000L
+        assertEquals(0L, clock.takeUnreported(atLeastMs = 30_000L))
+        now = 98_000L
+        assertEquals(30_000L, clock.takeUnreported(atLeastMs = 30_000L))
     }
 }

@@ -30,9 +30,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -153,7 +155,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
         observePlaybackState()
         observeWidget()
         serviceScope.launch {
-            controller.catalog.drop(1).distinctUntilChangedBy { it.lookup.tracksById.keys }.collect {
+            controller.libraryRepository.tracks.map { it.size }.distinctUntilChanged().drop(1).collect {
                 notifyChildrenChanged(MediaBrowseTree.ROOT)
             }
         }
@@ -197,8 +199,8 @@ class PlaybackService : MediaBrowserServiceCompat() {
         return START_NOT_STICKY
     }
 
-    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot =
-        BrowserRoot(MediaBrowseTree.ROOT, null)
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? =
+        if (isTrustedMediaClient(clientPackageName, clientUid)) BrowserRoot(MediaBrowseTree.ROOT, null) else null
 
     override fun onLoadChildren(parentId: String, result: Result<List<MediaBrowserCompat.MediaItem>>) {
         result.detach()
@@ -255,6 +257,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        PlayerWidget.show(this, controller.currentTrack.value, currentArtwork, isPlaying = false)
         unregisterNoisyReceiver()
         releaseWakeLock()
         stopForegroundCompat(removeNotification = true)
