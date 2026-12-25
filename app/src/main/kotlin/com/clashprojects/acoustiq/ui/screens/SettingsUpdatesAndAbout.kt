@@ -305,7 +305,7 @@ fun UpdatesSettingsPage(
         }
 
         if (!canInstallPackages) {
-            SettingsGroupLabel("PERMISSION")
+            SettingsGroupLabel("Permission")
             SettingsGroupCard {
                 SettingsLinkRow(
                     title = "Allow unknown app installs",

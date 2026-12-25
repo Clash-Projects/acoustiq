@@ -183,6 +183,7 @@ fun SettingsScreen(
                 onClearExcludedFolders = onClearExcludedFolders,
                 onAddFolder = onAddFolder,
                 onRescanLibrary = onRescanLibrary,
+                onMessage = onDspMessage,
             )
 
             SettingsPage.AUDIO -> AudioPlaybackSettingsPage(
@@ -269,7 +270,7 @@ fun SettingsScreen(
         ) {
             SettingsHeaderBar(title = "Settings", onBack = onDismiss)
 
-            SettingsGroupLabel("LIBRARY & AUDIO")
+            SettingsGroupLabel("Music")
             SettingsGroupCard {
                 SettingsIndexRow(
                     icon = Icons.Rounded.FolderOpen,
@@ -288,7 +289,7 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsGroupLabel("LOOK & FEEL")
+            SettingsGroupLabel("Look")
             SettingsGroupCard {
                 SettingsIndexRow(
                     icon = Icons.Rounded.Palette,
@@ -299,7 +300,7 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsGroupLabel("APP")
+            SettingsGroupLabel("App")
             SettingsGroupCard {
                 SettingsIndexRow(
                     icon = Icons.Rounded.Download,
@@ -414,11 +415,10 @@ internal fun SettingsGroupLabel(text: String) {
     val colors = LocalAcoustiQColors.current
     Text(
         text = text,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.6.sp,
-        color = colors.textSecondary.copy(alpha = 0.68f),
-        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 7.dp),
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.textSecondary,
+        modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 9.dp),
     )
 }
 
@@ -457,21 +457,21 @@ private fun SettingsIndexRow(
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated),
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(colors.accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = colors.textPrimary,
-                modifier = Modifier.size(16.dp),
+                tint = colors.accent,
+                modifier = Modifier.size(19.dp),
             )
         }
         Text(
             text = title,
-            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
+            style = AcoustiQTypography.RowTitle.copy(fontSize = 15.5.sp),
             color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

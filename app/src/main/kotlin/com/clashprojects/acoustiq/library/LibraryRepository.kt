@@ -5,11 +5,14 @@ import android.net.Uri
 import com.clashprojects.acoustiq.library.db.ArtistProfileEntity
 import com.clashprojects.acoustiq.library.db.LibraryDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 data class ArtistProfile(
     val artistKey: String,
@@ -177,6 +180,50 @@ class LibraryRepository private constructor(context: Context) {
         baseDir: String?,
         playlistName: String,
     ): Pair<Long, Int> = playlistRepo.importM3uContent(content, baseDir, playlistName)
+
+    suspend fun writeBackup(uri: Uri) = withContext(Dispatchers.IO) {
+        fun ref(track: AudioTrack) = LibraryBackup.FileRef(track.filePath, track.fileSizeBytes)
+        val touched = tracks.first().filter { it.isLiked || it.playCount > 0 || it.skipCount > 0 || it.totalListenedMs > 0L }
+        val backup = LibraryBackup(
+            tracks = touched.map {
+                LibraryBackup.TrackEntry(ref(it), it.isLiked, it.playCount, it.totalListenedMs, it.skipCount, it.lastPlayedAtMs)
+            },
+            playlists = playlists.first().map { list ->
+                LibraryBackup.PlaylistEntry(list.name, list.description, observePlaylistTracks(list.id).first().map(::ref))
+            },
+            artists = artistProfiles.first().values.toList(),
+        )
+        // "wt" also shortens a longer file that is being replaced.
+        val output = appContext.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No access to $uri")
+        output.bufferedWriter().use { it.write(backup.toJson()) }
+    }
+
+    /** Adds a backup to what is here and returns how many of its files the library has, out of how many. */
+    suspend fun restoreBackup(uri: Uri): Pair<Int, Int> = withContext(Dispatchers.IO + NonCancellable) {
+        val input = appContext.contentResolver.openInputStream(uri) ?: throw IOException("No access to $uri")
+        val backup = LibraryBackup.fromJson(input.bufferedReader().use { it.readText() })
+        val matcher = BackupMatcher(tracks.first())
+        for (entry in backup.tracks) {
+            val track = matcher.find(entry.file) ?: continue
+            trackDao.mergeStats(track.id, entry.liked, entry.plays, entry.listenedMs, entry.skips, entry.lastPlayedAtMs)
+        }
+        val existing = playlists.first().associate { it.name to it.id }.toMutableMap()
+        for (list in backup.playlists) {
+            val ids = list.files.mapNotNull { matcher.find(it)?.id }
+            if (ids.isEmpty() && list.files.isNotEmpty()) continue
+            val id = existing[list.name.trim()] ?: createPlaylist(list.name).also { newId ->
+                existing[list.name.trim()] = newId
+                if (list.description.isNotBlank()) updatePlaylistMetadata(newId, list.name, list.description, coverUri = null)
+            }
+            addTracksToPlaylist(id, ids)
+        }
+        val known = artistProfiles.first()
+        for (artist in backup.artists) {
+            if (artist.artistKey !in known) saveArtistProfile(artist.artistKey, artist.displayName, null, artist.bio)
+        }
+        val files = (backup.tracks.map { it.file } + backup.playlists.flatMap { it.files }).distinct()
+        files.count { matcher.find(it) != null } to files.size
+    }
 
     companion object {
         @Volatile

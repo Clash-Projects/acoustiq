@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -17,13 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clashprojects.acoustiq.dsp.DspConfig
 import com.clashprojects.acoustiq.dsp.DspPreferencesState
 import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.dsp.ReplayGainMode
@@ -46,6 +40,7 @@ import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AcoustiQSwitch
 import com.clashprojects.acoustiq.ui.components.GlassOpticsPreviewCard
 import com.clashprojects.acoustiq.ui.components.MiniEqSketch
+import com.clashprojects.acoustiq.ui.components.SegmentedPills
 import com.clashprojects.acoustiq.ui.theme.AccentPreset
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
 import com.clashprojects.acoustiq.ui.theme.wallpaperAccent
@@ -56,10 +51,6 @@ import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
-import com.clashprojects.acoustiq.updater.ReleaseInfo
-import com.clashprojects.acoustiq.updater.UpdateChannel
-import com.clashprojects.acoustiq.updater.UpdateHelpers
-import com.clashprojects.acoustiq.updater.UpdateStatus
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -77,6 +68,7 @@ fun LibrarySettingsPage(
     onClearExcludedFolders: () -> Unit = {},
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
+    onMessage: (String) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     val visibleTracks = remember(tracks, excludedFolders) {
@@ -114,12 +106,12 @@ fun LibrarySettingsPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SettingsStatTile("TRACKS", visibleTracks.size.toString(), colors.textPrimary, Modifier.weight(1f))
-            SettingsStatTile("LOSSLESS", losslessCount.toString(), colors.genuineEmerald, Modifier.weight(1f))
-            SettingsStatTile("SIZE", sizeText, colors.textPrimary, Modifier.weight(1f))
+            SettingsStatTile("Tracks", visibleTracks.size.toString(), colors.textPrimary, Modifier.weight(1f))
+            SettingsStatTile("Lossless", losslessCount.toString(), colors.genuineEmerald, Modifier.weight(1f))
+            SettingsStatTile("Size", sizeText, colors.textPrimary, Modifier.weight(1f))
         }
 
-        SettingsGroupLabel("FOLDERS")
+        SettingsGroupLabel("Folders")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -135,7 +127,7 @@ fun LibrarySettingsPage(
                     val word = if (excludedFolders.size == 1) "folder" else "folders"
                     "Hiding ${excludedFolders.size} $word."
                 },
-                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
                 color = colors.textSecondary,
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
@@ -165,43 +157,34 @@ fun LibrarySettingsPage(
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
                             text = folderName,
-                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 15.sp),
                             color = if (activeInLibrary) colors.textPrimary else colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "$shortPath · $count ${if (count == 1) "track" else "tracks"}",
-                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
                             color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Switch(
-                        checked = activeInLibrary,
-                        onCheckedChange = { onToggleExcludedFolder(dirPath) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.onAccent,
-                            checkedTrackColor = colors.accent,
-                            uncheckedThumbColor = colors.textSecondary,
-                            uncheckedTrackColor = colors.surfaceElevated,
-                        ),
-                    )
+                    AcoustiQSwitch(checked = activeInLibrary, onCheckedChange = { onToggleExcludedFolder(dirPath) })
                 }
             }
             if (realFolders.isNotEmpty()) {
                 HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             }
             SettingsLinkRow(
-                title = "Browse Storage",
+                title = "Browse storage",
                 subtitle = "Inspect device folders or import .m3u playlists",
                 titleColor = colors.accent,
                 onClick = onAddFolder,
             )
         }
 
-        SettingsGroupLabel("INDEXING")
+        SettingsGroupLabel("Indexing")
         SettingsGroupCard {
             SettingsToggleRow(
                 title = "Watch folders automatically",
@@ -209,26 +192,11 @@ fun LibrarySettingsPage(
                 checked = autoWatch,
                 onCheckedChange = onToggleAutoWatch,
             )
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            SettingsLinkRow(title = "Rescan library", onClick = onRescanLibrary)
         }
 
-        Box(
-            modifier = Modifier
-                .padding(top = 14.dp)
-                .fillMaxWidth()
-                .height(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceElevated)
-                .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp))
-                .clickable(onClick = onRescanLibrary),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "Rescan Library",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
-            )
-        }
+        BackupSettingsGroup(onMessage = onMessage)
     }
 }
 
@@ -265,7 +233,7 @@ fun AudioPlaybackSettingsPage(
     ) {
         SettingsHeaderBar(title = "Audio & Playback", showBack = showBack, onBack = onBack)
 
-        SettingsGroupLabel("SOUND")
+        SettingsGroupLabel("Sound")
         SettingsGroupCard {
             Row(
                 modifier = Modifier
@@ -293,8 +261,8 @@ fun AudioPlaybackSettingsPage(
                                 ),
                         )
                         Text(
-                            text = "Equalizer & Sound",
-                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
+                            text = "Equalizer and effects",
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 15.sp),
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -323,7 +291,7 @@ fun AudioPlaybackSettingsPage(
             }
         }
 
-        SettingsGroupLabel("LISTENING")
+        SettingsGroupLabel("Listening")
         SettingsGroupCard {
             SettingsToggleRow(
                 title = "Keep playing when closed",
@@ -364,7 +332,7 @@ fun AudioPlaybackSettingsPage(
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsLinkRow(
-                title = "Active Output",
+                title = "Active output",
                 subtitle = "Tap to inspect full signal path",
                 trailingText = activeRouteLabel,
                 onClick = onOpenSignalPath,
@@ -401,89 +369,23 @@ fun AppearanceSettingsPage(
 
         GlassOpticsPreviewCard(appearance = appearance)
 
-        SettingsGroupLabel("THEME")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(CircleShape)
-                .background(colors.surfaceElevated)
-                .border(0.5.dp, colors.hairline, CircleShape)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ThemeMode.entries.forEach { mode ->
-                val active = appearance.themeMode == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (active) colors.accent else Color.Transparent)
-                        .clickable { onSelectThemeMode(mode) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = mode.label,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) colors.onAccent else colors.textSecondary,
-                    )
-                }
-            }
-        }
+        SettingsGroupLabel("Theme")
+        SegmentedPills(
+            options = ThemeMode.entries,
+            selected = appearance.themeMode,
+            label = { it.label },
+            onSelect = onSelectThemeMode,
+        )
 
-        SettingsGroupLabel("PLAYER BACKGROUND")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(CircleShape)
-                .background(colors.surfaceElevated)
-                .border(0.5.dp, colors.hairline, CircleShape)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            PlayerBackgroundMode.entries.forEach { mode ->
-                val active = appearance.playerBackgroundMode == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (active) colors.accent else Color.Transparent)
-                        .clickable { onSelectPlayerBackgroundMode(mode) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = mode.label,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) colors.onAccent else colors.textSecondary,
-                    )
-                }
-            }
-        }
+        SettingsGroupLabel("Player Background")
+        SegmentedPills(
+            options = PlayerBackgroundMode.entries,
+            selected = appearance.playerBackgroundMode,
+            label = { it.label },
+            onSelect = onSelectPlayerBackgroundMode,
+        )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "ACCENT",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                color = colors.textSecondary.copy(alpha = 0.68f),
-            )
-            Text(
-                text = "· ${appearance.accentPreset.label}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.textSecondary,
-            )
-        }
+        SettingsGroupLabel("Accent · ${appearance.accentPreset.label}")
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -500,7 +402,7 @@ fun AppearanceSettingsPage(
             }
         }
 
-        SettingsGroupLabel("FONT")
+        SettingsGroupLabel("Font")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val fonts = AppFontOption.entries
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -513,10 +415,10 @@ fun AppearanceSettingsPage(
             }
         }
 
-        SettingsGroupLabel("DISPLAY & CHROME")
+        SettingsGroupLabel("Display")
         SettingsGroupCard {
             SettingsToggleRow(
-                title = "Liquid Glass",
+                title = "Liquid glass",
                 subtitle = if (apiSupportsGlass) {
                     "Frosted glass on dock, mini-player, and menus"
                 } else {
@@ -530,21 +432,21 @@ fun AppearanceSettingsPage(
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsToggleRow(
-                title = "Edge Blur",
+                title = "Edge blur",
                 subtitle = "Soften content scrolling behind the top bar",
                 checked = appearance.progressiveBlurEnabled,
                 onCheckedChange = onToggleProgressiveBlur,
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsToggleRow(
-                title = "Fold Bar on Scroll",
+                title = "Fold bar on scroll",
                 subtitle = "Shrink tabs beside the mini-player while scrolling",
                 checked = appearance.autoFoldDock,
                 onCheckedChange = onToggleAutoFoldDock,
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsToggleRow(
-                title = "Cover Tint",
+                title = "Cover tint",
                 subtitle = "Subtle backdrop tint matched to current artwork",
                 checked = appearance.dynamicTintEnabled,
                 onCheckedChange = onToggleDynamicTint,
@@ -578,12 +480,12 @@ internal fun SettingsToggleRow(
         ) {
             Text(
                 text = title,
-                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 15.sp),
                 color = if (enabled) colors.textPrimary else colors.textSecondary,
             )
             Text(
                 text = subtitle,
-                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
                 color = colors.textSecondary,
             )
         }
@@ -620,13 +522,13 @@ internal fun SettingsLinkRow(
         ) {
             Text(
                 text = title,
-                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 15.sp),
                 color = titleColor ?: colors.textPrimary,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
                     color = colors.textSecondary,
                 )
             }
@@ -638,7 +540,7 @@ internal fun SettingsLinkRow(
             if (!trailingText.isNullOrBlank()) {
                 Text(
                     text = trailingText,
-                    style = AcoustiQTypography.MonoTelemetry.copy(fontSize = 11.5.sp),
+                    style = AcoustiQTypography.MonoTelemetry.copy(fontSize = 12.5.sp),
                     color = colors.textSecondary,
                     maxLines = 1,
                 )
@@ -666,20 +568,18 @@ private fun SettingsStatTile(
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surface)
             .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp))
-            .padding(vertical = 9.dp, horizontal = 4.dp),
+            .padding(vertical = 13.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             text = label,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.4.sp,
-            color = colors.textSecondary.copy(alpha = 0.68f),
+            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+            color = colors.textSecondary,
         )
         Text(
             text = value,
-            style = AcoustiQTypography.MonoTelemetry.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
+            style = AcoustiQTypography.SectionTitle.copy(fontSize = 18.sp),
             color = valueColor,
             maxLines = 1,
         )

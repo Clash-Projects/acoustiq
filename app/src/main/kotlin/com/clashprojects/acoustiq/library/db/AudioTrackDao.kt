@@ -66,6 +66,20 @@ interface AudioTrackDao {
     @Query("UPDATE audio_tracks SET skip_count = skip_count + 1, last_played_at_ms = :playedAtMs WHERE id = :trackId")
     suspend fun recordSkip(trackId: Long, playedAtMs: Long)
 
+    /** Keeps the larger value of each, so restoring a backup twice changes nothing. */
+    @Query(
+        """
+        UPDATE audio_tracks
+        SET is_liked = MAX(is_liked, :liked),
+            play_count = MAX(play_count, :plays),
+            total_listened_ms = MAX(total_listened_ms, :listenedMs),
+            skip_count = MAX(skip_count, :skips),
+            last_played_at_ms = MAX(last_played_at_ms, :lastPlayedAtMs)
+        WHERE id = :trackId
+        """
+    )
+    suspend fun mergeStats(trackId: Long, liked: Boolean, plays: Int, listenedMs: Long, skips: Int, lastPlayedAtMs: Long)
+
     @Query("SELECT id FROM audio_tracks")
     suspend fun getAllIds(): List<Long>
 
