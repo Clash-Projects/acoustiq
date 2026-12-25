@@ -16,6 +16,7 @@ data class AppSettingsState(
     val updateChannel: UpdateChannel = UpdateChannel.STABLE,
     val skippedUpdateTag: String? = null,
     val excludedFolders: Set<String> = emptySet(),
+    val recentSearches: List<String> = emptyList(),
 )
 
 /**
@@ -40,6 +41,7 @@ class AppSettingsPreferences(context: Context) {
             updateChannel = channel,
             skippedUpdateTag = prefs.getString(KEY_SKIPPED_TAG, null),
             excludedFolders = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet() ?: emptySet(),
+            recentSearches = prefs.getString(KEY_RECENT_SEARCHES, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
         )
     }
 
@@ -106,6 +108,20 @@ class AppSettingsPreferences(context: Context) {
         save = { prefs.edit().remove(KEY_EXCLUDED_FOLDERS).apply() },
     )
 
+    /** Puts [query] on top of the recent searches. */
+    fun addRecentSearch(query: String) {
+        val updated = withRecentSearch(_state.value.recentSearches, query)
+        update(
+            transform = { it.copy(recentSearches = updated) },
+            save = { prefs.edit().putString(KEY_RECENT_SEARCHES, updated.joinToString("\n")).apply() },
+        )
+    }
+
+    fun clearRecentSearches() = update(
+        transform = { it.copy(recentSearches = emptyList()) },
+        save = { prefs.edit().remove(KEY_RECENT_SEARCHES).apply() },
+    )
+
     companion object {
         private const val PREFS_NAME = "acoustiq_settings"
         private const val KEY_AUTO_WATCH = "auto_watch_folders"
@@ -117,6 +133,14 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_SKIPPED_TAG = "skipped_update_tag"
         private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
+        private const val KEY_RECENT_SEARCHES = "recent_searches"
+        private const val MAX_RECENT_SEARCHES = 8
+
+        fun withRecentSearch(current: List<String>, query: String): List<String> {
+            val search = query.replace('\n', ' ').trim()
+            if (search.isEmpty()) return current
+            return (listOf(search) + current.filterNot { it.equals(search, ignoreCase = true) }).take(MAX_RECENT_SEARCHES)
+        }
 
         /** Matches exact parent folder so excluding `/Download` never hides `/Download/LastWave`. */
         fun isPathExcluded(filePath: String, excludedFolders: Set<String>): Boolean {

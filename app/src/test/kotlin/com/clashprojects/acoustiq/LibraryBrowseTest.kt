@@ -2,11 +2,13 @@ package com.clashprojects.acoustiq
 
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySearch
 import com.clashprojects.acoustiq.library.ListeningStats
 import com.clashprojects.acoustiq.library.SmartCollection
 import com.clashprojects.acoustiq.library.buildGenres
+import com.clashprojects.acoustiq.settings.AppSettingsPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,5 +67,21 @@ class LibraryBrowseTest {
         assertEquals(1_300_000L, stats.listenedMs)
         assertEquals(7, stats.plays)
         assertEquals(listOf("Émile Roux", "Halden"), stats.topArtists.map { it.item.name })
+    }
+
+    @Test
+    fun recentSearchesKeepTheNewestOnTopWithoutRepeats() {
+        assertEquals(listOf("Halden", "glass"), AppSettingsPreferences.withRecentSearch(listOf("glass", "halden"), " Halden "))
+        assertEquals(listOf("a"), AppSettingsPreferences.withRecentSearch(listOf("a"), " "))
+        assertEquals(8, AppSettingsPreferences.withRecentSearch(List(8) { "s$it" }, "new").size)
+    }
+
+    @Test
+    fun homePicksHoldStillWhilePlayCountsChange() {
+        val first = LibraryCatalog.build(tracks, null)
+        val played = tracks.map { it.copy(playCount = if (it.id == 4L) 90 else 0) }
+        val second = LibraryCatalog.build(played, first)
+        assertEquals(first.feed.quickPicks.map { it.id }, second.feed.quickPicks.map { it.id })
+        assertEquals(90, second.feed.quickPicks.first { it.id == 4L }.playCount)
     }
 }
