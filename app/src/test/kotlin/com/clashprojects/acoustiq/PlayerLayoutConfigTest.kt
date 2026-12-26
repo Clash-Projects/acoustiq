@@ -56,9 +56,9 @@ class PlayerLayoutConfigTest {
     fun moveZoneReordersAndClampsAtBounds() {
         val initial = PlayerLayoutConfig.DEFAULT_ORDER
         val moved = PlayerLayoutConfig.moveZone(initial, PlayerZone.BADGE, -1)
-        assertEquals(PlayerZone.BADGE, moved[0])
-        assertEquals(PlayerZone.TITLE, moved[1])
-        assertEquals(moved, PlayerLayoutConfig.moveZone(moved, PlayerZone.BADGE, -1))
+        assertEquals(PlayerZone.BADGE, moved[1])
+        assertEquals(PlayerZone.ACTIONS, moved[2])
+        assertEquals(initial, PlayerLayoutConfig.moveZone(initial, PlayerZone.TITLE, -1))
     }
 
     @Test
@@ -67,6 +67,17 @@ class PlayerLayoutConfigTest {
         assertEquals(PlayerLayoutConfig.DEFAULT_ORDER.size, normalized.size)
         assertEquals(PlayerZone.TRANSPORT, normalized[0])
         assertEquals(PlayerZone.TITLE, normalized[1])
+        assertEquals(PlayerZone.ACTIONS, normalized[2])
+    }
+
+    @Test
+    fun actionsCanMoveIndependentlyFromTitle() {
+        val initial = PlayerLayoutConfig.DEFAULT_ORDER
+        assertEquals(PlayerZone.TITLE, initial[0])
+        assertEquals(PlayerZone.ACTIONS, initial[1])
+        val moved = PlayerLayoutConfig.moveZoneToIndex(initial, PlayerZone.ACTIONS, 4)
+        assertEquals(PlayerZone.TITLE, moved[0])
+        assertEquals(PlayerZone.ACTIONS, moved[4])
     }
 
     @Test
@@ -85,10 +96,10 @@ class PlayerLayoutConfigTest {
     @Test
     fun moveZoneToIndexForwardAndBackward() {
         val initial = PlayerLayoutConfig.DEFAULT_ORDER
-        val down = PlayerLayoutConfig.moveZoneToIndex(initial, PlayerZone.BADGE, 4)
-        assertEquals(PlayerZone.BADGE, down[4])
-        assertEquals(PlayerZone.TRANSPORT, down[3])
-        assertEquals(PlayerZone.BOTTOM, down[5])
+        val down = PlayerLayoutConfig.moveZoneToIndex(initial, PlayerZone.BADGE, 5)
+        assertEquals(PlayerZone.BADGE, down[5])
+        assertEquals(PlayerZone.TRANSPORT, down[4])
+        assertEquals(PlayerZone.BOTTOM, down[6])
 
         val up = PlayerLayoutConfig.moveZoneToIndex(down, PlayerZone.BADGE, -5)
         assertEquals(PlayerZone.BADGE, up[0])

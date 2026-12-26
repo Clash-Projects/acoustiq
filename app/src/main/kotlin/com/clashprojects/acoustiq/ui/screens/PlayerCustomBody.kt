@@ -1,5 +1,7 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Tune
@@ -79,6 +82,14 @@ internal fun FullBleedArtworkBackdrop(
     alphaProvider: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
+    val artworkModel = remember(track.id, track.filePath, track.artworkUri) { track.toArtworkModel() }
+    var artState by remember(track.id) { mutableStateOf<Boolean?>(if (artworkModel == null) false else null) }
+    val fallbackAlpha = animateFloatAsState(
+        targetValue = if (artState == false) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "fullBleedFallbackAlpha",
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -104,11 +115,39 @@ internal fun FullBleedArtworkBackdrop(
                     )
                 },
         ) {
+            if (fallbackAlpha.value > 0.01f) {
+                // Calm full-bleed disc stage when a song has no embedded cover art.
+                val stageTint = if (isLightBg) Color(0xFF0F141C).copy(alpha = 0.07f) else Color.White.copy(alpha = 0.06f)
+                val discTint = if (isLightBg) Color(0xFF0F141C).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.26f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(stageTint)
+                        .graphicsLayer { alpha = fallbackAlpha.value },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Album,
+                        contentDescription = null,
+                        tint = discTint,
+                        modifier = Modifier
+                            .size(116.dp)
+                            .graphicsLayer {
+                                val s = artScaleProvider() * 0.96f
+                                scaleX = s
+                                scaleY = s
+                                translationY = imageTranslationYProvider()
+                            },
+                    )
+                }
+            }
             AsyncImage(
-                model = track.toArtworkModel(),
+                model = artworkModel,
                 imageLoader = imageLoader,
                 contentDescription = track.album,
                 contentScale = ContentScale.Crop,
+                onSuccess = { artState = true },
+                onError = { artState = false },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -246,12 +285,21 @@ internal fun CustomNowPlayingPortraitBody(
         }
     }
 
-    val visibleOrder = remember(config.order, config.badgePlacement, config.timeMode, config.bottomBarStyle) {
+    val hasAnyQuickAction = config.actionSlot1 != PlayerQuickAction.NONE || config.actionSlot2 != PlayerQuickAction.NONE
+    val visibleOrder = remember(
+        config.order,
+        config.badgePlacement,
+        config.timeMode,
+        config.bottomBarStyle,
+        hasAnyQuickAction,
+        showZoneEdit,
+    ) {
         config.order.filter { zone ->
             when (zone) {
                 PlayerZone.BADGE -> config.badgePlacement == PlayerBadgePlacement.ABOVE_SEEKBAR
                 PlayerZone.TIMESTAMPS -> config.timeMode != PlayerTimeMode.HIDDEN
                 PlayerZone.BOTTOM -> config.bottomBarStyle != PlayerBottomBarStyle.HIDDEN
+                PlayerZone.ACTIONS -> hasAnyQuickAction || showZoneEdit
                 else -> true
             }
         }
@@ -307,92 +355,141 @@ internal fun CustomNowPlayingPortraitBody(
     val lyricsActionsAlpha = if (hasLyrics) ((lyricsProgress - 0.25f) / 0.75f).coerceIn(0f, 1f) else 0f
 
     @Composable
+    fun renderTitleContent(mod: Modifier, centered: Boolean) {
+        val allowTitleTouch = controlsInteractive && !showLyrics
+        PlayerEditableZone(
+            zone = PlayerZone.TITLE,
+            isEditing = showZoneEdit,
+            selectedZone = selectedZone,
+            movable = true,
+            fullWidthOutline = !centered,
+            onSelect = onSelectZone,
+            onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.TITLE, it) },
+            onDragStart = handleDragStart,
+            onDragOffset = handleDragOffset,
+            onDragEnd = handleDragEnd,
+            onDragCancel = handleDragCancel,
+            modifier = mod,
+        ) {
+            TitleTextBlock(
+                current = current,
+                config = config,
+                centered = centered,
+                interactive = allowTitleTouch,
+                onOpenAlbum = { onOpenAlbum(current) },
+                onOpenArtist = { onOpenArtist(current) },
+                modifier = Modifier.padding(horizontal = if (centered) 6.dp else 2.dp, vertical = 2.dp),
+            )
+        }
+    }
+
+    @Composable
+    fun renderInlineBadge() {
+        if (config.badgePlacement == PlayerBadgePlacement.INLINE) {
+            // Sibling editable zone so tapping the inline badge selects Quality badge instead of Title.
+            PlayerEditableZone(
+                zone = PlayerZone.BADGE,
+                isEditing = showZoneEdit,
+                selectedZone = selectedZone,
+                movable = false,
+                onSelect = onSelectZone,
+                onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.BADGE, it) },
+            ) {
+                QualityBadgeView(
+                    badge = qualityBadge,
+                    track = current,
+                    isBitPerfect = isBitPerfect,
+                    style = config.badgeStyle,
+                    glassMode = glassMode,
+                    inlineCompact = true,
+                    onClick = { if (showZoneEdit) onSelectZone(PlayerZone.BADGE) else onOpenSignalPath() },
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun renderIconsContent(standalone: Boolean) {
+        QuickIconsPair(
+            slot1 = config.actionSlot1,
+            slot2 = config.actionSlot2,
+            current = current,
+            activeOutput = activeOutput,
+            repeatMode = repeatMode,
+            shuffleEnabled = shuffleEnabled,
+            glassMode = glassMode,
+            isEditing = showZoneEdit,
+            selectedZone = selectedZone,
+            spacingDp = if (standalone) 12 else 8,
+            onSelectActionsZone = { onSelectZone(PlayerZone.ACTIONS) },
+            onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.ACTIONS, it) },
+            onDragStart = handleDragStart,
+            onDragOffset = handleDragOffset,
+            onDragEnd = handleDragEnd,
+            onDragCancel = handleDragCancel,
+            onTrigger = triggerAction,
+        )
+    }
+
+    @Composable
+    fun renderTitleWithOptionalIcons(iconsFirst: Boolean) {
+        if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
+        val isCentered = config.titleAlign == PlayerTitleAlign.CENTER
+        val titleAlphaMod = Modifier.graphicsLayer { alpha = if (showZoneEdit) 1f else fadeOutForLyrics }
+        if (isCentered) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).then(titleAlphaMod),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (iconsFirst) {
+                    renderIconsContent(standalone = false)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        renderTitleContent(Modifier.weight(1f, fill = false), centered = true)
+                        renderInlineBadge()
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        renderTitleContent(Modifier.weight(1f, fill = false), centered = true)
+                        renderInlineBadge()
+                    }
+                    renderIconsContent(standalone = false)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(titleAlphaMod),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (iconsFirst) {
+                    renderIconsContent(standalone = false)
+                    renderTitleContent(Modifier.weight(1f), centered = false)
+                    renderInlineBadge()
+                } else {
+                    renderTitleContent(Modifier.weight(1f), centered = false)
+                    renderInlineBadge()
+                    renderIconsContent(standalone = false)
+                }
+            }
+        }
+    }
+
+    @Composable
     fun renderZone(zone: PlayerZone) {
         when (zone) {
             PlayerZone.TITLE -> {
                 if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
                 val isCentered = config.titleAlign == PlayerTitleAlign.CENTER
                 val titleAlphaMod = Modifier.graphicsLayer { alpha = if (showZoneEdit) 1f else fadeOutForLyrics }
-                val allowTitleTouch = controlsInteractive && !showLyrics
-                val titleContent: @Composable (Modifier) -> Unit = { mod ->
-                    PlayerEditableZone(
-                        zone = PlayerZone.TITLE,
-                        isEditing = showZoneEdit,
-                        selectedZone = selectedZone,
-                        movable = true,
-                        fullWidthOutline = !isCentered,
-                        onSelect = onSelectZone,
-                        onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.TITLE, it) },
-                        onDragStart = handleDragStart,
-                        onDragOffset = handleDragOffset,
-                        onDragEnd = handleDragEnd,
-                        onDragCancel = handleDragCancel,
-                        modifier = mod,
-                    ) {
-                        TitleTextBlock(
-                            current = current,
-                            config = config,
-                            centered = isCentered,
-                            interactive = allowTitleTouch,
-                            onOpenAlbum = { onOpenAlbum(current) },
-                            onOpenArtist = { onOpenArtist(current) },
-                            modifier = Modifier.padding(horizontal = if (isCentered) 6.dp else 2.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                val inlineBadgeContent: @Composable () -> Unit = {
-                    if (config.badgePlacement == PlayerBadgePlacement.INLINE) {
-                        // Sibling editable zone so tapping the inline badge selects Quality badge instead of Title.
-                        PlayerEditableZone(
-                            zone = PlayerZone.BADGE,
-                            isEditing = showZoneEdit,
-                            selectedZone = selectedZone,
-                            movable = false,
-                            onSelect = onSelectZone,
-                            onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.BADGE, it) },
-                        ) {
-                            QualityBadgeView(
-                                badge = qualityBadge,
-                                track = current,
-                                isBitPerfect = isBitPerfect,
-                                style = config.badgeStyle,
-                                glassMode = glassMode,
-                                inlineCompact = true,
-                                onClick = { if (showZoneEdit) onSelectZone(PlayerZone.BADGE) else onOpenSignalPath() },
-                            )
-                        }
-                    }
-                }
-                val iconsContent: @Composable () -> Unit = {
-                    QuickIconsPair(
-                        slot1 = config.actionSlot1,
-                        slot2 = config.actionSlot2,
-                        current = current,
-                        activeOutput = activeOutput,
-                        repeatMode = repeatMode,
-                        shuffleEnabled = shuffleEnabled,
-                        glassMode = glassMode,
-                        isEditing = showZoneEdit,
-                        selectedZone = selectedZone,
-                        onSelectActionsZone = { onSelectZone(PlayerZone.ACTIONS) },
-                        onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.ACTIONS, it) },
-                        onTrigger = triggerAction,
-                    )
-                }
                 if (isCentered) {
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).then(titleAlphaMod),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            titleContent(Modifier.weight(1f, fill = false))
-                            inlineBadgeContent()
-                        }
-                        iconsContent()
+                        renderTitleContent(Modifier.weight(1f, fill = false), centered = true)
+                        renderInlineBadge()
                     }
                 } else {
                     Row(
@@ -400,10 +497,21 @@ internal fun CustomNowPlayingPortraitBody(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        titleContent(Modifier.weight(1f))
-                        inlineBadgeContent()
-                        iconsContent()
+                        renderTitleContent(Modifier.weight(1f), centered = false)
+                        renderInlineBadge()
                     }
+                }
+            }
+
+            PlayerZone.ACTIONS -> {
+                if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = if (showZoneEdit) 1f else fadeOutForLyrics },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    renderIconsContent(standalone = true)
                 }
             }
 
@@ -569,7 +677,7 @@ internal fun CustomNowPlayingPortraitBody(
                 }
             }
 
-            PlayerZone.ARTWORK, PlayerZone.ACTIONS -> Unit
+            PlayerZone.ARTWORK -> Unit
         }
     }
 
@@ -849,6 +957,16 @@ internal fun CustomNowPlayingPortraitBody(
                     while (i < visibleOrder.size) {
                         val zone = visibleOrder[i]
                         val nextZone = visibleOrder.getOrNull(i + 1)
+                        if (zone == PlayerZone.TITLE && nextZone == PlayerZone.ACTIONS) {
+                            renderTitleWithOptionalIcons(iconsFirst = false)
+                            i += 2
+                            continue
+                        }
+                        if (zone == PlayerZone.ACTIONS && nextZone == PlayerZone.TITLE) {
+                            renderTitleWithOptionalIcons(iconsFirst = true)
+                            i += 2
+                            continue
+                        }
                         if (zone == PlayerZone.SEEKBAR && nextZone == PlayerZone.TIMESTAMPS) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -959,17 +1077,26 @@ private fun QuickIconsPair(
     glassMode: GlassMode,
     isEditing: Boolean,
     selectedZone: PlayerZone?,
+    spacingDp: Int = 8,
     onSelectActionsZone: () -> Unit,
     onZoneLayoutMeasured: (LayoutCoordinates) -> Unit,
+    onDragStart: (PlayerZone) -> Unit,
+    onDragOffset: (PlayerZone, Float) -> Unit,
+    onDragEnd: (PlayerZone, Float) -> Unit,
+    onDragCancel: (PlayerZone) -> Unit,
     onTrigger: (PlayerQuickAction) -> Unit,
 ) {
     PlayerEditableZone(
         zone = PlayerZone.ACTIONS,
         isEditing = isEditing,
         selectedZone = selectedZone,
-        movable = false,
+        movable = true,
         onSelect = { onSelectActionsZone() },
         onZoneLayoutMeasured = onZoneLayoutMeasured,
+        onDragStart = onDragStart,
+        onDragOffset = onDragOffset,
+        onDragEnd = onDragEnd,
+        onDragCancel = onDragCancel,
     ) {
         val slots = listOf(slot1, slot2).filter { it != PlayerQuickAction.NONE }
         if (slots.isEmpty() && isEditing) {
@@ -981,7 +1108,7 @@ private fun QuickIconsPair(
             )
         } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 slots.forEach { action ->

@@ -124,6 +124,7 @@ data class PlayerLayoutConfig(
 
         val DEFAULT_ORDER: List<PlayerZone> = listOf(
             PlayerZone.TITLE,
+            PlayerZone.ACTIONS,
             PlayerZone.BADGE,
             PlayerZone.SEEKBAR,
             PlayerZone.TIMESTAMPS,
@@ -150,6 +151,7 @@ data class PlayerLayoutConfig(
             showOutputLabel = false,
             order = listOf(
                 PlayerZone.TITLE,
+                PlayerZone.ACTIONS,
                 PlayerZone.SEEKBAR,
                 PlayerZone.TIMESTAMPS,
                 PlayerZone.TRANSPORT,
@@ -175,6 +177,7 @@ data class PlayerLayoutConfig(
             showOutputLabel = false,
             order = listOf(
                 PlayerZone.TITLE,
+                PlayerZone.ACTIONS,
                 PlayerZone.SEEKBAR,
                 PlayerZone.TIMESTAMPS,
                 PlayerZone.TRANSPORT,
@@ -261,12 +264,20 @@ data class PlayerLayoutConfig(
             PlayerQuickAction.QUEUE,
         )
 
-        /** Keeps saved order valid and complete even after future zone additions. */
+        /** Keeps saved order valid and places newly introduced ACTIONS next to TITLE for old saves. */
         fun normalizeOrder(raw: List<PlayerZone>): List<PlayerZone> {
             val allowed = DEFAULT_ORDER.toSet()
-            val unique = raw.filter { it in allowed }.distinct()
+            val unique = raw.filter { it in allowed }.distinct().toMutableList()
             val missing = DEFAULT_ORDER.filter { it !in unique }
-            return unique + missing
+            missing.forEach { zone ->
+                if (zone == PlayerZone.ACTIONS) {
+                    val titleIdx = unique.indexOf(PlayerZone.TITLE)
+                    if (titleIdx >= 0) unique.add(titleIdx + 1, zone) else unique.add(0, zone)
+                } else {
+                    unique.add(zone)
+                }
+            }
+            return unique
         }
 
         /** Lists zones currently hidden so Customize mode can offer one-tap restore without ghost rows. */
