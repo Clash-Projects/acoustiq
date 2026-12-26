@@ -25,5 +25,6 @@
 ## 4. Verification & Commit Gate
 - Every phase requires:
   1. Passing unit/build checks (`./gradlew :app:testDebugUnitTest`, `./gradlew assembleDebug`).
-  2. Real-device testing on **at least one real Android device (tablet + phone when possible)** — explicitly note anything not yet verified on a device.
-  3. Explicit **User Review & Approval** before `git commit` & `git push`.
+  2. **Cloud CI Builds (Blacksmith):** This repo runs on Blacksmith runners (`.github/workflows/build.yml`). Prefer Blacksmith CI for building test and release APKs instead of slow local builds (use Debug builds for quick test APKs, and Release/`R8` only for `nightly` or `v*` releases).
+  3. Real-device testing on **at least one real Android device (tablet + phone when possible)** — explicitly note anything not yet verified on a device.
+  4. Explicit **User Review & Approval** before `git commit` & `git push`.
