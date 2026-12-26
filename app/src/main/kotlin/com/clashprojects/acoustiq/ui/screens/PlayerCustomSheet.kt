@@ -32,6 +32,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +67,7 @@ import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -483,6 +486,40 @@ internal fun PlayerCustomInspectorSheet(
                     }
                 }
             }
+
+            SheetRowLabel("Spacing", sub)
+            SheetSliderRow(
+                label = "Row gap",
+                valueLabel = "${config.rowSpacingDp} dp",
+                value = config.rowSpacingDp.toFloat(),
+                valueRange = 4f..18f,
+                steps = 6,
+                fg = fg,
+                sub = sub,
+                accent = accent,
+                onValueChange = { raw ->
+                    val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(4, 18)
+                    if (snapped != config.rowSpacingDp) {
+                        onUpdateConfig(config.copy(rowSpacingDp = snapped).asCustom())
+                    }
+                },
+            )
+            SheetSliderRow(
+                label = "Timer gap",
+                valueLabel = "${config.seekbarTimeGapDp} dp",
+                value = config.seekbarTimeGapDp.toFloat(),
+                valueRange = 0f..14f,
+                steps = 6,
+                fg = fg,
+                sub = sub,
+                accent = accent,
+                onValueChange = { raw ->
+                    val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 14)
+                    if (snapped != config.seekbarTimeGapDp) {
+                        onUpdateConfig(config.copy(seekbarTimeGapDp = snapped).asCustom())
+                    }
+                },
+            )
         } else {
             when (selectedZone!!) {
                 PlayerZone.ARTWORK -> {
@@ -497,6 +534,79 @@ internal fun PlayerCustomInspectorSheet(
                         VisualOptionCard("Compact", config.artworkStyle == PlayerArtworkStyle.COMPACT, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
                             onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.COMPACT).asCustom())
                         }) { Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(accent.copy(alpha = 0.75f))) }
+                    }
+                    if (config.artworkStyle == PlayerArtworkStyle.FULL_BLEED) {
+                        SheetRowLabel("Fade", sub)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PlayerFullBleedFade.entries.forEach { fade ->
+                                TextChoiceChip(
+                                    label = fade.label,
+                                    active = config.fullBleedFade == fade,
+                                    fg = fg,
+                                    isLight = isLight,
+                                    border = border,
+                                    modifier = Modifier.width(92.dp),
+                                ) {
+                                    onUpdateConfig(config.copy(fullBleedFade = fade).asCustom())
+                                }
+                            }
+                        }
+                        val fadeEnabled = config.fullBleedFade != PlayerFullBleedFade.NONE
+                        SheetSliderRow(
+                            label = "Strength",
+                            valueLabel = "${(config.fullBleedFadeStrength * 100).roundToInt()}%",
+                            value = config.fullBleedFadeStrength,
+                            valueRange = 0.15f..1.0f,
+                            steps = 16,
+                            enabled = fadeEnabled,
+                            fg = fg,
+                            sub = sub,
+                            accent = accent,
+                            onValueChange = { raw ->
+                                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f)
+                                if (snapped != config.fullBleedFadeStrength) {
+                                    onUpdateConfig(config.copy(fullBleedFadeStrength = snapped).asCustom())
+                                }
+                            },
+                        )
+                    } else {
+                        SheetSliderRow(
+                            label = "Size",
+                            valueLabel = "${(config.artworkSizeScale * 100).roundToInt()}%",
+                            value = config.artworkSizeScale,
+                            valueRange = 0.80f..1.10f,
+                            steps = 5,
+                            fg = fg,
+                            sub = sub,
+                            accent = accent,
+                            onValueChange = { raw ->
+                                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.10f)
+                                if (snapped != config.artworkSizeScale) {
+                                    onUpdateConfig(config.copy(artworkSizeScale = snapped).asCustom())
+                                }
+                            },
+                        )
+                        SheetSliderRow(
+                            label = "Corners",
+                            valueLabel = "${config.artworkCornerDp} dp",
+                            value = config.artworkCornerDp.toFloat(),
+                            valueRange = 0f..36f,
+                            steps = 17,
+                            fg = fg,
+                            sub = sub,
+                            accent = accent,
+                            onValueChange = { raw ->
+                                val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 36)
+                                if (snapped != config.artworkCornerDp) {
+                                    onUpdateConfig(config.copy(artworkCornerDp = snapped).asCustom())
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -627,6 +737,23 @@ internal fun PlayerCustomInspectorSheet(
                             }
                         }
                     }
+                    SheetSliderRow(
+                        label = "Timer gap",
+                        valueLabel = "${config.seekbarTimeGapDp} dp",
+                        value = config.seekbarTimeGapDp.toFloat(),
+                        valueRange = 0f..14f,
+                        steps = 6,
+                        enabled = config.timeMode != PlayerTimeMode.HIDDEN,
+                        fg = fg,
+                        sub = sub,
+                        accent = accent,
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 14)
+                            if (snapped != config.seekbarTimeGapDp) {
+                                onUpdateConfig(config.copy(seekbarTimeGapDp = snapped).asCustom())
+                            }
+                        },
+                    )
                 }
 
                 PlayerZone.TRANSPORT -> {
@@ -863,6 +990,60 @@ private fun SheetRowLabel(text: String, color: Color) {
         style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
         color = color,
     )
+}
+
+@Composable
+private fun SheetSliderRow(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    fg: Color,
+    sub: Color,
+    accent: Color,
+    enabled: Boolean = true,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                color = sub,
+            )
+            Text(
+                text = valueLabel,
+                style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp),
+                color = fg,
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = fg.copy(alpha = 0.16f),
+                disabledThumbColor = sub,
+                disabledActiveTrackColor = sub,
+                disabledInactiveTrackColor = fg.copy(alpha = 0.10f),
+            ),
+            modifier = Modifier.height(30.dp),
+        )
+    }
 }
 
 @Composable

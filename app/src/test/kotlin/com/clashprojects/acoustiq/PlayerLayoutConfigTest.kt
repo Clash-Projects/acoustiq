@@ -3,6 +3,7 @@ package com.clashprojects.acoustiq
 import com.clashprojects.acoustiq.ui.screens.PlayerArtworkStyle
 import com.clashprojects.acoustiq.ui.screens.PlayerBadgePlacement
 import com.clashprojects.acoustiq.ui.screens.PlayerBottomBarStyle
+import com.clashprojects.acoustiq.ui.screens.PlayerFullBleedFade
 import com.clashprojects.acoustiq.ui.screens.PlayerLayoutConfig
 import com.clashprojects.acoustiq.ui.screens.PlayerLayoutPreferences
 import com.clashprojects.acoustiq.ui.screens.PlayerPlayStyle
@@ -114,6 +115,12 @@ class PlayerLayoutConfigTest {
         val custom = PlayerLayoutConfig.Poster.copy(
             playStyle = PlayerPlayStyle.OUTLINE,
             titleAlign = com.clashprojects.acoustiq.ui.screens.PlayerTitleAlign.CENTER,
+            fullBleedFade = PlayerFullBleedFade.COVER_TINT,
+            fullBleedFadeStrength = 0.80f,
+            artworkSizeScale = 0.90f,
+            artworkCornerDp = 12,
+            rowSpacingDp = 14,
+            seekbarTimeGapDp = 6,
         ).asCustom()
         val list = listOf(
             SavedPlayerPreset("id_1", "Late | Night \\ Mix", custom),
@@ -128,6 +135,33 @@ class PlayerLayoutConfigTest {
         assertEquals(PlayerLayoutConfig.MAX_SAVED_PRESETS, decoded.size)
         assertEquals("Late | Night \\ Mix", decoded[0].name)
         assertTrue(decoded[0].config.sameLayoutAs(custom))
+        assertEquals(PlayerFullBleedFade.COVER_TINT, decoded[0].config.fullBleedFade)
+        assertEquals(0.80f, decoded[0].config.fullBleedFadeStrength, 0.001f)
+        assertEquals(0.90f, decoded[0].config.artworkSizeScale, 0.001f)
+        assertEquals(12, decoded[0].config.artworkCornerDp)
+        assertEquals(14, decoded[0].config.rowSpacingDp)
+        assertEquals(6, decoded[0].config.seekbarTimeGapDp)
         assertTrue(decoded[1].config.sameLayoutAs(PlayerLayoutConfig.Studio))
+    }
+
+    @Test
+    fun legacySavedPresetDecodesWithDefaultFadeAndSpacing() {
+        val legacyLine = listOf(
+            "old_1", "Old Save", "ROUNDED", "LEFT", "true",
+            "HEART", "LYRICS", "ABOVE_SEEKBAR", "SPEC_PILL", "TICK",
+            "TOTAL", "FILLED", "THREE", "FLOATING_PILL", "true",
+            "TITLE,BADGE,SEEKBAR,TIMESTAMPS,TRANSPORT,BOTTOM",
+        ).joinToString("|")
+        val decoded = PlayerLayoutPreferences.decodeSavedPresets(legacyLine)
+        assertEquals(1, decoded.size)
+        val cfg = decoded[0].config
+        assertEquals(PlayerFullBleedFade.SOFT_DARK, cfg.fullBleedFade)
+        assertEquals(0.55f, cfg.fullBleedFadeStrength, 0.001f)
+        assertEquals(1.0f, cfg.artworkSizeScale, 0.001f)
+        assertEquals(24, cfg.artworkCornerDp)
+        assertEquals(10, cfg.rowSpacingDp)
+        assertEquals(0, cfg.seekbarTimeGapDp)
+        assertEquals(PlayerZone.TITLE, cfg.order[0])
+        assertEquals(PlayerZone.ACTIONS, cfg.order[1])
     }
 }

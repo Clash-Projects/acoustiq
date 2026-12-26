@@ -595,6 +595,9 @@ fun NowPlayingScreen(
                             track = current,
                             imageLoader = imageLoader,
                             isLightBg = isLightPlayerBg,
+                            fadeStyle = layoutConfig.fullBleedFade,
+                            fadeStrength = layoutConfig.fullBleedFadeStrength,
+                            tintColor = coverSeed ?: colors.accent,
                             // Keep the full-height dark scrim pinned; apply camera parallax only to the cover image.
                             artScaleProvider = {
                                 artScaleState.value * if (customizeMode) {

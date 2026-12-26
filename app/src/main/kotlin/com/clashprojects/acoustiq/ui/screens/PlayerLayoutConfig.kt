@@ -9,6 +9,13 @@ enum class PlayerArtworkStyle(val label: String) {
     COMPACT("Compact"),
 }
 
+enum class PlayerFullBleedFade(val label: String) {
+    SOFT_DARK("Soft dark"),
+    COVER_TINT("Cover tint"),
+    STRONG("Strong"),
+    NONE("None"),
+}
+
 enum class PlayerTitleAlign(val label: String) {
     LEFT("Left"),
     CENTER("Center"),
@@ -113,6 +120,12 @@ data class PlayerLayoutConfig(
     val transportLayout: PlayerTransportLayout = PlayerTransportLayout.THREE,
     val bottomBarStyle: PlayerBottomBarStyle = PlayerBottomBarStyle.FLOATING_PILL,
     val showOutputLabel: Boolean = true,
+    val fullBleedFade: PlayerFullBleedFade = PlayerFullBleedFade.SOFT_DARK,
+    val fullBleedFadeStrength: Float = 0.55f,
+    val artworkSizeScale: Float = 1.0f,
+    val artworkCornerDp: Int = 24,
+    val rowSpacingDp: Int = 10,
+    val seekbarTimeGapDp: Int = 0,
     val order: List<PlayerZone> = DEFAULT_ORDER,
 ) {
     fun asCustom(): PlayerLayoutConfig = copy(preset = PlayerPreset.CUSTOM)
@@ -317,6 +330,12 @@ object PlayerLayoutPreferences {
     private const val KEY_TRANSPORT = "transport"
     private const val KEY_BOTTOM_BAR = "bottom_bar"
     private const val KEY_OUTPUT_LABEL = "output_label"
+    private const val KEY_FADE_STYLE = "fade_style"
+    private const val KEY_FADE_STRENGTH = "fade_strength"
+    private const val KEY_ART_SCALE = "art_scale"
+    private const val KEY_ART_CORNER = "art_corner"
+    private const val KEY_ROW_SPACING = "row_spacing"
+    private const val KEY_TIMER_GAP = "timer_gap"
     private const val KEY_ORDER = "order"
     private const val KEY_SAVED_PRESETS = "saved_presets"
 
@@ -344,6 +363,12 @@ object PlayerLayoutPreferences {
             transportLayout = enumOr(prefs.getString(KEY_TRANSPORT, null), PlayerTransportLayout.THREE),
             bottomBarStyle = enumOr(prefs.getString(KEY_BOTTOM_BAR, null), PlayerBottomBarStyle.FLOATING_PILL),
             showOutputLabel = prefs.getBoolean(KEY_OUTPUT_LABEL, true),
+            fullBleedFade = enumOr(prefs.getString(KEY_FADE_STYLE, null), PlayerFullBleedFade.SOFT_DARK),
+            fullBleedFadeStrength = prefs.getFloat(KEY_FADE_STRENGTH, 0.55f).coerceIn(0.15f, 1.0f),
+            artworkSizeScale = prefs.getFloat(KEY_ART_SCALE, 1.0f).coerceIn(0.80f, 1.10f),
+            artworkCornerDp = prefs.getInt(KEY_ART_CORNER, 24).coerceIn(0, 36),
+            rowSpacingDp = prefs.getInt(KEY_ROW_SPACING, 10).coerceIn(4, 18),
+            seekbarTimeGapDp = prefs.getInt(KEY_TIMER_GAP, 0).coerceIn(0, 14),
             order = PlayerLayoutConfig.normalizeOrder(rawOrder),
         )
     }
@@ -365,6 +390,12 @@ object PlayerLayoutPreferences {
             .putString(KEY_TRANSPORT, config.transportLayout.name)
             .putString(KEY_BOTTOM_BAR, config.bottomBarStyle.name)
             .putBoolean(KEY_OUTPUT_LABEL, config.showOutputLabel)
+            .putString(KEY_FADE_STYLE, config.fullBleedFade.name)
+            .putFloat(KEY_FADE_STRENGTH, config.fullBleedFadeStrength.coerceIn(0.15f, 1.0f))
+            .putFloat(KEY_ART_SCALE, config.artworkSizeScale.coerceIn(0.80f, 1.10f))
+            .putInt(KEY_ART_CORNER, config.artworkCornerDp.coerceIn(0, 36))
+            .putInt(KEY_ROW_SPACING, config.rowSpacingDp.coerceIn(4, 18))
+            .putInt(KEY_TIMER_GAP, config.seekbarTimeGapDp.coerceIn(0, 14))
             .putString(KEY_ORDER, config.order.joinToString(",") { it.name })
             .apply()
     }
@@ -428,6 +459,12 @@ object PlayerLayoutPreferences {
                 c.bottomBarStyle.name,
                 c.showOutputLabel.toString(),
                 c.order.joinToString(",") { it.name },
+                c.fullBleedFade.name,
+                c.fullBleedFadeStrength.toString(),
+                c.artworkSizeScale.toString(),
+                c.artworkCornerDp.toString(),
+                c.rowSpacingDp.toString(),
+                c.seekbarTimeGapDp.toString(),
             ).joinToString("|")
         }
 
@@ -461,6 +498,12 @@ object PlayerLayoutPreferences {
                         transportLayout = enumOr(parts[12], PlayerTransportLayout.THREE),
                         bottomBarStyle = enumOr(parts[13], PlayerBottomBarStyle.FLOATING_PILL),
                         showOutputLabel = parts[14].toBooleanStrictOrNull() ?: true,
+                        fullBleedFade = enumOr(parts.getOrNull(16), PlayerFullBleedFade.SOFT_DARK),
+                        fullBleedFadeStrength = parts.getOrNull(17)?.toFloatOrNull()?.coerceIn(0.15f, 1.0f) ?: 0.55f,
+                        artworkSizeScale = parts.getOrNull(18)?.toFloatOrNull()?.coerceIn(0.80f, 1.10f) ?: 1.0f,
+                        artworkCornerDp = parts.getOrNull(19)?.toIntOrNull()?.coerceIn(0, 36) ?: 24,
+                        rowSpacingDp = parts.getOrNull(20)?.toIntOrNull()?.coerceIn(4, 18) ?: 10,
+                        seekbarTimeGapDp = parts.getOrNull(21)?.toIntOrNull()?.coerceIn(0, 14) ?: 0,
                         order = PlayerLayoutConfig.normalizeOrder(rawOrder),
                     ),
                 )

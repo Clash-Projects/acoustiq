@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -77,13 +78,16 @@ internal fun FullBleedArtworkBackdrop(
     track: AudioTrack,
     imageLoader: ImageLoader,
     isLightBg: Boolean,
+    fadeStyle: PlayerFullBleedFade = PlayerFullBleedFade.SOFT_DARK,
+    fadeStrength: Float = 0.55f,
+    tintColor: Color = Color.Black,
     artScaleProvider: () -> Float = { 1f },
     imageTranslationYProvider: () -> Float = { 0f },
     alphaProvider: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     val artworkModel = remember(track.id, track.filePath, track.artworkUri) { track.toArtworkModel() }
-    var artState by remember(track.id) { mutableStateOf<Boolean?>(if (artworkModel == null) false else null) }
+    var artState by remember(track.id) { mutableStateOf<Boolean?>(null) }
     val fallbackAlpha = animateFloatAsState(
         targetValue = if (artState == false) 1f else 0f,
         animationSpec = tween(durationMillis = 220),
@@ -159,22 +163,54 @@ internal fun FullBleedArtworkBackdrop(
             )
         }
         // Continuous full-height scrim so header icons and bottom controls stay crisp over bright covers.
-        val topScrim = if (isLightBg) Color.Black.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.38f)
-        val bottomScrim = if (isLightBg) Color.Transparent else Color.Black.copy(alpha = 0.46f)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to topScrim,
-                        0.20f to Color.Transparent,
-                        0.52f to Color.Transparent,
-                        1.0f to bottomScrim,
+        val strength = fadeStrength.coerceIn(0.15f, 1.0f)
+        val (topScrim, midScrim, bottomScrim, midStop) = when (fadeStyle) {
+            PlayerFullBleedFade.NONE -> Quad(Color.Transparent, Color.Transparent, Color.Transparent, 0.52f)
+            PlayerFullBleedFade.SOFT_DARK -> {
+                val base = (strength / 0.55f).coerceIn(0.25f, 1.6f)
+                Quad(
+                    Color.Black.copy(alpha = (if (isLightBg) 0.28f else 0.38f * base).coerceIn(0f, 0.82f)),
+                    Color.Transparent,
+                    if (isLightBg) Color.Transparent else Color.Black.copy(alpha = (0.46f * base).coerceIn(0f, 0.85f)),
+                    0.52f,
+                )
+            }
+            PlayerFullBleedFade.STRONG -> {
+                Quad(
+                    Color.Black.copy(alpha = (0.35f + 0.42f * strength).coerceIn(0f, 0.88f)),
+                    Color.Black.copy(alpha = (0.14f + 0.22f * strength).coerceIn(0f, 0.52f)),
+                    if (isLightBg) Color.Black.copy(alpha = (0.28f * strength).coerceIn(0f, 0.45f)) else Color.Black.copy(alpha = (0.50f + 0.42f * strength).coerceIn(0f, 0.94f)),
+                    0.46f,
+                )
+            }
+            PlayerFullBleedFade.COVER_TINT -> {
+                val deepTint = lerp(tintColor, Color.Black, if (isLightBg) 0.42f else 0.72f)
+                Quad(
+                    deepTint.copy(alpha = (0.26f + 0.38f * strength).coerceIn(0f, 0.78f)),
+                    Color.Transparent,
+                    if (isLightBg) Color.Transparent else deepTint.copy(alpha = (0.36f + 0.50f * strength).coerceIn(0f, 0.90f)),
+                    0.48f,
+                )
+            }
+        }
+        if (fadeStyle != PlayerFullBleedFade.NONE) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to topScrim,
+                            0.20f to Color.Transparent,
+                            midStop to midScrim,
+                            1.0f to bottomScrim,
+                        ),
                     ),
-                ),
-        )
+            )
+        }
     }
 }
+
+private data class Quad(val top: Color, val mid: Color, val bottom: Color, val midStop: Float)
 
 /**
  * Single unified portrait player for both Artwork and Lyrics (plus live Customize mode).
@@ -767,7 +803,7 @@ internal fun CustomNowPlayingPortraitBody(
                                 .graphicsLayer { alpha = artViewAlpha },
                             contentAlignment = Alignment.Center,
                         ) {
-                            val baseSize = if (isCompact) 216.dp else 312.dp
+                            val baseSize = (if (isCompact) 216.dp else 312.dp) * config.artworkSizeScale.coerceIn(0.80f, 1.10f)
                             PlayerEditableZone(
                                 zone = PlayerZone.ARTWORK,
                                 isEditing = showZoneEdit,
@@ -779,7 +815,7 @@ internal fun CustomNowPlayingPortraitBody(
                                 ArtworkHeroCard(
                                     track = current,
                                     imageLoader = imageLoader,
-                                    cornerRadius = if (isCompact) 20.dp else 24.dp,
+                                    cornerRadius = config.artworkCornerDp.coerceIn(0, 36).dp,
                                     modifier = Modifier
                                         .size(baseSize)
                                         .graphicsLayer {
@@ -903,12 +939,12 @@ internal fun CustomNowPlayingPortraitBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = controlsAlpha },
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(config.rowSpacingDp.coerceIn(4, 18).dp),
             ) {
                 if (fullscreenProgress > 0.45f) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(config.seekbarTimeGapDp.coerceIn(0, 14).dp),
                     ) {
                         CustomSeekbarRow(
                             snapshotFlow = controller.snapshot,
@@ -970,7 +1006,7 @@ internal fun CustomNowPlayingPortraitBody(
                         if (zone == PlayerZone.SEEKBAR && nextZone == PlayerZone.TIMESTAMPS) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                                verticalArrangement = Arrangement.spacedBy(config.seekbarTimeGapDp.coerceIn(0, 14).dp),
                             ) {
                                 renderZone(PlayerZone.SEEKBAR)
                                 renderZone(PlayerZone.TIMESTAMPS)
