@@ -106,6 +106,7 @@ fun SettingsScreen(
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
     onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
+    onCustomizeNowPlaying: (() -> Unit)? = null,
     onToggleAutoWatch: (Boolean) -> Unit,
     onToggleExcludedFolder: (String) -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
@@ -228,6 +229,7 @@ fun SettingsScreen(
                 onToggleAutoFoldDock = onToggleAutoFoldDock,
                 onToggleDynamicTint = onToggleDynamicTint,
                 onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
+                onCustomizeNowPlaying = onCustomizeNowPlaying,
             )
 
             SettingsPage.UPDATES -> UpdatesSettingsPage(

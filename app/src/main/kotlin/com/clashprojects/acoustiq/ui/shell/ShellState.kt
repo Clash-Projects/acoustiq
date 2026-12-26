@@ -108,6 +108,7 @@ internal class ShellState {
     var settingsInitialPage by mutableStateOf<SettingsPage?>(null)
     var showCreditsDialog by mutableStateOf(false)
     var showNowPlaying by mutableStateOf(false)
+    var openNowPlayingInCustomize by mutableStateOf(false)
     var showQueueSheet by mutableStateOf(false)
     var showAudioOutputSheet by mutableStateOf(false)
     var showDspSheet by mutableStateOf(false)

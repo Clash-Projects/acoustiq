@@ -48,6 +48,9 @@ fun TactileScrubber(
     modifier: Modifier = Modifier,
     positionProvider: (() -> Long)? = null,
     showTimestamps: Boolean = true,
+    showThumb: Boolean = true,
+    enabled: Boolean = true,
+    trackAreaHeight: Dp = 34.dp,
     idleTrackHeight: Dp = 5.dp,
     activeTrackHeight: Dp = 10.dp,
     activeTrackColor: Color? = null,
@@ -88,32 +91,37 @@ fun TactileScrubber(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
-                .pointerInput(durationMs) {
-                    if (durationMs <= 0L) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        val w = size.width.toFloat()
-                        if (w <= 0f) return@awaitEachGesture
+                .height(trackAreaHeight)
+                .then(
+                    if (enabled && durationMs > 0L) {
+                        Modifier.pointerInput(durationMs) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                val w = size.width.toFloat()
+                                if (w <= 0f) return@awaitEachGesture
 
-                        isDragging = true
-                        dragFraction = (down.position.x / w).coerceIn(0f, 1f)
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isDragging = true
+                                dragFraction = (down.position.x / w).coerceIn(0f, 1f)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
-                        val pointerId = down.id
-                        drag(pointerId) { change ->
-                            change.consume()
-                            dragFraction = (change.position.x / w).coerceIn(0f, 1f)
+                                val pointerId = down.id
+                                drag(pointerId) { change ->
+                                    change.consume()
+                                    dragFraction = (change.position.x / w).coerceIn(0f, 1f)
+                                }
+
+                                onSeek((dragFraction * durationMs).toLong().coerceIn(0L, durationMs))
+                                isDragging = false
+                            }
                         }
-
-                        onSeek((dragFraction * durationMs).toLong().coerceIn(0L, durationMs))
-                        isDragging = false
-                    }
-                },
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(trackAreaHeight)) {
                 val trackH = animatedHeight.toPx()
                 val cy = size.height / 2f
                 val trackTop = cy - (trackH / 2f)
@@ -145,15 +153,17 @@ fun TactileScrubber(
                     )
                 }
 
-                val thumbWidth = if (isDragging) 6.dp.toPx() else 4.dp.toPx()
-                val thumbHeight = if (isDragging) 20.dp.toPx() else 13.dp.toPx()
-                val thumbX = (activeWidth - thumbWidth / 2f).coerceIn(0f, size.width - thumbWidth)
-                drawRoundRect(
-                    color = resolvedThumb,
-                    topLeft = Offset(thumbX, cy - thumbHeight / 2f),
-                    size = Size(thumbWidth, thumbHeight),
-                    cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
-                )
+                if (showThumb || isDragging) {
+                    val thumbWidth = if (isDragging) 6.dp.toPx() else 4.dp.toPx()
+                    val thumbHeight = if (isDragging) 20.dp.toPx() else 13.dp.toPx()
+                    val thumbX = (activeWidth - thumbWidth / 2f).coerceIn(0f, size.width - thumbWidth)
+                    drawRoundRect(
+                        color = resolvedThumb,
+                        topLeft = Offset(thumbX, cy - thumbHeight / 2f),
+                        size = Size(thumbWidth, thumbHeight),
+                        cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
+                    )
+                }
             }
         }
 

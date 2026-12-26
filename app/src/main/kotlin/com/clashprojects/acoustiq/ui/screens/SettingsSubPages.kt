@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -21,11 +23,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -354,6 +360,7 @@ fun AppearanceSettingsPage(
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
     onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
+    onCustomizeNowPlaying: (() -> Unit)? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     val apiSupportsGlass = isLiquidGlassSupported()
@@ -384,6 +391,43 @@ fun AppearanceSettingsPage(
             label = { it.label },
             onSelect = onSelectPlayerBackgroundMode,
         )
+
+        val context = LocalContext.current
+        var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
+        val selectablePresets = remember {
+            listOf(PlayerPreset.BALANCED, PlayerPreset.POSTER, PlayerPreset.STUDIO)
+        }
+        SettingsGroupLabel(
+            if (layoutConfig.preset == PlayerPreset.CUSTOM) {
+                "Now Playing Layout · Custom"
+            } else {
+                "Now Playing Layout"
+            },
+        )
+        SegmentedPills(
+            options = selectablePresets,
+            selected = if (layoutConfig.preset == PlayerPreset.CUSTOM) {
+                PlayerPreset.BALANCED
+            } else {
+                layoutConfig.preset
+            },
+            label = { it.label },
+            onSelect = { preset ->
+                val updated = PlayerLayoutConfig.forPreset(preset)
+                layoutConfig = updated
+                PlayerLayoutPreferences.save(context, updated)
+            },
+        )
+        if (onCustomizeNowPlaying != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            SettingsGroupCard {
+                SettingsLinkRow(
+                    title = "Customize Now Playing",
+                    subtitle = "Also in the 3-dot menu inside the player",
+                    onClick = onCustomizeNowPlaying,
+                )
+            }
+        }
 
         SettingsGroupLabel("Accent · ${appearance.accentPreset.label}")
         Row(

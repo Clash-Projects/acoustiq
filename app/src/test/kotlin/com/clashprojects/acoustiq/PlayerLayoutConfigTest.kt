@@ -1,0 +1,122 @@
+package com.clashprojects.acoustiq
+
+import com.clashprojects.acoustiq.ui.screens.PlayerArtworkStyle
+import com.clashprojects.acoustiq.ui.screens.PlayerBadgePlacement
+import com.clashprojects.acoustiq.ui.screens.PlayerBottomBarStyle
+import com.clashprojects.acoustiq.ui.screens.PlayerLayoutConfig
+import com.clashprojects.acoustiq.ui.screens.PlayerLayoutPreferences
+import com.clashprojects.acoustiq.ui.screens.PlayerPlayStyle
+import com.clashprojects.acoustiq.ui.screens.PlayerPreset
+import com.clashprojects.acoustiq.ui.screens.PlayerQuickAction
+import com.clashprojects.acoustiq.ui.screens.PlayerTransportLayout
+import com.clashprojects.acoustiq.ui.screens.PlayerZone
+import com.clashprojects.acoustiq.ui.screens.SavedPlayerPreset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlayerLayoutConfigTest {
+    @Test
+    fun defaultUsesBareFilledPlayAndFloatingPill() {
+        val balanced = PlayerLayoutConfig.Balanced
+        assertEquals(PlayerPreset.BALANCED, balanced.preset)
+        assertEquals(PlayerPlayStyle.FILLED, balanced.playStyle)
+        assertEquals(PlayerBottomBarStyle.FLOATING_PILL, balanced.bottomBarStyle)
+        assertEquals(PlayerBadgePlacement.ABOVE_SEEKBAR, balanced.badgePlacement)
+    }
+
+    @Test
+    fun presetsHaveDistinctArtworkStylesAndNoDuplicateControls() {
+        val poster = PlayerLayoutConfig.Poster
+        val studio = PlayerLayoutConfig.Studio
+        assertEquals(PlayerArtworkStyle.FULL_BLEED, poster.artworkStyle)
+        assertEquals(PlayerArtworkStyle.COMPACT, studio.artworkStyle)
+        assertEquals(PlayerTransportLayout.FIVE, studio.transportLayout)
+        assertEquals(PlayerBottomBarStyle.HIDDEN, studio.bottomBarStyle)
+        assertNull(PlayerLayoutConfig.controlLocation(studio.actionSlot1, studio, ignoreSlot = 1))
+        assertNull(PlayerLayoutConfig.controlLocation(studio.actionSlot2, studio, ignoreSlot = 2))
+    }
+
+    @Test
+    fun duplicateDetectionLocksAlreadyPlacedControls() {
+        val balanced = PlayerLayoutConfig.Balanced
+        assertEquals("Bottom Bar", PlayerLayoutConfig.controlLocation(PlayerQuickAction.SHUFFLE, balanced))
+        assertEquals("Bottom Bar", PlayerLayoutConfig.controlLocation(PlayerQuickAction.REPEAT, balanced))
+        assertEquals("Bottom Bar", PlayerLayoutConfig.controlLocation(PlayerQuickAction.QUEUE, balanced))
+        assertEquals("Quick Icon 1", PlayerLayoutConfig.controlLocation(PlayerQuickAction.HEART, balanced, ignoreSlot = 2))
+        assertNull(PlayerLayoutConfig.controlLocation(PlayerQuickAction.SLEEP, balanced))
+        assertTrue(PlayerLayoutConfig.hasFiveButtonConflict(balanced))
+        assertFalse(PlayerLayoutConfig.hasFiveButtonConflict(PlayerLayoutConfig.Studio))
+    }
+
+    @Test
+    fun moveZoneReordersAndClampsAtBounds() {
+        val initial = PlayerLayoutConfig.DEFAULT_ORDER
+        val moved = PlayerLayoutConfig.moveZone(initial, PlayerZone.BADGE, -1)
+        assertEquals(PlayerZone.BADGE, moved[0])
+        assertEquals(PlayerZone.TITLE, moved[1])
+        assertEquals(moved, PlayerLayoutConfig.moveZone(moved, PlayerZone.BADGE, -1))
+    }
+
+    @Test
+    fun normalizeOrderKeepsUniqueZonesAndRestoresMissing() {
+        val normalized = PlayerLayoutConfig.normalizeOrder(listOf(PlayerZone.TRANSPORT, PlayerZone.TRANSPORT, PlayerZone.TITLE))
+        assertEquals(PlayerLayoutConfig.DEFAULT_ORDER.size, normalized.size)
+        assertEquals(PlayerZone.TRANSPORT, normalized[0])
+        assertEquals(PlayerZone.TITLE, normalized[1])
+    }
+
+    @Test
+    fun hiddenZonesAndRestoreStayConsistent() {
+        assertTrue(PlayerLayoutConfig.hiddenZones(PlayerLayoutConfig.Balanced).isEmpty())
+        val studioHidden = PlayerLayoutConfig.hiddenZones(PlayerLayoutConfig.Studio)
+        assertEquals(listOf(PlayerZone.BOTTOM), studioHidden)
+        // Studio uses 5-button transport, so restoring Bottom bar refuses to duplicate Shuffle/Repeat.
+        assertEquals(PlayerLayoutConfig.Studio, PlayerLayoutConfig.restoreZone(PlayerLayoutConfig.Studio, PlayerZone.BOTTOM))
+
+        val hiddenBadge = PlayerLayoutConfig.Balanced.copy(badgePlacement = PlayerBadgePlacement.HIDDEN)
+        assertEquals(listOf(PlayerZone.BADGE), PlayerLayoutConfig.hiddenZones(hiddenBadge))
+        assertEquals(PlayerBadgePlacement.ABOVE_SEEKBAR, PlayerLayoutConfig.restoreZone(hiddenBadge, PlayerZone.BADGE).badgePlacement)
+    }
+
+    @Test
+    fun moveZoneToIndexForwardAndBackward() {
+        val initial = PlayerLayoutConfig.DEFAULT_ORDER
+        val down = PlayerLayoutConfig.moveZoneToIndex(initial, PlayerZone.BADGE, 4)
+        assertEquals(PlayerZone.BADGE, down[4])
+        assertEquals(PlayerZone.TRANSPORT, down[3])
+        assertEquals(PlayerZone.BOTTOM, down[5])
+
+        val up = PlayerLayoutConfig.moveZoneToIndex(down, PlayerZone.BADGE, -5)
+        assertEquals(PlayerZone.BADGE, up[0])
+        assertEquals(PlayerZone.TITLE, up[1])
+
+        val end = PlayerLayoutConfig.moveZoneToIndex(up, PlayerZone.BADGE, 99)
+        assertEquals(PlayerZone.BADGE, end.last())
+    }
+
+    @Test
+    fun savedPresetsEncodeDecodeAndRespectCap() {
+        val custom = PlayerLayoutConfig.Poster.copy(
+            playStyle = PlayerPlayStyle.OUTLINE,
+            titleAlign = com.clashprojects.acoustiq.ui.screens.PlayerTitleAlign.CENTER,
+        ).asCustom()
+        val list = listOf(
+            SavedPlayerPreset("id_1", "Late | Night \\ Mix", custom),
+            SavedPlayerPreset("id_2", "Minimal", PlayerLayoutConfig.Studio.asCustom()),
+            SavedPlayerPreset("id_3", "P3", PlayerLayoutConfig.Balanced.asCustom()),
+            SavedPlayerPreset("id_4", "P4", PlayerLayoutConfig.Balanced.asCustom()),
+            SavedPlayerPreset("id_5", "P5", PlayerLayoutConfig.Balanced.asCustom()),
+            SavedPlayerPreset("id_6", "Extra", PlayerLayoutConfig.Balanced.asCustom()),
+        )
+        val encoded = PlayerLayoutPreferences.encodeSavedPresets(list)
+        val decoded = PlayerLayoutPreferences.decodeSavedPresets(encoded)
+        assertEquals(PlayerLayoutConfig.MAX_SAVED_PRESETS, decoded.size)
+        assertEquals("Late | Night \\ Mix", decoded[0].name)
+        assertTrue(decoded[0].config.sameLayoutAs(custom))
+        assertTrue(decoded[1].config.sameLayoutAs(PlayerLayoutConfig.Studio))
+    }
+}

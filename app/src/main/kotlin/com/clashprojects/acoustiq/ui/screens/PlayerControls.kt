@@ -283,6 +283,7 @@ internal fun TransportAndScrubberSection(
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    playStyle: PlayerPlayStyle = PlayerPlayStyle.FILLED,
 ) {
     val badgeShape = RoundedCornerShape(8.dp)
     val badgeAlpha = (1f - lyricsActionsProgress * 1.6f).coerceIn(0f, 1f)
@@ -408,9 +409,14 @@ internal fun TransportAndScrubberSection(
             PlayPauseButton(
                 isPlaying = isPlaying,
                 onClick = onTogglePlayPause,
-                width = 88.dp,
-                height = 64.dp,
-                iconSize = 35.dp,
+                width = if (playStyle == PlayerPlayStyle.BOX) 84.dp else 64.dp,
+                height = if (playStyle == PlayerPlayStyle.BOX) 58.dp else 60.dp,
+                iconSize = when (playStyle) {
+                    PlayerPlayStyle.FILLED, PlayerPlayStyle.OUTLINE -> 40.dp
+                    else -> 32.dp
+                },
+                playStyle = playStyle,
+                glassMode = glassMode,
             )
             SkipButton(AcoustiQIcons.SkipNext, "Next", onNext, buttonSize = 58.dp, iconSize = 37.dp)
         }
@@ -452,28 +458,49 @@ internal fun PlayPauseButton(
     height: Dp,
     iconSize: Dp,
     enabled: Boolean = true,
+    playStyle: PlayerPlayStyle = PlayerPlayStyle.FILLED,
+    glassMode: GlassMode = GlassMode.OPTICAL,
 ) {
     val isLight = LocalPlayerIsLightBg.current
     val interaction = remember { MutableInteractionSource() }
-    // Rounder at rest, squarer while playing.
-    val corner by animateDpAsState(
-        targetValue = if (isPlaying) height * 0.36f else height * 0.5f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 380f),
-        label = "playCorner",
-    )
-    val shape = RoundedCornerShape(corner)
+    val fg = if (isLight) Color(0xFF0F141C) else Color.White
+    val onFg = if (isLight) Color.White else Color(0xFF101114)
+    val boxShape = RoundedCornerShape(18.dp)
+    val containerModifier = when (playStyle) {
+        PlayerPlayStyle.FILLED -> Modifier
+        PlayerPlayStyle.OUTLINE -> Modifier
+            .clip(CircleShape)
+            .border(1.5.dp, fg.copy(alpha = 0.85f), CircleShape)
+        PlayerPlayStyle.CIRCLE -> Modifier
+            .shadow(
+                elevation = 10.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isLight) 0.14f else 0.24f),
+                spotColor = Color.Black.copy(alpha = if (isLight) 0.18f else 0.28f),
+            )
+            .clip(CircleShape)
+            .background(fg)
+        // Use a crisp fixed rounded rectangle without heavy stacked shadows so edges stay clean.
+        PlayerPlayStyle.BOX -> Modifier
+            .playerGlassSurface(
+                shape = boxShape,
+                glassMode = glassMode,
+                tintColor = if (isLight) Color(0xFF0F141C).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f),
+                flatColor = if (isLight) Color(0xFF0F141C).copy(alpha = 0.09f) else Color(0xFF1A1B20).copy(alpha = 0.86f),
+                borderColor = if (isLight) Color(0xFF0F141C).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.18f),
+            )
+            .clip(boxShape)
+    }
+    val iconTint = when (playStyle) {
+        PlayerPlayStyle.CIRCLE -> onFg
+        PlayerPlayStyle.FILLED, PlayerPlayStyle.OUTLINE, PlayerPlayStyle.BOX -> fg
+    }
+    val opticalShiftDp = if (playStyle == PlayerPlayStyle.FILLED) 0.dp else 1.5.dp
     Box(
         modifier = Modifier
             .size(width = width, height = height)
-            .pressScale(interaction, pressedScale = 0.92f)
-            .shadow(
-                elevation = 14.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.30f),
-                spotColor = Color.Black.copy(alpha = if (isLight) 0.22f else 0.36f),
-            )
-            .clip(shape)
-            .background(if (isLight) Color(0xFF0F141C) else Color.White)
+            .pressScale(interaction, pressedScale = 0.90f)
+            .then(containerModifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -494,8 +521,13 @@ internal fun PlayPauseButton(
             Icon(
                 imageVector = if (playing) AcoustiQIcons.Pause else AcoustiQIcons.Play,
                 contentDescription = if (playing) "Pause" else "Play",
-                tint = if (isLight) Color.White else Color(0xFF101114),
-                modifier = Modifier.size(iconSize),
+                tint = iconTint,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        // Nudge play triangle slightly right to match its optical center inside containers.
+                        translationX = if (playing) 0f else opticalShiftDp.toPx()
+                    },
             )
         }
     }
@@ -523,6 +555,7 @@ internal fun BalancedPlayerFooter(
     onOpenAudioOutput: () -> Unit,
     onOpenQueueSheet: (() -> Unit)?,
     onCycleRepeat: () -> Unit,
+    showCaption: Boolean = true,
 ) {
     val outputIcon = remember(activeOutput.route, activeOutput.label) {
         outputIconFor(activeOutput)
@@ -697,14 +730,16 @@ internal fun BalancedPlayerFooter(
         }
 
         // Plain centered device label beneath center output selector (no border, no pill)
-        Text(
-            text = outputCaption,
-            style = AcoustiQTypography.PlayerSpec,
-            color = OverArtMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
+        if (showCaption) {
+            Text(
+                text = outputCaption,
+                style = AcoustiQTypography.PlayerSpec,
+                color = OverArtMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -755,7 +790,7 @@ internal fun resolvePlayerQualityBadge(
     }
 }
 
-private fun outputIconFor(activeOutput: ActiveAudioOutput): ImageVector {
+internal fun outputIconFor(activeOutput: ActiveAudioOutput): ImageVector {
     val label = activeOutput.label.lowercase(Locale.US)
     return when (activeOutput.route) {
         OutputRoute.USB_DIRECT -> AcoustiQIcons.OutputUsbDac
