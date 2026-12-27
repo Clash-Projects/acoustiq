@@ -532,7 +532,7 @@ internal fun CustomNowPlayingPortraitBody(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (iconsFirst || isRight) {
+                if (iconsFirst) {
                     renderIconsContent(standalone = false)
                     Spacer(modifier = Modifier.width(10.dp))
                     Row(
@@ -554,8 +554,13 @@ internal fun CustomNowPlayingPortraitBody(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
-                        renderInlineBadge()
+                        if (isRight) {
+                            renderInlineBadge()
+                            renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
+                        } else {
+                            renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
+                            renderInlineBadge()
+                        }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     renderIconsContent(standalone = false)
@@ -830,6 +835,7 @@ internal fun CustomNowPlayingPortraitBody(
                         activeOutput = activeOutput,
                         outputCaption = routeCaption,
                         showOutputLabel = config.showOutputLabel,
+                        outputLabelAbove = config.outputLabelAbove,
                         shuffleEnabled = shuffleEnabled,
                         repeatMode = repeatMode,
                         glassMode = glassMode,

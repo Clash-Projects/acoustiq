@@ -557,6 +557,7 @@ internal fun CustomBottomBar(
     activeOutput: ActiveAudioOutput,
     outputCaption: String,
     showOutputLabel: Boolean,
+    outputLabelAbove: Boolean = false,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
     glassMode: GlassMode,
@@ -576,6 +577,7 @@ internal fun CustomBottomBar(
             repeatMode = repeatMode,
             glassMode = glassMode,
             showCaption = showOutputLabel,
+            captionAbove = outputLabelAbove,
             onToggleShuffle = onToggleShuffle,
             onOpenAudioOutput = onOpenAudioOutput,
             onOpenQueueSheet = onOpenQueueSheet,
@@ -597,6 +599,16 @@ internal fun CustomBottomBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (showOutputLabel && outputLabelAbove) {
+            Text(
+                text = outputCaption,
+                style = AcoustiQTypography.PlayerSpec,
+                color = OverArtMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (style == PlayerBottomBarStyle.BARE) {
             Row(
                 modifier = Modifier
@@ -738,7 +750,7 @@ internal fun CustomBottomBar(
             }
         }
 
-        if (showOutputLabel) {
+        if (showOutputLabel && !outputLabelAbove) {
             Text(
                 text = outputCaption,
                 style = AcoustiQTypography.PlayerSpec,

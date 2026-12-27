@@ -125,6 +125,7 @@ class PlayerLayoutConfigTest {
             badgeAlign = PlayerZoneAlign.LEFT,
             actionsAlign = PlayerZoneAlign.RIGHT,
             actionsWithTitle = false,
+            outputLabelAbove = true,
         ).asCustom()
         val list = listOf(
             SavedPlayerPreset("id_1", "Late | Night \\ Mix", custom),
@@ -148,6 +149,7 @@ class PlayerLayoutConfigTest {
         assertEquals(PlayerZoneAlign.LEFT, decoded[0].config.badgeAlign)
         assertEquals(PlayerZoneAlign.RIGHT, decoded[0].config.actionsAlign)
         assertFalse(decoded[0].config.actionsWithTitle)
+        assertTrue(decoded[0].config.outputLabelAbove)
         assertTrue(decoded[1].config.sameLayoutAs(PlayerLayoutConfig.Studio))
     }
 
@@ -171,6 +173,7 @@ class PlayerLayoutConfigTest {
         assertEquals(PlayerZoneAlign.CENTER, cfg.badgeAlign)
         assertEquals(PlayerZoneAlign.CENTER, cfg.actionsAlign)
         assertTrue(cfg.actionsWithTitle)
+        assertFalse(cfg.outputLabelAbove)
         assertEquals(PlayerZone.TITLE, cfg.order[0])
         assertEquals(PlayerZone.ACTIONS, cfg.order[1])
     }

@@ -127,6 +127,7 @@ data class PlayerLayoutConfig(
     val transportLayout: PlayerTransportLayout = PlayerTransportLayout.THREE,
     val bottomBarStyle: PlayerBottomBarStyle = PlayerBottomBarStyle.FLOATING_PILL,
     val showOutputLabel: Boolean = true,
+    val outputLabelAbove: Boolean = false,
     val fullBleedFade: PlayerFullBleedFade = PlayerFullBleedFade.SOFT_DARK,
     val fullBleedFadeStrength: Float = 0.55f,
     val artworkSizeScale: Float = 1.0f,
@@ -340,6 +341,7 @@ object PlayerLayoutPreferences {
     private const val KEY_TRANSPORT = "transport"
     private const val KEY_BOTTOM_BAR = "bottom_bar"
     private const val KEY_OUTPUT_LABEL = "output_label"
+    private const val KEY_OUTPUT_LABEL_ABOVE = "output_label_above"
     private const val KEY_FADE_STYLE = "fade_style"
     private const val KEY_FADE_STRENGTH = "fade_strength"
     private const val KEY_ART_SCALE = "art_scale"
@@ -376,6 +378,7 @@ object PlayerLayoutPreferences {
             transportLayout = enumOr(prefs.getString(KEY_TRANSPORT, null), PlayerTransportLayout.THREE),
             bottomBarStyle = enumOr(prefs.getString(KEY_BOTTOM_BAR, null), PlayerBottomBarStyle.FLOATING_PILL),
             showOutputLabel = prefs.getBoolean(KEY_OUTPUT_LABEL, true),
+            outputLabelAbove = prefs.getBoolean(KEY_OUTPUT_LABEL_ABOVE, false),
             fullBleedFade = enumOr(prefs.getString(KEY_FADE_STYLE, null), PlayerFullBleedFade.SOFT_DARK),
             fullBleedFadeStrength = prefs.getFloat(KEY_FADE_STRENGTH, 0.55f).coerceIn(0.15f, 1.0f),
             artworkSizeScale = prefs.getFloat(KEY_ART_SCALE, 1.0f).coerceIn(0.80f, 1.10f),
@@ -406,6 +409,7 @@ object PlayerLayoutPreferences {
             .putString(KEY_TRANSPORT, config.transportLayout.name)
             .putString(KEY_BOTTOM_BAR, config.bottomBarStyle.name)
             .putBoolean(KEY_OUTPUT_LABEL, config.showOutputLabel)
+            .putBoolean(KEY_OUTPUT_LABEL_ABOVE, config.outputLabelAbove)
             .putString(KEY_FADE_STYLE, config.fullBleedFade.name)
             .putFloat(KEY_FADE_STRENGTH, config.fullBleedFadeStrength.coerceIn(0.15f, 1.0f))
             .putFloat(KEY_ART_SCALE, config.artworkSizeScale.coerceIn(0.80f, 1.10f))
@@ -487,6 +491,7 @@ object PlayerLayoutPreferences {
                 c.badgeAlign.name,
                 c.actionsAlign.name,
                 c.actionsWithTitle.toString(),
+                c.outputLabelAbove.toString(),
             ).joinToString("|")
         }
 
@@ -529,6 +534,7 @@ object PlayerLayoutPreferences {
                         badgeAlign = enumOr(parts.getOrNull(22), PlayerZoneAlign.CENTER),
                         actionsAlign = enumOr(parts.getOrNull(23), PlayerZoneAlign.CENTER),
                         actionsWithTitle = parts.getOrNull(24)?.toBooleanStrictOrNull() ?: true,
+                        outputLabelAbove = parts.getOrNull(25)?.toBooleanStrictOrNull() ?: false,
                         order = PlayerLayoutConfig.normalizeOrder(rawOrder),
                     ),
                 )

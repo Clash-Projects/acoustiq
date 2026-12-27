@@ -550,7 +550,7 @@ internal fun PlayerCustomInspectorSheet(
                 },
             )
             SheetSliderRow(
-                label = "Timer gap",
+                label = "Seekbar gap",
                 valueLabel = "${config.seekbarTimeGapDp} dp",
                 value = config.seekbarTimeGapDp.toFloat(),
                 valueRange = 0f..14f,
@@ -778,15 +778,16 @@ internal fun PlayerCustomInspectorSheet(
                         }
                     }
                     if (isWithTitle) {
-                        SheetRowLabel("Side", sub)
+                        val isTitleCentered = config.titleAlign == PlayerTitleAlign.CENTER
+                        SheetRowLabel(if (isTitleCentered) "Placement" else "Side", sub)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            TextChoiceChip("Left", iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
+                            TextChoiceChip(if (isTitleCentered) "Above" else "Left", iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
                                 val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
                                 val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
                                 without.add(tIdx, PlayerZone.ACTIONS)
                                 onUpdateConfig(config.copy(order = without, actionsWithTitle = true).asCustom())
                             }
-                            TextChoiceChip("Right", !iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
+                            TextChoiceChip(if (isTitleCentered) "Below" else "Right", !iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
                                 val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
                                 val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
                                 without.add((tIdx + 1).coerceAtMost(without.size), PlayerZone.ACTIONS)
@@ -919,7 +920,7 @@ internal fun PlayerCustomInspectorSheet(
                         }
                     }
                     SheetSliderRow(
-                        label = "Timer gap",
+                        label = "Seekbar gap",
                         valueLabel = "${config.seekbarTimeGapDp} dp",
                         value = config.seekbarTimeGapDp.toFloat(),
                         valueRange = 0f..14f,
@@ -1072,6 +1073,17 @@ internal fun PlayerCustomInspectorSheet(
                                     },
                                     enabled = !isHidden,
                                 )
+                            }
+                        }
+                    }
+                    if (config.showOutputLabel && !isHidden) {
+                        SheetRowLabel("Output position", sub)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            TextChoiceChip("Above", config.outputLabelAbove, fg, isLight, border, Modifier.weight(1f)) {
+                                onUpdateConfig(config.copy(outputLabelAbove = true).asCustom())
+                            }
+                            TextChoiceChip("Below", !config.outputLabelAbove, fg, isLight, border, Modifier.weight(1f)) {
+                                onUpdateConfig(config.copy(outputLabelAbove = false).asCustom())
                             }
                         }
                     }

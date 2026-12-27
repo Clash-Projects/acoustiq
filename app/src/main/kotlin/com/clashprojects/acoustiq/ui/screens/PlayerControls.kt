@@ -556,6 +556,7 @@ internal fun BalancedPlayerFooter(
     onOpenQueueSheet: (() -> Unit)?,
     onCycleRepeat: () -> Unit,
     showCaption: Boolean = true,
+    captionAbove: Boolean = false,
 ) {
     val outputIcon = remember(activeOutput.route, activeOutput.label) {
         outputIconFor(activeOutput)
@@ -597,6 +598,15 @@ internal fun BalancedPlayerFooter(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (showCaption && captionAbove) {
+            Text(
+                text = outputCaption,
+                style = AcoustiQTypography.PlayerSpec,
+                color = OverArtMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -730,7 +740,7 @@ internal fun BalancedPlayerFooter(
         }
 
         // Plain centered device label beneath center output selector (no border, no pill)
-        if (showCaption) {
+        if (showCaption && !captionAbove) {
             Text(
                 text = outputCaption,
                 style = AcoustiQTypography.PlayerSpec,
