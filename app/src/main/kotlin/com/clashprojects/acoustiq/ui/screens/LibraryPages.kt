@@ -1,5 +1,6 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -216,19 +219,23 @@ fun AlbumsPage(
                     Box {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .width(46.dp)
+                                .height(34.dp)
                                 .clip(CircleShape)
                                 .background(colors.surface)
                                 .border(0.5.dp, colors.hairline, CircleShape)
                                 .clickable { showGridMenu = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            AlbumGridSketch(columns = columns.coerceAtMost(3), color = colors.textPrimary)
+                            AlbumGridSketch(columns = columns, color = colors.textPrimary, compact = true)
                         }
                         DropdownMenu(
                             expanded = showGridMenu,
                             onDismissRequest = { showGridMenu = false },
-                            containerColor = colors.surface,
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = colors.surfaceElevated,
+                            shadowElevation = 10.dp,
+                            border = BorderStroke(0.75.dp, colors.hairline),
                         ) {
                             gridChoices.forEach { count ->
                                 val active = count == columns
@@ -238,10 +245,15 @@ fun AlbumsPage(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            AlbumGridSketch(
-                                                columns = count,
-                                                color = if (active) colors.accent else colors.textSecondary,
-                                            )
+                                            Box(
+                                                modifier = Modifier.width(40.dp),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                AlbumGridSketch(
+                                                    columns = count,
+                                                    color = if (active) colors.accent else colors.textSecondary,
+                                                )
+                                            }
                                             Text(
                                                 text = "$count columns",
                                                 style = AcoustiQTypography.RowSubtitle,

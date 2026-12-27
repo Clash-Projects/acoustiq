@@ -960,26 +960,38 @@ internal fun AlbumGridSketch(
     columns: Int,
     color: Color,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
-    val cellWidth = when {
-        columns >= 5 -> 5.dp
-        columns == 4 -> 6.dp
-        columns == 3 -> 8.dp
-        else -> 11.dp
+    val gap = if (compact) 2.dp else 3.dp
+    val cellHeight = if (compact) 6.dp else 7.dp
+    val cellWidth = if (compact) {
+        when {
+            columns >= 5 -> 4.dp
+            columns == 4 -> 5.dp
+            columns == 3 -> 6.5.dp
+            else -> 9.dp
+        }
+    } else {
+        when {
+            columns >= 5 -> 5.dp
+            columns == 4 -> 6.dp
+            columns == 3 -> 8.dp
+            else -> 11.dp
+        }
     }
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         repeat(2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 repeat(columns.coerceIn(2, 5)) {
                     Box(
                         modifier = Modifier
                             .width(cellWidth)
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .height(cellHeight)
+                            .clip(RoundedCornerShape(if (compact) 1.5.dp else 2.dp))
                             .background(color),
                     )
                 }
