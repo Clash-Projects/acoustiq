@@ -19,6 +19,13 @@ enum class PlayerFullBleedFade(val label: String) {
 enum class PlayerTitleAlign(val label: String) {
     LEFT("Left"),
     CENTER("Center"),
+    RIGHT("Right"),
+}
+
+enum class PlayerZoneAlign(val label: String) {
+    LEFT("Left"),
+    CENTER("Center"),
+    RIGHT("Right"),
 }
 
 enum class PlayerQuickAction(val label: String) {
@@ -126,6 +133,8 @@ data class PlayerLayoutConfig(
     val artworkCornerDp: Int = 24,
     val rowSpacingDp: Int = 10,
     val seekbarTimeGapDp: Int = 0,
+    val badgeAlign: PlayerZoneAlign = PlayerZoneAlign.CENTER,
+    val actionsAlign: PlayerZoneAlign = PlayerZoneAlign.CENTER,
     val order: List<PlayerZone> = DEFAULT_ORDER,
 ) {
     fun asCustom(): PlayerLayoutConfig = copy(preset = PlayerPreset.CUSTOM)
@@ -336,6 +345,8 @@ object PlayerLayoutPreferences {
     private const val KEY_ART_CORNER = "art_corner"
     private const val KEY_ROW_SPACING = "row_spacing"
     private const val KEY_TIMER_GAP = "timer_gap"
+    private const val KEY_BADGE_ALIGN = "badge_align"
+    private const val KEY_ACTIONS_ALIGN = "actions_align"
     private const val KEY_ORDER = "order"
     private const val KEY_SAVED_PRESETS = "saved_presets"
 
@@ -369,6 +380,8 @@ object PlayerLayoutPreferences {
             artworkCornerDp = prefs.getInt(KEY_ART_CORNER, 24).coerceIn(0, 36),
             rowSpacingDp = prefs.getInt(KEY_ROW_SPACING, 10).coerceIn(4, 18),
             seekbarTimeGapDp = prefs.getInt(KEY_TIMER_GAP, 0).coerceIn(0, 14),
+            badgeAlign = enumOr(prefs.getString(KEY_BADGE_ALIGN, null), PlayerZoneAlign.CENTER),
+            actionsAlign = enumOr(prefs.getString(KEY_ACTIONS_ALIGN, null), PlayerZoneAlign.CENTER),
             order = PlayerLayoutConfig.normalizeOrder(rawOrder),
         )
     }
@@ -396,6 +409,8 @@ object PlayerLayoutPreferences {
             .putInt(KEY_ART_CORNER, config.artworkCornerDp.coerceIn(0, 36))
             .putInt(KEY_ROW_SPACING, config.rowSpacingDp.coerceIn(4, 18))
             .putInt(KEY_TIMER_GAP, config.seekbarTimeGapDp.coerceIn(0, 14))
+            .putString(KEY_BADGE_ALIGN, config.badgeAlign.name)
+            .putString(KEY_ACTIONS_ALIGN, config.actionsAlign.name)
             .putString(KEY_ORDER, config.order.joinToString(",") { it.name })
             .apply()
     }
@@ -465,6 +480,8 @@ object PlayerLayoutPreferences {
                 c.artworkCornerDp.toString(),
                 c.rowSpacingDp.toString(),
                 c.seekbarTimeGapDp.toString(),
+                c.badgeAlign.name,
+                c.actionsAlign.name,
             ).joinToString("|")
         }
 
@@ -504,6 +521,8 @@ object PlayerLayoutPreferences {
                         artworkCornerDp = parts.getOrNull(19)?.toIntOrNull()?.coerceIn(0, 36) ?: 24,
                         rowSpacingDp = parts.getOrNull(20)?.toIntOrNull()?.coerceIn(4, 18) ?: 10,
                         seekbarTimeGapDp = parts.getOrNull(21)?.toIntOrNull()?.coerceIn(0, 14) ?: 0,
+                        badgeAlign = enumOr(parts.getOrNull(22), PlayerZoneAlign.CENTER),
+                        actionsAlign = enumOr(parts.getOrNull(23), PlayerZoneAlign.CENTER),
                         order = PlayerLayoutConfig.normalizeOrder(rawOrder),
                     ),
                 )

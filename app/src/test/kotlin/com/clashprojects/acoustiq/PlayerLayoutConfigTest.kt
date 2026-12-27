@@ -11,6 +11,7 @@ import com.clashprojects.acoustiq.ui.screens.PlayerPreset
 import com.clashprojects.acoustiq.ui.screens.PlayerQuickAction
 import com.clashprojects.acoustiq.ui.screens.PlayerTransportLayout
 import com.clashprojects.acoustiq.ui.screens.PlayerZone
+import com.clashprojects.acoustiq.ui.screens.PlayerZoneAlign
 import com.clashprojects.acoustiq.ui.screens.SavedPlayerPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -121,6 +122,8 @@ class PlayerLayoutConfigTest {
             artworkCornerDp = 12,
             rowSpacingDp = 14,
             seekbarTimeGapDp = 6,
+            badgeAlign = PlayerZoneAlign.LEFT,
+            actionsAlign = PlayerZoneAlign.RIGHT,
         ).asCustom()
         val list = listOf(
             SavedPlayerPreset("id_1", "Late | Night \\ Mix", custom),
@@ -141,6 +144,8 @@ class PlayerLayoutConfigTest {
         assertEquals(12, decoded[0].config.artworkCornerDp)
         assertEquals(14, decoded[0].config.rowSpacingDp)
         assertEquals(6, decoded[0].config.seekbarTimeGapDp)
+        assertEquals(PlayerZoneAlign.LEFT, decoded[0].config.badgeAlign)
+        assertEquals(PlayerZoneAlign.RIGHT, decoded[0].config.actionsAlign)
         assertTrue(decoded[1].config.sameLayoutAs(PlayerLayoutConfig.Studio))
     }
 
@@ -161,6 +166,8 @@ class PlayerLayoutConfigTest {
         assertEquals(24, cfg.artworkCornerDp)
         assertEquals(10, cfg.rowSpacingDp)
         assertEquals(0, cfg.seekbarTimeGapDp)
+        assertEquals(PlayerZoneAlign.CENTER, cfg.badgeAlign)
+        assertEquals(PlayerZoneAlign.CENTER, cfg.actionsAlign)
         assertEquals(PlayerZone.TITLE, cfg.order[0])
         assertEquals(PlayerZone.ACTIONS, cfg.order[1])
     }

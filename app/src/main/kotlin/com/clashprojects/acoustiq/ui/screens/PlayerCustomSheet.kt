@@ -738,11 +738,10 @@ internal fun PlayerCustomInspectorSheet(
                 PlayerZone.TITLE -> {
                     SheetRowLabel("Alignment", sub)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        TextChoiceChip("Left", config.titleAlign == PlayerTitleAlign.LEFT, fg, isLight, border, Modifier.weight(1f)) {
-                            onUpdateConfig(config.copy(titleAlign = PlayerTitleAlign.LEFT).asCustom())
-                        }
-                        TextChoiceChip("Center", config.titleAlign == PlayerTitleAlign.CENTER, fg, isLight, border, Modifier.weight(1f)) {
-                            onUpdateConfig(config.copy(titleAlign = PlayerTitleAlign.CENTER).asCustom())
+                        PlayerTitleAlign.entries.forEach { align ->
+                            TextChoiceChip(align.label, config.titleAlign == align, fg, isLight, border, Modifier.weight(1f)) {
+                                onUpdateConfig(config.copy(titleAlign = align).asCustom())
+                            }
                         }
                     }
                     SheetRowLabel("Subtitle", sub)
@@ -757,6 +756,19 @@ internal fun PlayerCustomInspectorSheet(
                 }
 
                 PlayerZone.ACTIONS -> {
+                    val titleIdx = config.order.indexOf(PlayerZone.TITLE)
+                    val actionsIdx = config.order.indexOf(PlayerZone.ACTIONS)
+                    val isStandalone = titleIdx < 0 || actionsIdx < 0 || kotlin.math.abs(titleIdx - actionsIdx) > 1
+                    if (isStandalone) {
+                        SheetRowLabel("Alignment", sub)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            PlayerZoneAlign.entries.forEach { align ->
+                                TextChoiceChip(align.label, config.actionsAlign == align, fg, isLight, border, Modifier.weight(1f)) {
+                                    onUpdateConfig(config.copy(actionsAlign = align).asCustom())
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         TextChoiceChip("Slot 1 · ${config.actionSlot1.label}", iconSlot == 1, fg, isLight, border, Modifier.weight(1f)) { iconSlot = 1 }
                         TextChoiceChip("Slot 2 · ${config.actionSlot2.label}", iconSlot == 2, fg, isLight, border, Modifier.weight(1f)) { iconSlot = 2 }
@@ -833,6 +845,16 @@ internal fun PlayerCustomInspectorSheet(
                         PlayerBadgePlacement.entries.forEach { place ->
                             TextChoiceChip(place.label, config.badgePlacement == place, fg, isLight, border, Modifier.weight(1f)) {
                                 onUpdateConfig(config.copy(badgePlacement = place).asCustom())
+                            }
+                        }
+                    }
+                    if (config.badgePlacement == PlayerBadgePlacement.ABOVE_SEEKBAR) {
+                        SheetRowLabel("Alignment", sub)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            PlayerZoneAlign.entries.forEach { align ->
+                                TextChoiceChip(align.label, config.badgeAlign == align, fg, isLight, border, Modifier.weight(1f)) {
+                                    onUpdateConfig(config.copy(badgeAlign = align).asCustom())
+                                }
                             }
                         }
                     }

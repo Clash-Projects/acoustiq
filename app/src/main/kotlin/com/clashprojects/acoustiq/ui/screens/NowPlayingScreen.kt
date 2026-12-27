@@ -904,13 +904,7 @@ fun NowPlayingScreen(
                                 bodyWindowTop = top
                             },
                             onZoneRectMeasured = { zone, rect -> zoneRects[zone] = rect },
-                            onMoveZoneToIndex = { zone, targetIndex ->
-                                updateLayout(
-                                    layoutConfig.copy(
-                                        order = PlayerLayoutConfig.moveZoneToIndex(layoutConfig.order, zone, targetIndex),
-                                    ).asCustom(),
-                                )
-                            },
+                            onUpdateLayout = { updated -> updateLayout(updated) },
                             onOpenAlbum = onOpenAlbum,
                             onOpenArtist = onOpenArtist,
                             onFlipLyrics = {
