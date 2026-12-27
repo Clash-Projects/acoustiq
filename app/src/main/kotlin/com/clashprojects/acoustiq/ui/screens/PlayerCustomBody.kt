@@ -495,7 +495,6 @@ internal fun CustomNowPlayingPortraitBody(
     }
 
     @Composable
-    @Composable
     fun renderZone(zone: PlayerZone) {
         CustomNowPlayingZone(
             zone = zone,

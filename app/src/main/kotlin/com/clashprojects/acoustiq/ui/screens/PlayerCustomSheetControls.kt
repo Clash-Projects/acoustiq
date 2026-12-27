@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +73,7 @@ internal fun PlayerCustomZoneEditor(
     onFadeDraggingChange: (Boolean) -> Unit,
     onTriggerFadePeek: () -> Unit,
     onReject: (String, String) -> Unit,
+    shakeMod: (String) -> Modifier,
     onUpdateConfig: (PlayerLayoutConfig) -> Unit,
 ) {
     when (selectedZone) {

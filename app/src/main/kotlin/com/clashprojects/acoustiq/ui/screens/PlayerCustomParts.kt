@@ -1,5 +1,7 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -20,8 +22,11 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -250,9 +255,9 @@ internal fun CustomNowPlayingZone(
             ) {
                 if (align == PlayerTitleAlign.RIGHT) {
                     renderInlineBadge()
-                    renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
+                    renderTitleContent(Modifier.weight(1f, fill = false), align)
                 } else {
-                    renderTitleContent(Modifier.weight(1f, fill = align == PlayerTitleAlign.LEFT), titleAlign = align)
+                    renderTitleContent(Modifier.weight(1f, fill = align == PlayerTitleAlign.LEFT), align)
                     renderInlineBadge()
                 }
             }
@@ -272,7 +277,7 @@ internal fun CustomNowPlayingZone(
                     .graphicsLayer { alpha *= if (showZoneEdit) 1f else fadeOutForLyrics },
                 contentAlignment = align,
             ) {
-                renderIconsContent(standalone = true)
+                renderIconsContent(true)
             }
         }
 

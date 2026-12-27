@@ -46,9 +46,8 @@ import com.clashprojects.acoustiq.lyrics.LyricsDocument
 import com.clashprojects.acoustiq.playback.ActiveAudioOutput
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.playback.QueueState
-import com.clashprojects.acoustiq.playback.SignalPathResult
+import com.clashprojects.acoustiq.playback.SignalPathReport
 import com.clashprojects.acoustiq.playback.SignalPathVerdict
-import com.clashprojects.acoustiq.playback.SleepTimerState
 import com.clashprojects.acoustiq.ui.chrome.LocalAppBackdrop
 import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.LyricsOptionsDialog
@@ -77,7 +76,7 @@ internal fun NowPlayingTabletSplit(
     savedPresets: List<SavedPlayerPreset>,
     activeSavedPresetId: String?,
     qualityBadge: PlayerQualityBadge,
-    signalPath: SignalPathResult,
+    signalPath: SignalPathReport,
     activeOutput: ActiveAudioOutput,
     routeCaption: String,
     isPlaying: Boolean,
@@ -102,8 +101,8 @@ internal fun NowPlayingTabletSplit(
     onShowPresetsTabChange: (Boolean) -> Unit,
     onUpdateLayout: (PlayerLayoutConfig, String?) -> Unit,
     onSavedPresetsChanged: (List<SavedPlayerPreset>, String?) -> Unit,
-    onOpenAlbum: () -> Unit,
-    onOpenArtist: () -> Unit,
+    onOpenAlbum: (AudioTrack) -> Unit,
+    onOpenArtist: (AudioTrack) -> Unit,
     onOpenLyricsOptions: () -> Unit,
     onOpenQueueSheet: () -> Unit,
     onOpenAudioOutput: () -> Unit,
@@ -116,9 +115,8 @@ internal fun NowPlayingTabletSplit(
 ) {
     // Tablet / Landscape >= 600dp Split Layout: left stays fully uncovered, right hosts Lyrics or Customizer.
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .weight(1f)
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 8.dp),
@@ -187,7 +185,7 @@ internal fun NowPlayingTabletSplit(
                     dragX = dragX,
                     dragXRaw = dragXRaw,
                     isSwipingX = { isSwipingX },
-                    setSwipingX = { isSwipingX = it },
+                    setSwipingX = setSwipingX,
                     scope = scope,
                     onSkipNext = onNext,
                     onSkipPrevious = onPrevious,
@@ -264,22 +262,24 @@ internal fun NowPlayingTabletSplit(
                         canMoveUp = selectedIdx > 0,
                         canMoveDown = selectedIdx >= 0 && selectedIdx < layoutConfig.order.lastIndex,
                         onMoveZone = { zone, dir ->
-                            updateLayout(
+                            onUpdateLayout(
                                 layoutConfig.copy(
                                     order = PlayerLayoutConfig.moveZone(layoutConfig.order, zone, dir),
                                 ).asCustom(),
+                                null,
                             )
                         },
                         onApplyPreset = { preset -> onUpdateLayout(PlayerLayoutConfig.forPreset(preset), null) },
                         onApplySavedPreset = { saved -> onUpdateLayout(saved.config.asCustom(), saved.id) },
                         onSavePreset = { name ->
                             val nextList = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
-                            savedPresets = nextList
-                            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                            onSavedPresetsChanged(nextList, PlayerLayoutPreferences.loadActiveSavedPresetId(context))
                         },
                         onDeletePreset = { id ->
-                            savedPresets = PlayerLayoutPreferences.deletePreset(context, id)
-                            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                            onSavedPresetsChanged(
+                                PlayerLayoutPreferences.deletePreset(context, id),
+                                PlayerLayoutPreferences.loadActiveSavedPresetId(context),
+                            )
                         },
                         onUpdateConfig = { updated -> onUpdateLayout(updated, null) },
                         onCloseZone = { onSelectZone(null) },
@@ -328,7 +328,7 @@ internal fun NowPlayingOverlays(
     glassMode: GlassMode,
     showPlayerMenu: Boolean,
     moreAnchorBounds: Rect?,
-    sleepTimer: SleepTimerState,
+    sleepTimer: PlaybackController.SleepTimerState,
     showLyrics: Boolean,
     showSleepTimerSheet: Boolean,
     showLyricsOptions: Boolean,
@@ -392,22 +392,24 @@ CompositionLocalProvider(
                 canMoveUp = selectedIdx > 0,
                 canMoveDown = selectedIdx >= 0 && selectedIdx < layoutConfig.order.lastIndex,
                 onMoveZone = { zone, dir ->
-                    updateLayout(
+                    onUpdateLayout(
                         layoutConfig.copy(
                             order = PlayerLayoutConfig.moveZone(layoutConfig.order, zone, dir),
                         ).asCustom(),
+                        null,
                     )
                 },
                 onApplyPreset = { preset -> onUpdateLayout(PlayerLayoutConfig.forPreset(preset), null) },
                 onApplySavedPreset = { saved -> onUpdateLayout(saved.config.asCustom(), saved.id) },
                 onSavePreset = { name ->
                     val nextList = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
-                    savedPresets = nextList
-                    activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                    onSavedPresetsChanged(nextList, PlayerLayoutPreferences.loadActiveSavedPresetId(context))
                 },
                 onDeletePreset = { id ->
-                    savedPresets = PlayerLayoutPreferences.deletePreset(context, id)
-                    activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                    onSavedPresetsChanged(
+                        PlayerLayoutPreferences.deletePreset(context, id),
+                        PlayerLayoutPreferences.loadActiveSavedPresetId(context),
+                    )
                 },
                 onUpdateConfig = { updated -> onUpdateLayout(updated, null) },
                 onCloseZone = { onSelectZone(null) },
@@ -494,11 +496,7 @@ CompositionLocalProvider(
                 },
                 confirmButton = {
                     TextButton(
-                        onClick = {
-                            showResetConfirm = false
-                            updateLayout(PlayerLayoutConfig.Balanced)
-                            selectedZone = null
-                        },
+                        onClick = onConfirmResetLayout,
                     ) {
                         Text("Reset", color = dangerColor, fontWeight = FontWeight.SemiBold)
                     }

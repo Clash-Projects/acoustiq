@@ -632,6 +632,7 @@ internal fun PlayerCustomInspectorSheet(
                 onFadeDraggingChange = { isDraggingFadeStrength = it },
                 onTriggerFadePeek = { fadePeekToken += 1 },
                 onReject = ::reject,
+                shakeMod = shakeMod,
                 onUpdateConfig = onUpdateConfig,
             )
         }
