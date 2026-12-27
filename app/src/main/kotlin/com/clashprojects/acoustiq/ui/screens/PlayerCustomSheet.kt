@@ -758,8 +758,42 @@ internal fun PlayerCustomInspectorSheet(
                 PlayerZone.ACTIONS -> {
                     val titleIdx = config.order.indexOf(PlayerZone.TITLE)
                     val actionsIdx = config.order.indexOf(PlayerZone.ACTIONS)
-                    val isStandalone = titleIdx < 0 || actionsIdx < 0 || kotlin.math.abs(titleIdx - actionsIdx) > 1
-                    if (isStandalone) {
+                    val isAdjacent = titleIdx >= 0 && actionsIdx >= 0 && kotlin.math.abs(titleIdx - actionsIdx) == 1
+                    val isWithTitle = config.actionsWithTitle && isAdjacent
+                    val iconsOnLeft = isWithTitle && actionsIdx < titleIdx
+                    SheetRowLabel("Position", sub)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        TextChoiceChip("With title", isWithTitle, fg, isLight, border, Modifier.weight(1f)) {
+                            if (!isWithTitle) {
+                                val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
+                                val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
+                                without.add((tIdx + 1).coerceAtMost(without.size), PlayerZone.ACTIONS)
+                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true).asCustom())
+                            }
+                        }
+                        TextChoiceChip("Own row", !isWithTitle, fg, isLight, border, Modifier.weight(1f)) {
+                            if (isWithTitle) {
+                                onUpdateConfig(config.copy(actionsWithTitle = false).asCustom())
+                            }
+                        }
+                    }
+                    if (isWithTitle) {
+                        SheetRowLabel("Side", sub)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            TextChoiceChip("Left", iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
+                                val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
+                                val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
+                                without.add(tIdx, PlayerZone.ACTIONS)
+                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true).asCustom())
+                            }
+                            TextChoiceChip("Right", !iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
+                                val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
+                                val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
+                                without.add((tIdx + 1).coerceAtMost(without.size), PlayerZone.ACTIONS)
+                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true).asCustom())
+                            }
+                        }
+                    } else {
                         SheetRowLabel("Alignment", sub)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             PlayerZoneAlign.entries.forEach { align ->

@@ -94,8 +94,8 @@ internal fun PlayerEditableZone(
     onSelect: (PlayerZone) -> Unit,
     onZoneLayoutMeasured: ((LayoutCoordinates) -> Unit)? = null,
     onDragStart: ((PlayerZone) -> Unit)? = null,
-    onDragOffset: ((PlayerZone, Float, Float) -> Unit)? = null,
-    onDragEnd: ((PlayerZone, Float, Float) -> Unit)? = null,
+    onDragOffset: ((PlayerZone, Float) -> Unit)? = null,
+    onDragEnd: ((PlayerZone, Float) -> Unit)? = null,
     onDragCancel: ((PlayerZone) -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -107,9 +107,7 @@ internal fun PlayerEditableZone(
     val scope = rememberCoroutineScope()
     val ringColor = if (isLight) SpotHighlightLight else SpotHighlightDark
     var isDragging by remember { mutableStateOf(false) }
-    val dragOffsetX = remember { Animatable(0f) }
     val dragOffsetY = remember { Animatable(0f) }
-    var dragAccumX by remember { mutableFloatStateOf(0f) }
     var dragAccumY by remember { mutableFloatStateOf(0f) }
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestOnDragStart by rememberUpdatedState(onDragStart)
@@ -152,7 +150,6 @@ internal fun PlayerEditableZone(
             )
             .graphicsLayer {
                 alpha = zoneAlphaState.value
-                translationX = dragOffsetX.value
                 translationY = dragOffsetY.value
                 val s = zoneScaleState.value
                 scaleX = s
@@ -189,36 +186,29 @@ internal fun PlayerEditableZone(
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     isDragging = true
-                                    dragAccumX = 0f
                                     dragAccumY = 0f
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     latestOnDragStart?.invoke(zone)
                                 },
                                 onDragCancel = {
                                     isDragging = false
-                                    dragAccumX = 0f
                                     dragAccumY = 0f
                                     latestOnDragCancel?.invoke(zone)
-                                    scope.launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
                                     scope.launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
                                 },
                                 onDragEnd = {
-                                    val finalDx = dragAccumX
                                     val finalDy = dragAccumY
                                     isDragging = false
-                                    dragAccumX = 0f
                                     dragAccumY = 0f
-                                    latestOnDragEnd?.invoke(zone, finalDx, finalDy)
-                                    scope.launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
-                                    scope.launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
+                                    // Snap offset straight to zero so reordering never double-jumps.
+                                    scope.launch { dragOffsetY.snapTo(0f) }
+                                    latestOnDragEnd?.invoke(zone, finalDy)
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    dragAccumX += dragAmount.x
                                     dragAccumY += dragAmount.y
-                                    scope.launch { dragOffsetX.snapTo(dragAccumX) }
                                     scope.launch { dragOffsetY.snapTo(dragAccumY) }
-                                    latestOnDragOffset?.invoke(zone, dragAccumX, dragAccumY)
+                                    latestOnDragOffset?.invoke(zone, dragAccumY)
                                 },
                             )
                         }

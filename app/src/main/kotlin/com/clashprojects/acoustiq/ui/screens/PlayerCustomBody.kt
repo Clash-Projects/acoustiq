@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
@@ -288,9 +290,6 @@ internal fun CustomNowPlayingPortraitBody(
     val localZoneRects = remember { mutableStateMapOf<PlayerZone, Rect>() }
     var draggingZone by remember { mutableStateOf<PlayerZone?>(null) }
     var dropTargetVisibleIdx by remember { mutableStateOf<Int?>(null) }
-    var dropSnapAlign by remember { mutableStateOf<PlayerZoneAlign?>(null) }
-    var dropIconsSide by remember { mutableStateOf<Boolean?>(null) } // true = left of Title, false = right of Title
-    var contentWidthPx by remember { mutableStateOf(0f) }
 
     val reportZoneLayout: (PlayerZone, LayoutCoordinates) -> Unit = { zone, coords ->
         val root = contentRootCoords
@@ -363,112 +362,41 @@ internal fun CustomNowPlayingPortraitBody(
         return bestIdx
     }
 
-    fun computeSnapAlign(zone: PlayerZone, dragDeltaX: Float): PlayerZoneAlign? {
-        val supportsHorizontal = zone == PlayerZone.TITLE ||
-            zone == PlayerZone.ACTIONS ||
-            (zone == PlayerZone.BADGE && config.badgePlacement == PlayerBadgePlacement.ABOVE_SEEKBAR)
-        if (!supportsHorizontal || contentWidthPx <= 1f) return null
-        val rect = localZoneRects[zone] ?: return null
-        val ratio = ((rect.center.x + dragDeltaX) / contentWidthPx).coerceIn(0f, 1f)
-        return when {
-            ratio < 0.36f -> PlayerZoneAlign.LEFT
-            ratio > 0.64f -> PlayerZoneAlign.RIGHT
-            else -> PlayerZoneAlign.CENTER
-        }
-    }
-
-    fun computeIconsBeforeTitle(dragDeltaX: Float): Boolean {
-        val iconsRect = localZoneRects[PlayerZone.ACTIONS] ?: return false
-        val titleRect = localZoneRects[PlayerZone.TITLE] ?: return false
-        return (iconsRect.center.x + dragDeltaX) < titleRect.center.x
-    }
-
     val handleDragStart: (PlayerZone) -> Unit = { zone ->
         draggingZone = zone
         dropTargetVisibleIdx = visibleOrder.indexOf(zone).takeIf { it >= 0 }
-        dropSnapAlign = when (zone) {
-            PlayerZone.TITLE -> when (config.titleAlign) {
-                PlayerTitleAlign.LEFT -> PlayerZoneAlign.LEFT
-                PlayerTitleAlign.CENTER -> PlayerZoneAlign.CENTER
-                PlayerTitleAlign.RIGHT -> PlayerZoneAlign.RIGHT
-            }
-            PlayerZone.ACTIONS -> config.actionsAlign
-            PlayerZone.BADGE -> if (config.badgePlacement == PlayerBadgePlacement.ABOVE_SEEKBAR) config.badgeAlign else null
-            else -> null
-        }
-        dropIconsSide = null
     }
-    val handleDragOffset: (PlayerZone, Float, Float) -> Unit = { zone, dx, dy ->
+    val handleDragOffset: (PlayerZone, Float) -> Unit = { zone, dy ->
         val nextIdx = computeVisibleDropIndex(zone, dy)
-        val targetZone = visibleOrder.getOrNull(nextIdx)
-        val nextSide = if (zone == PlayerZone.ACTIONS && targetZone == PlayerZone.TITLE) {
-            computeIconsBeforeTitle(dx)
-        } else {
-            null
-        }
-        val nextAlign = if (nextSide != null) null else computeSnapAlign(zone, dx)
-        if (nextIdx != dropTargetVisibleIdx || nextAlign != dropSnapAlign || nextSide != dropIconsSide) {
+        if (nextIdx != dropTargetVisibleIdx) {
             dropTargetVisibleIdx = nextIdx
-            dropSnapAlign = nextAlign
-            dropIconsSide = nextSide
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
-    val handleDragEnd: (PlayerZone, Float, Float) -> Unit = { zone, finalDx, finalDy ->
+    val handleDragEnd: (PlayerZone, Float) -> Unit = { zone, finalDy ->
         val finalVisibleIdx = computeVisibleDropIndex(zone, finalDy)
         val fromVisibleIdx = visibleOrder.indexOf(zone)
         val targetZone = visibleOrder.getOrNull(finalVisibleIdx)
-        val sideOnTitle = if (zone == PlayerZone.ACTIONS && targetZone == PlayerZone.TITLE) {
-            computeIconsBeforeTitle(finalDx)
-        } else {
-            null
-        }
-        val finalAlign = if (sideOnTitle != null) null else computeSnapAlign(zone, finalDx)
-
         draggingZone = null
         dropTargetVisibleIdx = null
-        dropSnapAlign = null
-        dropIconsSide = null
-
-        var next = config
-        if (sideOnTitle != null) {
-            val without = next.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
-            val titlePos = without.indexOf(PlayerZone.TITLE)
-            if (titlePos >= 0) {
-                without.add(if (sideOnTitle) titlePos else titlePos + 1, PlayerZone.ACTIONS)
-                next = next.copy(order = without)
-            }
-        } else if (fromVisibleIdx >= 0 && targetZone != null && targetZone != zone) {
-            val targetOrderIdx = next.order.indexOf(targetZone)
+        if (fromVisibleIdx >= 0 && targetZone != null && targetZone != zone) {
+            val targetOrderIdx = config.order.indexOf(targetZone)
             if (targetOrderIdx >= 0) {
-                next = next.copy(order = PlayerLayoutConfig.moveZoneToIndex(next.order, zone, targetOrderIdx))
+                val movedOrder = PlayerLayoutConfig.moveZoneToIndex(config.order, zone, targetOrderIdx)
+                val tIdx = movedOrder.indexOf(PlayerZone.TITLE)
+                val aIdx = movedOrder.indexOf(PlayerZone.ACTIONS)
+                val nextWithTitle = if (zone == PlayerZone.ACTIONS || zone == PlayerZone.TITLE) {
+                    tIdx >= 0 && aIdx >= 0 && kotlin.math.abs(tIdx - aIdx) == 1
+                } else {
+                    config.actionsWithTitle
+                }
+                onUpdateLayout(config.copy(order = movedOrder, actionsWithTitle = nextWithTitle).asCustom())
             }
-        }
-
-        if (finalAlign != null) {
-            next = when (zone) {
-                PlayerZone.TITLE -> next.copy(
-                    titleAlign = when (finalAlign) {
-                        PlayerZoneAlign.LEFT -> PlayerTitleAlign.LEFT
-                        PlayerZoneAlign.CENTER -> PlayerTitleAlign.CENTER
-                        PlayerZoneAlign.RIGHT -> PlayerTitleAlign.RIGHT
-                    },
-                )
-                PlayerZone.ACTIONS -> next.copy(actionsAlign = finalAlign)
-                PlayerZone.BADGE -> next.copy(badgeAlign = finalAlign)
-                else -> next
-            }
-        }
-
-        if (next != config) {
-            onUpdateLayout(next.asCustom())
         }
     }
     val handleDragCancel: (PlayerZone) -> Unit = {
         draggingZone = null
         dropTargetVisibleIdx = null
-        dropSnapAlign = null
-        dropIconsSide = null
     }
 
     val lyricsActionsAlpha = if (hasLyrics) ((lyricsProgress - 0.25f) / 0.75f).coerceIn(0f, 1f) else 0f
@@ -495,7 +423,8 @@ internal fun CustomNowPlayingPortraitBody(
             isEditing = showZoneEdit,
             selectedZone = selectedZone,
             movable = true,
-            fullWidthOutline = titleAlign == PlayerTitleAlign.LEFT,
+            // Hug Title content tightly across Left, Center, and Right alignments.
+            fullWidthOutline = false,
             onSelect = onSelectZone,
             onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.TITLE, it) },
             onDragStart = handleDragStart,
@@ -601,23 +530,102 @@ internal fun CustomNowPlayingPortraitBody(
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(pairMod),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 if (iconsFirst || isRight) {
-                    if (isRight) {
-                        renderIconsContent(standalone = false)
-                        renderInlineBadge()
-                        renderTitleContent(Modifier.weight(1f), titleAlign = align)
-                    } else {
-                        renderIconsContent(standalone = false)
-                        renderTitleContent(Modifier.weight(1f), titleAlign = align)
-                        renderInlineBadge()
+                    renderIconsContent(standalone = false)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (isRight) {
+                            renderInlineBadge()
+                            renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
+                        } else {
+                            renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
+                            renderInlineBadge()
+                        }
                     }
                 } else {
-                    renderTitleContent(Modifier.weight(1f), titleAlign = align)
-                    renderInlineBadge()
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        renderTitleContent(Modifier.weight(1f, fill = false), titleAlign = align)
+                        renderInlineBadge()
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     renderIconsContent(standalone = false)
                 }
+            }
+        }
+    }
+
+    @Composable
+    fun renderActionsAndBadgeRow() {
+        if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
+        val pairDragged = draggingZone == PlayerZone.ACTIONS || draggingZone == PlayerZone.BADGE
+        val pairMod = Modifier
+            .then(if (pairDragged) Modifier.zIndex(10f) else Modifier)
+            .graphicsLayer {
+                val base = if (showZoneEdit) 1f else fadeOutForLyrics
+                alpha = if (draggingZone != null && !pairDragged) base * dragDimState.value else base
+            }
+        val iconsOnLeft = config.actionsAlign == PlayerZoneAlign.LEFT
+        Row(
+            modifier = Modifier.fillMaxWidth().then(pairMod),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (iconsOnLeft) {
+                renderIconsContent(standalone = true)
+                PlayerEditableZone(
+                    zone = PlayerZone.BADGE,
+                    isEditing = showZoneEdit,
+                    selectedZone = selectedZone,
+                    movable = true,
+                    onSelect = onSelectZone,
+                    onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.BADGE, it) },
+                    onDragStart = handleDragStart,
+                    onDragOffset = handleDragOffset,
+                    onDragEnd = handleDragEnd,
+                    onDragCancel = handleDragCancel,
+                ) {
+                    QualityBadgeView(
+                        badge = qualityBadge,
+                        track = current,
+                        isBitPerfect = isBitPerfect,
+                        style = config.badgeStyle,
+                        glassMode = glassMode,
+                        onClick = { if (showZoneEdit) onSelectZone(PlayerZone.BADGE) else onOpenSignalPath() },
+                    )
+                }
+            } else {
+                PlayerEditableZone(
+                    zone = PlayerZone.BADGE,
+                    isEditing = showZoneEdit,
+                    selectedZone = selectedZone,
+                    movable = true,
+                    onSelect = onSelectZone,
+                    onZoneLayoutMeasured = { reportZoneLayout(PlayerZone.BADGE, it) },
+                    onDragStart = handleDragStart,
+                    onDragOffset = handleDragOffset,
+                    onDragEnd = handleDragEnd,
+                    onDragCancel = handleDragCancel,
+                ) {
+                    QualityBadgeView(
+                        badge = qualityBadge,
+                        track = current,
+                        isBitPerfect = isBitPerfect,
+                        style = config.badgeStyle,
+                        glassMode = glassMode,
+                        onClick = { if (showZoneEdit) onSelectZone(PlayerZone.BADGE) else onOpenSignalPath() },
+                    )
+                }
+                renderIconsContent(standalone = true)
             }
         }
     }
@@ -867,52 +875,24 @@ internal fun CustomNowPlayingPortraitBody(
                         translationY = cameraTyProvider()
                     }
                 }
-                .onGloballyPositioned { coords ->
-                    contentRootCoords = coords
-                    contentWidthPx = coords.size.width.toFloat()
-                }
+                .onGloballyPositioned { coords -> contentRootCoords = coords }
                 .drawWithContent {
                     drawContent()
-                    // Quiet drop-slot and smart horizontal snap guides shown only while holding a dragged item.
+                    // Single clean horizontal drop-slot line shown while dragging vertically.
                     val dragged = draggingZone
                     val targetIdx = dropTargetVisibleIdx
                     if (dragged != null && targetIdx != null) {
                         val fromIdx = visibleOrder.indexOf(dragged)
                         val targetZone = visibleOrder.getOrNull(targetIdx)
                         val targetRect = targetZone?.let { localZoneRects[it] }
-                        val sideOnTitle = dropIconsSide
-                        if (sideOnTitle != null && targetRect != null) {
-                            val barX = if (sideOnTitle) targetRect.left - 6.dp.toPx() else targetRect.right + 4.dp.toPx()
+                        if (fromIdx >= 0 && targetIdx != fromIdx && targetRect != null) {
+                            val lineY = if (targetIdx < fromIdx) targetRect.top - 5.dp.toPx() else targetRect.bottom + 5.dp.toPx()
                             drawRoundRect(
                                 color = dropLineColor,
-                                topLeft = Offset(barX, targetRect.top + 4.dp.toPx()),
-                                size = Size(2.5.dp.toPx(), (targetRect.height - 8.dp.toPx()).coerceAtLeast(16.dp.toPx())),
+                                topLeft = Offset(28.dp.toPx(), lineY),
+                                size = Size(size.width - 56.dp.toPx(), 2.5.dp.toPx()),
                                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
                             )
-                        } else {
-                            if (fromIdx >= 0 && targetIdx != fromIdx && targetRect != null) {
-                                val lineY = if (targetIdx < fromIdx) targetRect.top - 5.dp.toPx() else targetRect.bottom + 5.dp.toPx()
-                                drawRoundRect(
-                                    color = dropLineColor,
-                                    topLeft = Offset(28.dp.toPx(), lineY),
-                                    size = Size(size.width - 56.dp.toPx(), 2.5.dp.toPx()),
-                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                                )
-                            }
-                            val snap = dropSnapAlign
-                            if (snap != null && targetRect != null) {
-                                val guideX = when (snap) {
-                                    PlayerZoneAlign.LEFT -> 26.dp.toPx()
-                                    PlayerZoneAlign.CENTER -> size.width * 0.5f
-                                    PlayerZoneAlign.RIGHT -> size.width - 26.dp.toPx()
-                                }
-                                drawRoundRect(
-                                    color = dropLineColor.copy(alpha = 0.65f),
-                                    topLeft = Offset(guideX - 1.dp.toPx(), targetRect.top - 10.dp.toPx()),
-                                    size = Size(2.dp.toPx(), targetRect.height + 20.dp.toPx()),
-                                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-                                )
-                            }
                         }
                     }
                 }
@@ -1148,13 +1128,23 @@ internal fun CustomNowPlayingPortraitBody(
                     while (i < visibleOrder.size) {
                         val zone = visibleOrder[i]
                         val nextZone = visibleOrder.getOrNull(i + 1)
-                        if (zone == PlayerZone.TITLE && nextZone == PlayerZone.ACTIONS) {
+                        if (config.actionsWithTitle && zone == PlayerZone.TITLE && nextZone == PlayerZone.ACTIONS) {
                             renderTitleWithOptionalIcons(iconsFirst = false)
                             i += 2
                             continue
                         }
-                        if (zone == PlayerZone.ACTIONS && nextZone == PlayerZone.TITLE) {
+                        if (config.actionsWithTitle && zone == PlayerZone.ACTIONS && nextZone == PlayerZone.TITLE) {
                             renderTitleWithOptionalIcons(iconsFirst = true)
+                            i += 2
+                            continue
+                        }
+                        val oppositeSides = (config.actionsAlign == PlayerZoneAlign.LEFT && config.badgeAlign == PlayerZoneAlign.RIGHT) ||
+                            (config.actionsAlign == PlayerZoneAlign.RIGHT && config.badgeAlign == PlayerZoneAlign.LEFT)
+                        if (oppositeSides &&
+                            ((zone == PlayerZone.ACTIONS && nextZone == PlayerZone.BADGE) ||
+                                (zone == PlayerZone.BADGE && nextZone == PlayerZone.ACTIONS))
+                        ) {
+                            renderActionsAndBadgeRow()
                             i += 2
                             continue
                         }
@@ -1279,8 +1269,8 @@ private fun QuickIconsPair(
     onSelectActionsZone: () -> Unit,
     onZoneLayoutMeasured: (LayoutCoordinates) -> Unit,
     onDragStart: (PlayerZone) -> Unit,
-    onDragOffset: (PlayerZone, Float, Float) -> Unit,
-    onDragEnd: (PlayerZone, Float, Float) -> Unit,
+    onDragOffset: (PlayerZone, Float) -> Unit,
+    onDragEnd: (PlayerZone, Float) -> Unit,
     onDragCancel: (PlayerZone) -> Unit,
     onTrigger: (PlayerQuickAction) -> Unit,
 ) {

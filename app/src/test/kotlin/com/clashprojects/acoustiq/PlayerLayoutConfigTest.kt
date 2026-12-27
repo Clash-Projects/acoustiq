@@ -124,6 +124,7 @@ class PlayerLayoutConfigTest {
             seekbarTimeGapDp = 6,
             badgeAlign = PlayerZoneAlign.LEFT,
             actionsAlign = PlayerZoneAlign.RIGHT,
+            actionsWithTitle = false,
         ).asCustom()
         val list = listOf(
             SavedPlayerPreset("id_1", "Late | Night \\ Mix", custom),
@@ -146,6 +147,7 @@ class PlayerLayoutConfigTest {
         assertEquals(6, decoded[0].config.seekbarTimeGapDp)
         assertEquals(PlayerZoneAlign.LEFT, decoded[0].config.badgeAlign)
         assertEquals(PlayerZoneAlign.RIGHT, decoded[0].config.actionsAlign)
+        assertFalse(decoded[0].config.actionsWithTitle)
         assertTrue(decoded[1].config.sameLayoutAs(PlayerLayoutConfig.Studio))
     }
 
@@ -168,6 +170,7 @@ class PlayerLayoutConfigTest {
         assertEquals(0, cfg.seekbarTimeGapDp)
         assertEquals(PlayerZoneAlign.CENTER, cfg.badgeAlign)
         assertEquals(PlayerZoneAlign.CENTER, cfg.actionsAlign)
+        assertTrue(cfg.actionsWithTitle)
         assertEquals(PlayerZone.TITLE, cfg.order[0])
         assertEquals(PlayerZone.ACTIONS, cfg.order[1])
     }

@@ -135,6 +135,7 @@ data class PlayerLayoutConfig(
     val seekbarTimeGapDp: Int = 0,
     val badgeAlign: PlayerZoneAlign = PlayerZoneAlign.CENTER,
     val actionsAlign: PlayerZoneAlign = PlayerZoneAlign.CENTER,
+    val actionsWithTitle: Boolean = true,
     val order: List<PlayerZone> = DEFAULT_ORDER,
 ) {
     fun asCustom(): PlayerLayoutConfig = copy(preset = PlayerPreset.CUSTOM)
@@ -347,6 +348,7 @@ object PlayerLayoutPreferences {
     private const val KEY_TIMER_GAP = "timer_gap"
     private const val KEY_BADGE_ALIGN = "badge_align"
     private const val KEY_ACTIONS_ALIGN = "actions_align"
+    private const val KEY_ACTIONS_WITH_TITLE = "actions_with_title"
     private const val KEY_ORDER = "order"
     private const val KEY_SAVED_PRESETS = "saved_presets"
 
@@ -382,6 +384,7 @@ object PlayerLayoutPreferences {
             seekbarTimeGapDp = prefs.getInt(KEY_TIMER_GAP, 0).coerceIn(0, 14),
             badgeAlign = enumOr(prefs.getString(KEY_BADGE_ALIGN, null), PlayerZoneAlign.CENTER),
             actionsAlign = enumOr(prefs.getString(KEY_ACTIONS_ALIGN, null), PlayerZoneAlign.CENTER),
+            actionsWithTitle = prefs.getBoolean(KEY_ACTIONS_WITH_TITLE, true),
             order = PlayerLayoutConfig.normalizeOrder(rawOrder),
         )
     }
@@ -411,6 +414,7 @@ object PlayerLayoutPreferences {
             .putInt(KEY_TIMER_GAP, config.seekbarTimeGapDp.coerceIn(0, 14))
             .putString(KEY_BADGE_ALIGN, config.badgeAlign.name)
             .putString(KEY_ACTIONS_ALIGN, config.actionsAlign.name)
+            .putBoolean(KEY_ACTIONS_WITH_TITLE, config.actionsWithTitle)
             .putString(KEY_ORDER, config.order.joinToString(",") { it.name })
             .apply()
     }
@@ -482,6 +486,7 @@ object PlayerLayoutPreferences {
                 c.seekbarTimeGapDp.toString(),
                 c.badgeAlign.name,
                 c.actionsAlign.name,
+                c.actionsWithTitle.toString(),
             ).joinToString("|")
         }
 
@@ -523,6 +528,7 @@ object PlayerLayoutPreferences {
                         seekbarTimeGapDp = parts.getOrNull(21)?.toIntOrNull()?.coerceIn(0, 14) ?: 0,
                         badgeAlign = enumOr(parts.getOrNull(22), PlayerZoneAlign.CENTER),
                         actionsAlign = enumOr(parts.getOrNull(23), PlayerZoneAlign.CENTER),
+                        actionsWithTitle = parts.getOrNull(24)?.toBooleanStrictOrNull() ?: true,
                         order = PlayerLayoutConfig.normalizeOrder(rawOrder),
                     ),
                 )
