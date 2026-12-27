@@ -99,6 +99,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
         release {
             // Never silently ship a release APK signed with debug.keystore.
             if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) } && !hasReleaseSigning) {
