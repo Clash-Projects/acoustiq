@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -228,6 +229,7 @@ internal fun PlayerCustomInspectorSheet(
     onUpdateConfig: (PlayerLayoutConfig) -> Unit,
     onCloseZone: () -> Unit,
     onSheetTopMeasured: (Float) -> Unit = {},
+    isEmbeddedPanel: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (!showPresetsTab && selectedZone == null) return
@@ -242,7 +244,11 @@ internal fun PlayerCustomInspectorSheet(
     val flatBg = if (isLight) Color(0xFFF5F6F8) else Color(0xFF141518)
     val cardBg = if (isLight) Color(0xFF0F141C).copy(alpha = 0.04f) else Color.White.copy(alpha = 0.06f)
     val border = if (isLight) Color(0xFF0F141C).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f)
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetShape = if (isEmbeddedPanel) {
+        RoundedCornerShape(24.dp)
+    } else {
+        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    }
 
     var iconSlot by remember { mutableIntStateOf(1) }
     var hintMessage by remember(selectedZone, showPresetsTab) { mutableStateOf("") }
@@ -263,7 +269,8 @@ internal fun PlayerCustomInspectorSheet(
         }
     }
 
-    val shouldPeekFade = !showPresetsTab &&
+    val shouldPeekFade = !isEmbeddedPanel &&
+        !showPresetsTab &&
         selectedZone == PlayerZone.ARTWORK &&
         config.artworkStyle == PlayerArtworkStyle.FULL_BLEED &&
         (isDraggingFadeStrength || fadeTapPeeking)
@@ -335,19 +342,30 @@ internal fun PlayerCustomInspectorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .then(
+                    if (isEmbeddedPanel) {
+                        Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    } else {
+                        Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    },
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .then(sheetChromeAlphaMod)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(fg.copy(alpha = 0.24f)),
-            )
+            if (!isEmbeddedPanel) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .then(sheetChromeAlphaMod)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(fg.copy(alpha = 0.24f)),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth().then(sheetChromeAlphaMod),

@@ -206,18 +206,16 @@ fun NowPlayingScreen(
         PlayerLayoutPreferences.setActiveSavedPresetId(context, savedPresetId)
     }
 
-    LaunchedEffect(startInCustomize, widthClass.isTabletOrWide) {
+    LaunchedEffect(startInCustomize) {
         if (startInCustomize) {
-            if (!widthClass.isTabletOrWide) {
-                fullscreenLyrics = false
-                showLyrics = false
-                showPresetsTab = false
-                selectedZone = null
-                layoutConfig = PlayerLayoutPreferences.load(context)
-                savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
-                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
-                customizeMode = true
-            }
+            fullscreenLyrics = false
+            showLyrics = false
+            showPresetsTab = false
+            selectedZone = null
+            layoutConfig = PlayerLayoutPreferences.load(context)
+            savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
+            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+            customizeMode = true
             onCustomizeEntered()
         }
     }
@@ -721,7 +719,7 @@ fun NowPlayingScreen(
                     }
 
                     if (widthClass.isTabletOrWide) {
-                        // Tablet / Landscape >= 600dp Split Layout with BoxWithConstraints
+                        // Tablet / Landscape >= 600dp Split Layout: left stays fully uncovered, right hosts Lyrics or Customizer.
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -732,131 +730,184 @@ fun NowPlayingScreen(
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BoxWithConstraints(
+                            val tabletFullBleed = layoutConfig.artworkStyle == PlayerArtworkStyle.FULL_BLEED
+                            Box(
                                 modifier = Modifier
                                     .weight(0.46f)
-                                    .fillMaxHeight(),
+                                    .fillMaxHeight()
+                                    .then(
+                                        if (tabletFullBleed) {
+                                            Modifier.clip(RoundedCornerShape(24.dp))
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                             ) {
-                                val artMaxHeight = (maxHeight - 252.dp).coerceIn(120.dp, 310.dp)
-                                val artSize = minOf(maxWidth * 0.88f, artMaxHeight)
-
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    ArtworkHeroCard(
+                                if (tabletFullBleed) {
+                                    FullBleedArtworkBackdrop(
                                         track = current,
                                         imageLoader = imageLoader,
-                                        cornerRadius = 20.dp,
-                                        modifier = Modifier
-                                            .size(artSize)
-                                            .artworkTrackSwipe(
-                                                enabled = { !currentIsDismissing },
-                                                swipeThresholdPx = swipeThresholdPx,
-                                                dragX = dragX,
-                                                dragXRaw = dragXRaw,
-                                                isSwipingX = { isSwipingX },
-                                                setSwipingX = { isSwipingX = it },
-                                                scope = scope,
-                                                onSkipNext = onNext,
-                                                onSkipPrevious = onPrevious,
-                                            ),
+                                        isLightBg = isLightPlayerBg,
+                                        fadeStyle = layoutConfig.fullBleedFade,
+                                        fadeStrength = layoutConfig.fullBleedFadeStrength,
+                                        tintColor = coverSeed ?: colors.accent,
+                                        artScaleProvider = { artScaleState.value },
+                                        modifier = Modifier.fillMaxSize(),
                                     )
+                                }
+                                CustomNowPlayingPortraitBody(
+                                    controller = controller,
+                                    current = current,
+                                    imageLoader = imageLoader,
+                                    config = layoutConfig,
+                                    qualityBadge = qualityBadge,
+                                    isBitPerfect = signalPath.verdict == SignalPathVerdict.BIT_PERFECT,
+                                    activeOutput = activeOutput,
+                                    routeCaption = routeCaption,
+                                    isPlaying = isPlaying,
+                                    durationMs = durationMs,
+                                    shuffleEnabled = queueState.shuffleEnabled,
+                                    repeatMode = queueState.repeatMode,
+                                    glassMode = glassMode,
+                                    appearance = appearance,
+                                    overArtColors = overArtColors,
+                                    lyricsDoc = lyricsDoc,
+                                    hasLyrics = false,
+                                    lyricsOffsetMs = lyricsOffsetMs,
+                                    showLyrics = false,
+                                    fullscreenLyrics = false,
+                                    fullscreenChromeAlpha = 1f,
+                                    lyricsProgressProvider = { 0f },
+                                    fullscreenProgressProvider = { 0f },
+                                    isEditing = customizeMode,
+                                    showPresetsTab = showPresetsTab,
+                                    selectedZone = selectedZone,
+                                    artScaleProvider = { artScaleState.value },
+                                    cameraZoomProvider = { 1f },
+                                    cameraTxProvider = { 0f },
+                                    cameraTyProvider = { 0f },
+                                    artworkSwipeModifier = Modifier.artworkTrackSwipe(
+                                        enabled = { !customizeMode && !currentIsDismissing },
+                                        swipeThresholdPx = swipeThresholdPx,
+                                        dragX = dragX,
+                                        dragXRaw = dragXRaw,
+                                        isSwipingX = { isSwipingX },
+                                        setSwipingX = { isSwipingX = it },
+                                        scope = scope,
+                                        onSkipNext = onNext,
+                                        onSkipPrevious = onPrevious,
+                                    ),
+                                    onSelectZone = { selectedZone = it },
+                                    onBodyViewportMeasured = { _, _, _ -> },
+                                    onZoneRectMeasured = { _, _ -> },
+                                    onUpdateLayout = { updated -> updateLayout(updated) },
+                                    onOpenAlbum = onOpenAlbum,
+                                    onOpenArtist = onOpenArtist,
+                                    onFlipLyrics = {},
+                                    onCloseLyrics = {},
+                                    onEnterFullscreen = {},
+                                    onExitFullscreen = {},
+                                    onTapLyricsStage = {},
+                                    onOpenLyricsOptions = { showLyricsOptions = true },
+                                    onOpenQueueSheet = onOpenQueueSheet,
+                                    onOpenAudioOutput = onOpenAudioOutput,
+                                    onOpenSignalPath = onOpenSignalPath,
+                                    onOpenSleepTimer = { showSleepTimerSheet = true },
+                                    onPrevious = onPrevious,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onNext = onNext,
+                                    tabletSplitPreview = true,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (tabletFullBleed) Modifier.padding(horizontal = 12.dp, vertical = 8.dp) else Modifier),
+                                )
+                            }
 
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
+                            if (customizeMode) {
+                                val selectedIdx = selectedZone?.let { layoutConfig.order.indexOf(it) } ?: -1
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.54f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!showPresetsTab && selectedZone == null) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.padding(24.dp),
                                         ) {
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            Text(
+                                                text = "Tap any part of the player on the left to edit it",
+                                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
+                                                color = OverArtSecondary,
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(OverArtPrimary)
+                                                    .clickable { showPresetsTab = true }
+                                                    .padding(horizontal = 18.dp, vertical = 9.dp),
                                             ) {
                                                 Text(
-                                                    text = current.title,
-                                                    style = AcoustiQTypography.PlayerTitle.copy(fontSize = 19.sp),
-                                                    color = OverArtPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = "${current.artist} · ${current.album}",
-                                                    style = AcoustiQTypography.PlayerSubtitle.copy(fontSize = 13.sp),
-                                                    color = OverArtSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                    text = "Browse presets",
+                                                    style = AcoustiQTypography.RowTitle.copy(fontSize = 13.sp),
+                                                    color = if (isLightPlayerBg) Color.White else Color(0xFF0F141C),
                                                 )
                                             }
-                                            AnimatedLikeCircleButton(
-                                                isLiked = current.isLiked,
-                                                glassMode = glassMode,
-                                                onClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    controller.toggleLikeTrack(current)
-                                                },
-                                            )
                                         }
-
-                                        TransportAndScrubberSection(
+                                    } else {
+                                        PlayerCustomInspectorSheet(
+                                            showPresetsTab = showPresetsTab,
+                                            selectedZone = selectedZone,
+                                            config = layoutConfig,
+                                            savedPresets = savedPresets,
+                                            activeSavedPresetId = activeSavedPresetId,
                                             qualityBadge = qualityBadge,
-                                            isBitPerfect = signalPath.verdict == SignalPathVerdict.BIT_PERFECT,
-                                            snapshotFlow = controller.snapshot,
-                                            pendingRestoreFlow = controller.pendingRestorePositionMs,
-                                            fallbackDurationMs = durationMs,
-                                            isPlaying = isPlaying,
+                                            coverTintColor = coverSeed ?: colors.accent,
                                             glassMode = glassMode,
-                                            lyricsActionsProgress = 0f,
-                                            lyricsActionsInteractive = false,
-                                            onOpenSignalPath = onOpenSignalPath,
-                                            onEnterFullscreen = {},
-                                            onOpenLyricsOptions = {},
-                                            onSeek = { controller.seekTo(it) },
-                                            onPrevious = onPrevious,
-                                            onTogglePlayPause = onTogglePlayPause,
-                                            onNext = onNext,
-                                            playStyle = layoutConfig.playStyle,
-                                        )
-
-                                        BalancedPlayerFooter(
-                                            activeOutput = activeOutput,
-                                            outputCaption = routeCaption,
-                                            shuffleEnabled = queueState.shuffleEnabled,
-                                            repeatMode = queueState.repeatMode,
-                                            glassMode = glassMode,
-                                            onToggleShuffle = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                controller.toggleShuffle()
+                                            canMoveUp = selectedIdx > 0,
+                                            canMoveDown = selectedIdx >= 0 && selectedIdx < layoutConfig.order.lastIndex,
+                                            onMoveZone = { zone, dir ->
+                                                updateLayout(
+                                                    layoutConfig.copy(
+                                                        order = PlayerLayoutConfig.moveZone(layoutConfig.order, zone, dir),
+                                                    ).asCustom(),
+                                                )
                                             },
-                                            onOpenAudioOutput = onOpenAudioOutput,
-                                            onOpenQueueSheet = null,
-                                            onCycleRepeat = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                controller.cycleRepeatMode()
+                                            onApplyPreset = { preset -> updateLayout(PlayerLayoutConfig.forPreset(preset)) },
+                                            onApplySavedPreset = { saved -> updateLayout(saved.config.asCustom(), savedPresetId = saved.id) },
+                                            onSavePreset = { name ->
+                                                val nextList = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
+                                                savedPresets = nextList
+                                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
                                             },
+                                            onDeletePreset = { id ->
+                                                savedPresets = PlayerLayoutPreferences.deletePreset(context, id)
+                                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                                            },
+                                            onUpdateConfig = { updated -> updateLayout(updated) },
+                                            onCloseZone = { selectedZone = null },
+                                            isEmbeddedPanel = true,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
                                 }
+                            } else {
+                                TabletPlayerPane(
+                                    controller = controller,
+                                    current = current,
+                                    lyrics = lyricsDoc,
+                                    appearance = appearance,
+                                    overArtColors = overArtColors,
+                                    isPlaying = isPlaying,
+                                    onOpenLyricsOptions = { showLyricsOptions = true },
+                                    onOpenSignalPath = onOpenSignalPath,
+                                    modifier = Modifier
+                                        .weight(0.54f)
+                                        .fillMaxHeight(),
+                                )
                             }
-
-                            TabletPlayerPane(
-                                controller = controller,
-                                current = current,
-                                lyrics = lyricsDoc,
-                                appearance = appearance,
-                                overArtColors = overArtColors,
-                                isPlaying = isPlaying,
-                                onOpenLyricsOptions = { showLyricsOptions = true },
-                                onOpenSignalPath = onOpenSignalPath,
-                                modifier = Modifier
-                                    .weight(0.54f)
-                                    .fillMaxHeight(),
-                            )
                         }
                     } else {
                         CustomNowPlayingPortraitBody(
@@ -1037,18 +1088,15 @@ fun NowPlayingScreen(
                         onOpenSleepTimer = { showSleepTimerSheet = true },
                         onOpenAudioOutput = onOpenAudioOutput,
                         onOpenSignalPath = onOpenSignalPath,
-                        onCustomizePlayer = if (!widthClass.isTabletOrWide) {
-                            {
-                                fullscreenLyrics = false
-                                showLyrics = false
-                                showPresetsTab = false
-                                selectedZone = null
-                                layoutConfig = PlayerLayoutPreferences.load(context)
-                                savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
-                                customizeMode = true
-                            }
-                        } else {
-                            null
+                        onCustomizePlayer = {
+                            fullscreenLyrics = false
+                            showLyrics = false
+                            showPresetsTab = false
+                            selectedZone = null
+                            layoutConfig = PlayerLayoutPreferences.load(context)
+                            savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
+                            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                            customizeMode = true
                         },
                         onOpenTrackOptions = { onOpenTrackOptions(current, moreAnchorBounds) },
                     )

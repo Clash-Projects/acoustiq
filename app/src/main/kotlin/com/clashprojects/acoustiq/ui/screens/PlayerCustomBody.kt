@@ -8,6 +8,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -272,6 +273,7 @@ internal fun CustomNowPlayingPortraitBody(
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    tabletSplitPreview: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -908,9 +910,16 @@ internal fun CustomNowPlayingPortraitBody(
                     enabled = showZoneEdit && selectedZone != null,
                 ) { onSelectZone(null) }
                 // Apply horizontal & bottom nav padding inside the camera layer so clipping matches real screen edges.
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
+                .then(
+                    if (tabletSplitPreview) {
+                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    } else {
+                        Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp)
+                            .padding(bottom = 32.dp)
+                    },
+                ),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             // Top stage: Artwork (or compact header + Synced Lyrics smoothly cross-fading in the exact same slot).
@@ -937,14 +946,16 @@ internal fun CustomNowPlayingPortraitBody(
                                 ),
                         )
                     } else {
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(vertical = 10.dp)
                                 .graphicsLayer { alpha = artViewAlpha },
                             contentAlignment = Alignment.Center,
                         ) {
-                            val baseSize = (if (isCompact) 216.dp else 312.dp) * config.artworkSizeScale.coerceIn(0.80f, 1.10f)
+                            val targetSize = (if (isCompact) 216.dp else 312.dp) * config.artworkSizeScale.coerceIn(0.80f, 1.10f)
+                            val maxFit = minOf(maxWidth, maxHeight).coerceAtLeast(110.dp)
+                            val baseSize = minOf(targetSize, maxFit)
                             PlayerEditableZone(
                                 zone = PlayerZone.ARTWORK,
                                 isEditing = showZoneEdit,
@@ -1176,7 +1187,7 @@ internal fun CustomNowPlayingPortraitBody(
         }
 
         // Zero-height overlay hint when no zone is selected in Edit mode.
-        if (isEditing && !showPresetsTab && selectedZone == null && !showLyrics) {
+        if (isEditing && !showPresetsTab && selectedZone == null && !showLyrics && !tabletSplitPreview) {
             Text(
                 text = "Tap to edit · hold to move",
                 style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),

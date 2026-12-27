@@ -83,7 +83,6 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
-import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.UpdateStatus
@@ -118,7 +117,6 @@ fun AcoustiQAppShell(
 ) {
     with(remember { ShellState() }) {
         val colors = LocalAcoustiQColors.current
-        val widthClass = LocalWindowWidthClass.current
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val appSettings by controller.appSettings.state.collectAsStateWithLifecycle()
@@ -415,19 +413,15 @@ fun AcoustiQAppShell(
                         onToggleAutoFoldDock = onToggleAutoFoldDock,
                         onToggleDynamicTint = onToggleDynamicTint,
                         onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
-                        onCustomizeNowPlaying = if (!widthClass.isTabletOrWide) {
-                            {
-                                if (currentTrack != null) {
-                                    showSettingsSheet = false
-                                    settingsInitialPage = null
-                                    openNowPlayingInCustomize = true
-                                    showNowPlaying = true
-                                } else {
-                                    settingsToast = "Play a song first to customize the player"
-                                }
+                        onCustomizeNowPlaying = {
+                            if (currentTrack != null) {
+                                showSettingsSheet = false
+                                settingsInitialPage = null
+                                openNowPlayingInCustomize = true
+                                showNowPlaying = true
+                            } else {
+                                settingsToast = "Play a song first to customize the player"
                             }
-                        } else {
-                            null
                         },
                         onToggleAutoWatch = { controller.appSettings.setAutoWatchFolders(it) },
                         onToggleExcludedFolder = { controller.appSettings.toggleExcludedFolder(it) },
