@@ -719,196 +719,61 @@ fun NowPlayingScreen(
                     }
 
                     if (widthClass.isTabletOrWide) {
-                        // Tablet / Landscape >= 600dp Split Layout: left stays fully uncovered, right hosts Lyrics or Customizer.
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp)
-                                .padding(top = 8.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val tabletFullBleed = layoutConfig.artworkStyle == PlayerArtworkStyle.FULL_BLEED
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.46f)
-                                    .fillMaxHeight()
-                                    .then(
-                                        if (tabletFullBleed) {
-                                            Modifier.clip(RoundedCornerShape(24.dp))
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                            ) {
-                                if (tabletFullBleed) {
-                                    FullBleedArtworkBackdrop(
-                                        track = current,
-                                        imageLoader = imageLoader,
-                                        isLightBg = isLightPlayerBg,
-                                        fadeStyle = layoutConfig.fullBleedFade,
-                                        fadeStrength = layoutConfig.fullBleedFadeStrength,
-                                        tintColor = coverSeed ?: colors.accent,
-                                        artScaleProvider = { artScaleState.value },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                CustomNowPlayingPortraitBody(
-                                    controller = controller,
-                                    current = current,
-                                    imageLoader = imageLoader,
-                                    config = layoutConfig,
-                                    qualityBadge = qualityBadge,
-                                    isBitPerfect = signalPath.verdict == SignalPathVerdict.BIT_PERFECT,
-                                    activeOutput = activeOutput,
-                                    routeCaption = routeCaption,
-                                    isPlaying = isPlaying,
-                                    durationMs = durationMs,
-                                    shuffleEnabled = queueState.shuffleEnabled,
-                                    repeatMode = queueState.repeatMode,
-                                    glassMode = glassMode,
-                                    appearance = appearance,
-                                    overArtColors = overArtColors,
-                                    lyricsDoc = lyricsDoc,
-                                    hasLyrics = false,
-                                    lyricsOffsetMs = lyricsOffsetMs,
-                                    showLyrics = false,
-                                    fullscreenLyrics = false,
-                                    fullscreenChromeAlpha = 1f,
-                                    lyricsProgressProvider = { 0f },
-                                    fullscreenProgressProvider = { 0f },
-                                    isEditing = customizeMode,
-                                    showPresetsTab = showPresetsTab,
-                                    selectedZone = selectedZone,
-                                    artScaleProvider = { artScaleState.value },
-                                    cameraZoomProvider = { 1f },
-                                    cameraTxProvider = { 0f },
-                                    cameraTyProvider = { 0f },
-                                    artworkSwipeModifier = Modifier.artworkTrackSwipe(
-                                        enabled = { !customizeMode && !currentIsDismissing },
-                                        swipeThresholdPx = swipeThresholdPx,
-                                        dragX = dragX,
-                                        dragXRaw = dragXRaw,
-                                        isSwipingX = { isSwipingX },
-                                        setSwipingX = { isSwipingX = it },
-                                        scope = scope,
-                                        onSkipNext = onNext,
-                                        onSkipPrevious = onPrevious,
-                                    ),
-                                    onSelectZone = { selectedZone = it },
-                                    onBodyViewportMeasured = { _, _, _ -> },
-                                    onZoneRectMeasured = { _, _ -> },
-                                    onUpdateLayout = { updated -> updateLayout(updated) },
-                                    onOpenAlbum = onOpenAlbum,
-                                    onOpenArtist = onOpenArtist,
-                                    onFlipLyrics = {},
-                                    onCloseLyrics = {},
-                                    onEnterFullscreen = {},
-                                    onExitFullscreen = {},
-                                    onTapLyricsStage = {},
-                                    onOpenLyricsOptions = { showLyricsOptions = true },
-                                    onOpenQueueSheet = onOpenQueueSheet,
-                                    onOpenAudioOutput = onOpenAudioOutput,
-                                    onOpenSignalPath = onOpenSignalPath,
-                                    onOpenSleepTimer = { showSleepTimerSheet = true },
-                                    onPrevious = onPrevious,
-                                    onTogglePlayPause = onTogglePlayPause,
-                                    onNext = onNext,
-                                    tabletSplitPreview = true,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(if (tabletFullBleed) Modifier.padding(horizontal = 12.dp, vertical = 8.dp) else Modifier),
-                                )
-                            }
-
-                            if (customizeMode) {
-                                val selectedIdx = selectedZone?.let { layoutConfig.order.indexOf(it) } ?: -1
-                                Box(
-                                    modifier = Modifier
-                                        .weight(0.54f)
-                                        .fillMaxHeight(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (!showPresetsTab && selectedZone == null) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                                            modifier = Modifier.padding(24.dp),
-                                        ) {
-                                            Text(
-                                                text = "Tap any part of the player on the left to edit it",
-                                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
-                                                color = OverArtSecondary,
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(OverArtPrimary)
-                                                    .clickable { showPresetsTab = true }
-                                                    .padding(horizontal = 18.dp, vertical = 9.dp),
-                                            ) {
-                                                Text(
-                                                    text = "Browse presets",
-                                                    style = AcoustiQTypography.RowTitle.copy(fontSize = 13.sp),
-                                                    color = if (isLightPlayerBg) Color.White else Color(0xFF0F141C),
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        PlayerCustomInspectorSheet(
-                                            showPresetsTab = showPresetsTab,
-                                            selectedZone = selectedZone,
-                                            config = layoutConfig,
-                                            savedPresets = savedPresets,
-                                            activeSavedPresetId = activeSavedPresetId,
-                                            qualityBadge = qualityBadge,
-                                            coverTintColor = coverSeed ?: colors.accent,
-                                            glassMode = glassMode,
-                                            canMoveUp = selectedIdx > 0,
-                                            canMoveDown = selectedIdx >= 0 && selectedIdx < layoutConfig.order.lastIndex,
-                                            onMoveZone = { zone, dir ->
-                                                updateLayout(
-                                                    layoutConfig.copy(
-                                                        order = PlayerLayoutConfig.moveZone(layoutConfig.order, zone, dir),
-                                                    ).asCustom(),
-                                                )
-                                            },
-                                            onApplyPreset = { preset -> updateLayout(PlayerLayoutConfig.forPreset(preset)) },
-                                            onApplySavedPreset = { saved -> updateLayout(saved.config.asCustom(), savedPresetId = saved.id) },
-                                            onSavePreset = { name ->
-                                                val nextList = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
-                                                savedPresets = nextList
-                                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
-                                            },
-                                            onDeletePreset = { id ->
-                                                savedPresets = PlayerLayoutPreferences.deletePreset(context, id)
-                                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
-                                            },
-                                            onUpdateConfig = { updated -> updateLayout(updated) },
-                                            onCloseZone = { selectedZone = null },
-                                            isEmbeddedPanel = true,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                            } else {
-                                TabletPlayerPane(
-                                    controller = controller,
-                                    current = current,
-                                    lyrics = lyricsDoc,
-                                    appearance = appearance,
-                                    overArtColors = overArtColors,
-                                    isPlaying = isPlaying,
-                                    onOpenLyricsOptions = { showLyricsOptions = true },
-                                    onOpenSignalPath = onOpenSignalPath,
-                                    modifier = Modifier
-                                        .weight(0.54f)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                        }
+                        NowPlayingTabletSplit(
+                            context = context,
+                            controller = controller,
+                            current = current,
+                            imageLoader = imageLoader,
+                            isLightPlayerBg = isLightPlayerBg,
+                            coverSeed = coverSeed,
+                            colors = colors,
+                            overArtColors = overArtColors,
+                            OverArtPrimary = OverArtPrimary,
+                            OverArtSecondary = OverArtSecondary,
+                            layoutConfig = layoutConfig,
+                            savedPresets = savedPresets,
+                            activeSavedPresetId = activeSavedPresetId,
+                            qualityBadge = qualityBadge,
+                            signalPath = signalPath,
+                            activeOutput = activeOutput,
+                            routeCaption = routeCaption,
+                            isPlaying = isPlaying,
+                            durationMs = durationMs,
+                            queueState = queueState,
+                            glassMode = glassMode,
+                            appearance = appearance,
+                            lyricsDoc = lyricsDoc,
+                            lyricsOffsetMs = lyricsOffsetMs,
+                            customizeMode = customizeMode,
+                            showPresetsTab = showPresetsTab,
+                            selectedZone = selectedZone,
+                            artScaleState = artScaleState,
+                            currentIsDismissing = currentIsDismissing,
+                            swipeThresholdPx = swipeThresholdPx,
+                            dragX = dragX,
+                            dragXRaw = dragXRaw,
+                            isSwipingX = isSwipingX,
+                            setSwipingX = { isSwipingX = it },
+                            scope = scope,
+                            onSelectZone = { selectedZone = it },
+                            onShowPresetsTabChange = { showPresetsTab = it },
+                            onUpdateLayout = { cfg, savedId -> updateLayout(cfg, savedPresetId = savedId) },
+                            onSavedPresetsChanged = { list, activeId ->
+                                savedPresets = list
+                                activeSavedPresetId = activeId
+                            },
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist,
+                            onOpenLyricsOptions = { showLyricsOptions = true },
+                            onOpenQueueSheet = onOpenQueueSheet,
+                            onOpenAudioOutput = onOpenAudioOutput,
+                            onOpenSignalPath = onOpenSignalPath,
+                            onOpenSleepTimer = { showSleepTimerSheet = true },
+                            onPrevious = onPrevious,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onNext = onNext,
+                            modifier = Modifier.weight(1f),
+                        )
                     } else {
                         CustomNowPlayingPortraitBody(
                             controller = controller,
@@ -1007,185 +872,82 @@ fun NowPlayingScreen(
             }
         }
 
-        // Rendered as siblings outside overlayBackdrop so all Now Playing popups blur the full player.
-            CompositionLocalProvider(
-                LocalAppBackdrop provides if (glassActive) overlayBackdrop else null,
-                LocalPlayerIsLightBg provides isLightPlayerBg,
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Dismiss open sheet when tapping outside it so clicks never fall through to hidden items.
-                    val customSheetOpen = customizeMode && !widthClass.isTabletOrWide && !showLyrics &&
-                        (showPresetsTab || selectedZone != null)
-                    if (customSheetOpen) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(interactionSource = null, indication = null) {
-                                    if (showPresetsTab) showPresetsTab = false else selectedZone = null
-                                },
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = customizeMode && !widthClass.isTabletOrWide && !showLyrics,
-                        enter = fadeIn(tween(180)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 },
-                        exit = fadeOut(tween(150)) + slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 2 },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    ) {
-                        val selectedIdx = selectedZone?.let { layoutConfig.order.indexOf(it) } ?: -1
-                        PlayerCustomInspectorSheet(
-                            showPresetsTab = showPresetsTab,
-                            selectedZone = selectedZone,
-                            config = layoutConfig,
-                            savedPresets = savedPresets,
-                            activeSavedPresetId = activeSavedPresetId,
-                            qualityBadge = qualityBadge,
-                            coverTintColor = coverSeed ?: colors.accent,
-                            glassMode = glassMode,
-                            canMoveUp = selectedIdx > 0,
-                            canMoveDown = selectedIdx >= 0 && selectedIdx < layoutConfig.order.lastIndex,
-                            onMoveZone = { zone, dir ->
-                                updateLayout(
-                                    layoutConfig.copy(
-                                        order = PlayerLayoutConfig.moveZone(layoutConfig.order, zone, dir),
-                                    ).asCustom(),
-                                )
-                            },
-                            onApplyPreset = { preset -> updateLayout(PlayerLayoutConfig.forPreset(preset)) },
-                            onApplySavedPreset = { saved -> updateLayout(saved.config.asCustom(), savedPresetId = saved.id) },
-                            onSavePreset = { name ->
-                                val nextList = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
-                                savedPresets = nextList
-                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
-                            },
-                            onDeletePreset = { id ->
-                                savedPresets = PlayerLayoutPreferences.deletePreset(context, id)
-                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
-                            },
-                            onUpdateConfig = { updated -> updateLayout(updated) },
-                            onCloseZone = { selectedZone = null },
-                            onSheetTopMeasured = { top -> sheetTopY = top },
-                        )
-                    }
-                    PlayerMenu(
-                        visible = showPlayerMenu,
-                        anchor = moreAnchorBounds,
-                        sleepTimer = sleepTimer,
-                        lyricsOpen = showLyrics,
-                        onDismiss = { showPlayerMenu = false },
-                        onToggleLyrics = if (!widthClass.isTabletOrWide) {
-                            {
-                                if (showLyrics) {
-                                    fullscreenLyrics = false
-                                    fullscreenChromeVisible = true
-                                    showLyrics = false
-                                } else {
-                                    showLyrics = true
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                        onOpenSleepTimer = { showSleepTimerSheet = true },
-                        onOpenAudioOutput = onOpenAudioOutput,
-                        onOpenSignalPath = onOpenSignalPath,
-                        onCustomizePlayer = {
-                            fullscreenLyrics = false
-                            showLyrics = false
-                            showPresetsTab = false
-                            selectedZone = null
-                            layoutConfig = PlayerLayoutPreferences.load(context)
-                            savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
-                            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
-                            customizeMode = true
-                        },
-                        onOpenTrackOptions = { onOpenTrackOptions(current, moreAnchorBounds) },
-                    )
-
-                    AnimatedOverlayPresence(visible = showSleepTimerSheet) {
-                        SleepTimerSheet(
-                            state = sleepTimer,
-                            onSelectMinutes = { minutes ->
-                                controller.startSleepTimer(minutes * 60_000L)
-                            },
-                            onSelectEndOfTrack = {
-                                controller.startSleepAfterTrack()
-                            },
-                            onCancelTimer = {
-                                controller.cancelSleepTimer()
-                            },
-                            onDismiss = { showSleepTimerSheet = false },
-                        )
-                    }
-
-                    AnimatedOverlayPresence(visible = showLyricsOptions) {
-                        LyricsOptionsDialog(
-                            document = lyricsDoc,
-                            fontScale = appearance.lyricsFontScale,
-                            centered = appearance.lyricsCentered,
-                            lyricsStyle = appearance.lyricsStyle,
-                            lyricsOffsetMs = lyricsOffsetMs,
-                            onChangeFontScale = onChangeLyricsFontScale,
-                            onChangeCentered = onChangeLyricsCentered,
-                            onChangeStyle = onChangeLyricsStyle,
-                            onAdjustOffset = { controller.adjustLyricsOffsetMs(it) },
-                            onResetOffset = { controller.setLyricsOffsetMs(0L) },
-                            onExportLrc = {
-                                val savedName = exportLyricsToDownloads(context, current, lyricsDoc)
-                                val msg = if (savedName != null) "Saved to Downloads/$savedName" else "Nothing to export"
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            },
-                            onDismiss = { showLyricsOptions = false },
-                        )
-                    }
-
-                    if (showResetConfirm) {
-                        val dialogBg = if (isLightPlayerBg) Color.White else Color(0xFF1A1B1F)
-                        val dialogFg = if (isLightPlayerBg) Color(0xFF0F141C) else Color.White
-                        val dialogSub = dialogFg.copy(alpha = 0.65f)
-                        val dangerColor = if (isLightPlayerBg) Color(0xFFB3261E) else Color(0xFFFF6B6B)
-                        AlertDialog(
-                            onDismissRequest = { showResetConfirm = false },
-                            containerColor = dialogBg,
-                            title = {
-                                Text(
-                                    text = "Reset layout?",
-                                    style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
-                                    color = dialogFg,
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = "Put all player items back to the default layout? Saved presets will not be deleted.",
-                                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp),
-                                    color = dialogSub,
-                                )
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showResetConfirm = false }) {
-                                    Text("Cancel", color = dialogSub)
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        showResetConfirm = false
-                                        updateLayout(PlayerLayoutConfig.Balanced)
-                                        selectedZone = null
-                                    },
-                                ) {
-                                    Text("Reset", color = dangerColor, fontWeight = FontWeight.SemiBold)
-                                }
-                            },
-                        )
+        NowPlayingOverlays(
+            context = context,
+            controller = controller,
+            current = current,
+            glassActive = glassActive,
+            overlayBackdrop = overlayBackdrop,
+            isLightPlayerBg = isLightPlayerBg,
+            isTabletOrWide = widthClass.isTabletOrWide,
+            customizeMode = customizeMode,
+            showPresetsTab = showPresetsTab,
+            selectedZone = selectedZone,
+            layoutConfig = layoutConfig,
+            savedPresets = savedPresets,
+            activeSavedPresetId = activeSavedPresetId,
+            qualityBadge = qualityBadge,
+            coverSeed = coverSeed,
+            colors = colors,
+            glassMode = glassMode,
+            showPlayerMenu = showPlayerMenu,
+            moreAnchorBounds = moreAnchorBounds,
+            sleepTimer = sleepTimer,
+            showLyrics = showLyrics,
+            showSleepTimerSheet = showSleepTimerSheet,
+            showLyricsOptions = showLyricsOptions,
+            showResetConfirm = showResetConfirm,
+            lyricsDoc = lyricsDoc,
+            appearance = appearance,
+            lyricsOffsetMs = lyricsOffsetMs,
+            onShowPresetsTabChange = { showPresetsTab = it },
+            onSelectZone = { selectedZone = it },
+            onUpdateLayout = { cfg, savedId -> updateLayout(cfg, savedPresetId = savedId) },
+            onSavedPresetsChanged = { list, activeId ->
+                savedPresets = list
+                activeSavedPresetId = activeId
+            },
+            onSheetTopMeasured = { top -> sheetTopY = top },
+            onDismissPlayerMenu = { showPlayerMenu = false },
+            onToggleLyrics = if (!widthClass.isTabletOrWide) {
+                {
+                    if (showLyrics) {
+                        fullscreenLyrics = false
+                        fullscreenChromeVisible = true
+                        showLyrics = false
+                    } else {
+                        showLyrics = true
                     }
                 }
-            }
-        }
+            } else {
+                null
+            },
+            onOpenSleepTimer = { showSleepTimerSheet = true },
+            onOpenAudioOutput = onOpenAudioOutput,
+            onOpenSignalPath = onOpenSignalPath,
+            onEnterCustomize = {
+                fullscreenLyrics = false
+                showLyrics = false
+                showPresetsTab = false
+                selectedZone = null
+                layoutConfig = PlayerLayoutPreferences.load(context)
+                savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
+                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                customizeMode = true
+            },
+            onOpenTrackOptions = onOpenTrackOptions,
+            onDismissSleepTimer = { showSleepTimerSheet = false },
+            onChangeLyricsFontScale = onChangeLyricsFontScale,
+            onChangeLyricsCentered = onChangeLyricsCentered,
+            onChangeLyricsStyle = onChangeLyricsStyle,
+            onDismissLyricsOptions = { showLyricsOptions = false },
+            onDismissResetConfirm = { showResetConfirm = false },
+            onConfirmResetLayout = {
+                showResetConfirm = false
+                updateLayout(PlayerLayoutConfig.Balanced)
+                selectedZone = null
+            },
+        )
     }
 }
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
