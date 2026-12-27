@@ -77,8 +77,8 @@ internal class ShellLibrary(
 
 /** Navigation, scroll positions, and open overlays of the app shell. */
 @Stable
-internal class ShellState {
-    var selectedTab by mutableStateOf(AcoustiQTab.HOME)
+internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
+    var selectedTab by mutableStateOf(initialTab)
         private set
     var librarySubTab by mutableStateOf(LibrarySubTab.TRACKS)
     var inspectSubTab by mutableStateOf(InspectSubTab.TRACK)

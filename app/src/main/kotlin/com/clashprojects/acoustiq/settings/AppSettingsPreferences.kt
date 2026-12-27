@@ -17,6 +17,7 @@ data class AppSettingsState(
     val skippedUpdateTag: String? = null,
     val excludedFolders: Set<String> = emptySet(),
     val recentSearches: List<String> = emptyList(),
+    val startupTab: String = "HOME",
 )
 
 /**
@@ -42,6 +43,7 @@ class AppSettingsPreferences(context: Context) {
             skippedUpdateTag = prefs.getString(KEY_SKIPPED_TAG, null),
             excludedFolders = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet() ?: emptySet(),
             recentSearches = prefs.getString(KEY_RECENT_SEARCHES, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
+            startupTab = prefs.getString(KEY_STARTUP_TAB, "HOME") ?: "HOME",
         )
     }
 
@@ -117,6 +119,11 @@ class AppSettingsPreferences(context: Context) {
         )
     }
 
+    fun setStartupTab(tabName: String) = update(
+        transform = { it.copy(startupTab = tabName) },
+        save = { prefs.edit().putString(KEY_STARTUP_TAB, tabName).apply() },
+    )
+
     fun clearRecentSearches() = update(
         transform = { it.copy(recentSearches = emptyList()) },
         save = { prefs.edit().remove(KEY_RECENT_SEARCHES).apply() },
@@ -134,6 +141,7 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_SKIPPED_TAG = "skipped_update_tag"
         private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
         private const val KEY_RECENT_SEARCHES = "recent_searches"
+        private const val KEY_STARTUP_TAB = "startup_tab"
         private const val MAX_RECENT_SEARCHES = 8
 
         fun withRecentSearch(current: List<String>, query: String): List<String> {

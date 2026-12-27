@@ -58,6 +58,7 @@ import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQBottomChrome
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQChromeCircleButton
+import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.BottomChromeMetrics
 import com.clashprojects.acoustiq.ui.chrome.LocalAppBackdrop
 import com.clashprojects.acoustiq.ui.chrome.LocalBottomChromeInset
@@ -115,7 +116,11 @@ fun AcoustiQAppShell(
     onOpenInspectSystemFiles: () -> Unit = {},
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
 ) {
-    with(remember { ShellState() }) {
+    val initialTab = remember {
+        val raw = controller.appSettings.state.value.startupTab
+        AcoustiQTab.entries.firstOrNull { it.name == raw } ?: AcoustiQTab.HOME
+    }
+    with(remember { ShellState(initialTab = initialTab) }) {
         val colors = LocalAcoustiQColors.current
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -426,6 +431,7 @@ fun AcoustiQAppShell(
                         onToggleAutoWatch = { controller.appSettings.setAutoWatchFolders(it) },
                         onToggleExcludedFolder = { controller.appSettings.toggleExcludedFolder(it) },
                         onClearExcludedFolders = { controller.appSettings.clearExcludedFolders() },
+                        onSelectStartupTab = { controller.appSettings.setStartupTab(it) },
                         onToggleKeepPlaying = { controller.appSettings.setKeepPlayingWhenClosed(it) },
                         onToggleRestoreQueue = { controller.appSettings.setRestoreQueueOnOpen(it) },
                         onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },

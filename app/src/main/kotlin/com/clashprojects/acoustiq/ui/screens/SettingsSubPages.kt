@@ -45,6 +45,7 @@ import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.settings.AppSettingsState
+import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AcoustiQSwitch
 import com.clashprojects.acoustiq.ui.components.GlassOpticsPreviewCard
@@ -70,11 +71,13 @@ fun LibrarySettingsPage(
     folders: List<AudioFolder>,
     autoWatch: Boolean,
     excludedFolders: Set<String> = emptySet(),
+    startupTab: String = "HOME",
     showBack: Boolean,
     onBack: () -> Unit,
     onToggleAutoWatch: (Boolean) -> Unit,
     onToggleExcludedFolder: (String) -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
+    onSelectStartupTab: (String) -> Unit = {},
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
     onMessage: (String) -> Unit,
@@ -203,6 +206,26 @@ fun LibrarySettingsPage(
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsLinkRow(title = "Rescan library", onClick = onRescanLibrary)
+        }
+
+        SettingsGroupLabel("Startup")
+        SettingsGroupCard {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Open on launch",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = AcoustiQTab.entries,
+                    selected = AcoustiQTab.entries.firstOrNull { it.name == startupTab } ?: AcoustiQTab.HOME,
+                    label = { it.label },
+                    onSelect = { onSelectStartupTab(it.name) },
+                )
+            }
         }
 
         BackupSettingsGroup(onMessage = onMessage)
