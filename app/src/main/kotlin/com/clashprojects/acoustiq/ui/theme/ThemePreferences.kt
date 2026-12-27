@@ -24,9 +24,13 @@ class ThemePreferences(context: Context) {
             "SYSTEM" -> ThemeMode.SYSTEM
             else -> ThemeMode.DARK
         }
-        val accent = prefs[KEY_ACCENT_PRESET]
-            ?.let { raw -> AccentPreset.entries.firstOrNull { it.name == raw } }
-            ?: AccentPreset.CYAN
+        val migratedMono = prefs[KEY_ACCENT_MIGRATED_MONO_V1] == true
+        val rawAccent = prefs[KEY_ACCENT_PRESET]
+        val accent = when {
+            rawAccent == null -> AccentPreset.MONOCHROME
+            !migratedMono && rawAccent == AccentPreset.CYAN.name -> AccentPreset.MONOCHROME
+            else -> AccentPreset.entries.firstOrNull { it.name == rawAccent } ?: AccentPreset.MONOCHROME
+        }
         val glassMode = when (prefs[KEY_GLASS_MODE]) {
             GlassMode.OFF.name -> GlassMode.OFF
             GlassMode.OPTICAL.name, "FROST" -> GlassMode.OPTICAL
@@ -66,7 +70,21 @@ class ThemePreferences(context: Context) {
     }
 
     suspend fun setAccentPreset(preset: AccentPreset) {
-        appContext.appearanceDataStore.edit { it[KEY_ACCENT_PRESET] = preset.name }
+        appContext.appearanceDataStore.edit { prefs ->
+            prefs[KEY_ACCENT_PRESET] = preset.name
+            prefs[KEY_ACCENT_MIGRATED_MONO_V1] = true
+        }
+    }
+
+    /** One-time upgrade moving previous default-blue users onto Monochrome while allowing Cyan later. */
+    suspend fun migrateDefaultAccentToMonochrome() {
+        appContext.appearanceDataStore.edit { prefs ->
+            if (prefs[KEY_ACCENT_MIGRATED_MONO_V1] == true) return@edit
+            if (prefs[KEY_ACCENT_PRESET] == null || prefs[KEY_ACCENT_PRESET] == AccentPreset.CYAN.name) {
+                prefs[KEY_ACCENT_PRESET] = AccentPreset.MONOCHROME.name
+            }
+            prefs[KEY_ACCENT_MIGRATED_MONO_V1] = true
+        }
     }
 
     suspend fun setGlassMode(mode: GlassMode) {
@@ -111,6 +129,7 @@ class ThemePreferences(context: Context) {
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        private val KEY_ACCENT_MIGRATED_MONO_V1 = booleanPreferencesKey("accent_migrated_mono_v1")
         private val KEY_GLASS_MODE = stringPreferencesKey("glass_mode")
         private val KEY_APP_FONT = stringPreferencesKey("app_font")
         private val KEY_LIQUID_GLASS = booleanPreferencesKey("liquid_glass")

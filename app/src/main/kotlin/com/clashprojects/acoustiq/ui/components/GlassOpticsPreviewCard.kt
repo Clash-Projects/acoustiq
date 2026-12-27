@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -25,21 +24,22 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.LocalAppBackdrop
 import com.clashprojects.acoustiq.ui.chrome.LocalGlassMode
 import com.clashprojects.acoustiq.ui.chrome.LocalGlassPerformanceMode
 import com.clashprojects.acoustiq.ui.chrome.OpticalTabBar
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 /**
- * Interactive miniature optical preview stage allowing live touch & lens drag comparisons
- * across Glass Quality modes without leaving the Appearance sheet.
+ * Interactive dock preview with crisp miniature album cards underneath so Liquid Glass refraction
+ * and flat Matte mode are immediately distinguishable.
  */
 @Composable
 fun GlassOpticsPreviewCard(
@@ -51,10 +51,15 @@ fun GlassOpticsPreviewCard(
     var previewTab by remember { mutableStateOf(AcoustiQTab.HOME) }
     val glassActive = appearance.isLiquidGlass && isLiquidGlassSupported()
 
-    val baseBg = if (colors.isDark) Color(0xFF0B0C10) else Color(0xFFECEDF2)
-    val blobA = colors.accent.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
-    val blobB = if (colors.isDark) Color(0xFF3A3F52).copy(alpha = 0.55f) else Color(0xFFC7CCD8).copy(alpha = 0.72f)
-    val blobC = if (colors.isDark) Color(0xFF1F2330) else Color(0xFFFFFFFF)
+    val baseBg = if (colors.isDark) Color(0xFF0D0E12) else Color(0xFFE8EBF0)
+    val tilePalettes = remember {
+        listOf(
+            Color(0xFF8A1727) to Color(0xFF26103C),
+            Color(0xFF0C4A6E) to Color(0xFF0891B2),
+            Color(0xFF5C4308) to Color(0xFFD97706),
+            Color(0xFF2E1065) to Color(0xFF7C3AED),
+        )
+    }
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -64,60 +69,60 @@ fun GlassOpticsPreviewCard(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
-                .height(112.dp)
+                .height(126.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .border(0.5.dp, colors.hairline, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            // Layered tonal surface behind the dock so refraction stays crisp instead of muddy rainbow colors
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .then(if (glassActive) Modifier.layerBackdrop(previewBackdrop) else Modifier)
                     .background(baseBg),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(150.dp)
-                        .align(Alignment.TopEnd)
-                        .background(
-                            Brush.radialGradient(colors = listOf(blobA, Color.Transparent)),
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(130.dp)
-                        .align(Alignment.BottomStart)
-                        .background(
-                            Brush.radialGradient(colors = listOf(blobB, Color.Transparent)),
-                        ),
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .align(Alignment.Center)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    repeat(3) { idx ->
+                    tilePalettes.forEach { (start, end) ->
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (idx == 1) colors.accent.copy(alpha = 0.16f) else blobC.copy(alpha = 0.65f)),
+                                .height(88.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.linearGradient(listOf(start, end))),
                         )
                     }
                 }
-                Text(
-                    text = "Preview",
-                    style = AcoustiQTypography.MonoBadge.copy(fontWeight = FontWeight.Medium),
-                    color = colors.textSecondary.copy(alpha = 0.85f),
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    (if (colors.isDark) Color.Black else Color(0xFFF2F4F7)).copy(alpha = 0.45f),
+                                ),
+                            ),
+                        ),
                 )
             }
+
+            Text(
+                text = if (glassActive) "Liquid Glass" else "Matte",
+                style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                color = if (colors.isDark) Color.White else Color(0xFF0B0D12),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background((if (colors.isDark) Color.Black else Color.White).copy(alpha = if (colors.isDark) 0.48f else 0.78f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
 
             CompositionLocalProvider(
                 LocalAppBackdrop provides if (glassActive) previewBackdrop else null,
@@ -128,7 +133,7 @@ fun GlassOpticsPreviewCard(
                     selectedTab = previewTab,
                     glassMode = appearance.glassMode,
                     onSelectTab = { previewTab = it },
-                    modifier = Modifier.padding(top = 24.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
+                    modifier = Modifier.padding(bottom = 12.dp, start = 14.dp, end = 14.dp),
                 )
             }
         }

@@ -12,7 +12,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.runtime.Composable
@@ -30,6 +29,8 @@ import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
+import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
+import com.clashprojects.acoustiq.ui.components.artTheme
 import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
 import com.clashprojects.acoustiq.ui.screens.AlbumsPage
 import com.clashprojects.acoustiq.ui.screens.ArtistDetailView
@@ -49,6 +50,7 @@ import com.clashprojects.acoustiq.ui.screens.TrackCollectionView
 import com.clashprojects.acoustiq.ui.screens.TracksPage
 import com.clashprojects.acoustiq.ui.screens.countLabel
 import com.clashprojects.acoustiq.ui.screens.icon
+import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import kotlinx.coroutines.launch
 
 /** Actions of the shell that need an Android launcher or permission from the activity. */
@@ -316,8 +318,8 @@ private fun ShellState.DetailPage(
 ) {
     val scope = rememberCoroutineScope()
     val listState = remember(page) { listStateFor(page) }
-    val collection: @Composable (String, List<AudioTrack>, ImageVector, String, String) -> Unit =
-        { title, tracks, icon, emptyTitle, emptyMessage ->
+    val collection: @Composable (String, List<AudioTrack>, ImageVector, String, String, CollectionArtTheme?, Boolean) -> Unit =
+        { title, tracks, icon, emptyTitle, emptyMessage, artTheme, fanDailyMix ->
             TrackCollectionView(
                 title = title,
                 tracks = tracks,
@@ -331,27 +333,32 @@ private fun ShellState.DetailPage(
                 onBack = { goBack() },
                 onPlayTracks = onPlayTracks,
                 onTrackOptions = onTrackOptions,
+                artTheme = artTheme,
+                fanDailyMix = fanDailyMix,
             )
         }
     when (val route = page.route) {
         LibraryDetailRoute.LikedSongs -> collection(
-            "Liked Songs", library.likedTracks, Icons.Rounded.Favorite,
+            "Liked Songs", library.likedTracks, AcoustiQIcons.HeartOutline,
             "No liked songs yet", "Tap the heart on a track and it is kept here.",
+            CollectionArtTheme.LIKED, false,
         )
 
         LibraryDetailRoute.DailyMix -> collection(
             "Daily Mix", library.catalog.dailyMix, Icons.Rounded.Shuffle,
             "Nothing to mix yet", "Add music to your library first.",
+            null, true,
         )
 
         is LibraryDetailRoute.Collection -> collection(
             route.collection.label, library.catalog.collections[route.collection].orEmpty(), route.collection.icon,
             "No tracks here yet", "This list fills by itself as you listen.",
+            route.collection.artTheme(), false,
         )
 
         is LibraryDetailRoute.Genre -> {
             val genre = library.genres.firstOrNull { it.key == route.key } ?: return MissingDetail(route)
-            collection(genre.name, genre.tracks, Icons.Rounded.MusicNote, "", "")
+            collection(genre.name, genre.tracks, Icons.Rounded.MusicNote, "", "", null, false)
         }
 
         LibraryDetailRoute.Stats -> StatsScreen(

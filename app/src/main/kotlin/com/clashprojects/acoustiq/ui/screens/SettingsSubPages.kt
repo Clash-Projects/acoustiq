@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -380,22 +379,6 @@ fun AppearanceSettingsPage(
 
         GlassOpticsPreviewCard(appearance = appearance)
 
-        SettingsGroupLabel("Theme")
-        SegmentedPills(
-            options = ThemeMode.entries,
-            selected = appearance.themeMode,
-            label = { it.label },
-            onSelect = onSelectThemeMode,
-        )
-
-        SettingsGroupLabel("Player Background")
-        SegmentedPills(
-            options = PlayerBackgroundMode.entries,
-            selected = appearance.playerBackgroundMode,
-            label = { it.label },
-            onSelect = onSelectPlayerBackgroundMode,
-        )
-
         val context = LocalContext.current
         var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
         var savedPresets by remember { mutableStateOf(PlayerLayoutPreferences.loadSavedPresets(context)) }
@@ -410,84 +393,197 @@ fun AppearanceSettingsPage(
         } else {
             null
         }
-        SettingsGroupLabel(
-            when {
-                activeSavedPreset != null -> "Now Playing Layout · ${activeSavedPreset.name}"
-                layoutConfig.preset == PlayerPreset.CUSTOM -> "Now Playing Layout · Custom"
-                else -> "Now Playing Layout"
-            },
-        )
-        SegmentedPills(
-            options = selectablePresets,
-            selected = if (layoutConfig.preset == PlayerPreset.CUSTOM) {
-                PlayerPreset.BALANCED
-            } else {
-                layoutConfig.preset
-            },
-            label = { it.label },
-            onSelect = { preset ->
-                val updated = PlayerLayoutConfig.forPreset(preset)
-                layoutConfig = updated
-                activeSavedPresetId = null
-                PlayerLayoutPreferences.save(context, updated)
-                PlayerLayoutPreferences.setActiveSavedPresetId(context, null)
-            },
-        )
-        if (savedPresets.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+
+        SettingsGroupLabel("Look")
+        SettingsGroupCard {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                savedPresets.forEach { saved ->
-                    val isMatch = activeSavedPreset?.id == saved.id
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isMatch) colors.accent.copy(alpha = 0.14f) else colors.surface)
-                            .border(
-                                width = if (isMatch) 1.2.dp else 0.75.dp,
-                                color = if (isMatch) colors.accent else colors.hairline,
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .clickable {
-                                val updated = saved.config.asCustom()
-                                layoutConfig = updated
-                                activeSavedPresetId = saved.id
-                                PlayerLayoutPreferences.save(context, updated)
-                                PlayerLayoutPreferences.setActiveSavedPresetId(context, saved.id)
-                            }
-                            .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = saved.name,
-                            style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                Text(
+                    text = "Theme",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = ThemeMode.entries,
+                    selected = appearance.themeMode,
+                    label = { it.label },
+                    onSelect = onSelectThemeMode,
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Accent · ${appearance.accentPreset.label}",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val wallpaper = wallpaperAccent(colors.isDark)
+                    // Without a system palette the wallpaper accent would only repeat the default one.
+                    AccentPreset.entries.filter { it != AccentPreset.WALLPAPER || wallpaper != null }.forEach { preset ->
+                        AccentSwatchCircle(
+                            swatch = AcoustiQPaletteResolver.resolveAccent(preset, colors.isDark, wallpaper),
+                            selected = appearance.accentPreset == preset,
+                            onClick = { onSelectAccent(preset) },
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .clickable { pendingDeletePreset = saved },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Delete ${saved.name}",
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Font",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val fonts = AppFontOption.entries
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FontSpecimenCard(fonts[0], appearance.appFont == fonts[0], { onSelectAppFont(fonts[0]) }, Modifier.weight(1f))
+                        FontSpecimenCard(fonts[1], appearance.appFont == fonts[1], { onSelectAppFont(fonts[1]) }, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FontSpecimenCard(fonts[2], appearance.appFont == fonts[2], { onSelectAppFont(fonts[2]) }, Modifier.weight(1f))
+                        FontSpecimenCard(fonts[3], appearance.appFont == fonts[3], { onSelectAppFont(fonts[3]) }, Modifier.weight(1f))
                     }
                 }
             }
         }
+
+        SettingsGroupLabel("Now Playing")
+        SettingsGroupCard {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Layout",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = when {
+                            activeSavedPreset != null -> activeSavedPreset.name
+                            layoutConfig.preset == PlayerPreset.CUSTOM -> "Custom"
+                            else -> layoutConfig.preset.label
+                        },
+                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp),
+                        color = if (layoutConfig.preset == PlayerPreset.CUSTOM) colors.accent else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // Clear built-in pill highlight whenever a custom or saved preset is active.
+                SegmentedPills(
+                    options = selectablePresets,
+                    selected = if (layoutConfig.preset == PlayerPreset.CUSTOM) null else layoutConfig.preset,
+                    label = { it.label },
+                    onSelect = { preset ->
+                        val updated = PlayerLayoutConfig.forPreset(preset)
+                        layoutConfig = updated
+                        activeSavedPresetId = null
+                        PlayerLayoutPreferences.save(context, updated)
+                        PlayerLayoutPreferences.setActiveSavedPresetId(context, null)
+                    },
+                )
+                if (savedPresets.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        savedPresets.forEach { saved ->
+                            val isMatch = activeSavedPreset?.id == saved.id
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isMatch) colors.accent.copy(alpha = 0.14f) else colors.surfaceElevated.copy(alpha = 0.45f))
+                                    .border(
+                                        width = if (isMatch) 1.2.dp else 0.75.dp,
+                                        color = if (isMatch) colors.accent else colors.hairline,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable {
+                                        val updated = saved.config.asCustom()
+                                        layoutConfig = updated
+                                        activeSavedPresetId = saved.id
+                                        PlayerLayoutPreferences.save(context, updated)
+                                        PlayerLayoutPreferences.setActiveSavedPresetId(context, saved.id)
+                                    }
+                                    .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = saved.name,
+                                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .clickable { pendingDeletePreset = saved },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Delete ${saved.name}",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Background",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = PlayerBackgroundMode.entries,
+                    selected = appearance.playerBackgroundMode,
+                    label = { it.label },
+                    onSelect = onSelectPlayerBackgroundMode,
+                )
+            }
+            if (onCustomizeNowPlaying != null) {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                SettingsLinkRow(
+                    title = "Customize Now Playing",
+                    subtitle = "Also in the 3-dot menu inside the player",
+                    onClick = onCustomizeNowPlaying,
+                )
+            }
+        }
+
         pendingDeletePreset?.let { target ->
             val dangerColor = if (colors.isDark) Color(0xFFFF6B6B) else Color(0xFFB3261E)
             AlertDialog(
@@ -525,48 +621,8 @@ fun AppearanceSettingsPage(
                 },
             )
         }
-        if (onCustomizeNowPlaying != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            SettingsGroupCard {
-                SettingsLinkRow(
-                    title = "Customize Now Playing",
-                    subtitle = "Also in the 3-dot menu inside the player",
-                    onClick = onCustomizeNowPlaying,
-                )
-            }
-        }
 
-        SettingsGroupLabel("Accent · ${appearance.accentPreset.label}")
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 4.dp),
-        ) {
-            val wallpaper = wallpaperAccent(colors.isDark)
-            // Without a system palette the wallpaper accent would only repeat the default one.
-            AccentPreset.entries.filter { it != AccentPreset.WALLPAPER || wallpaper != null }.forEach { preset ->
-                AccentSwatchCircle(
-                    swatch = AcoustiQPaletteResolver.resolveAccent(preset, colors.isDark, wallpaper),
-                    selected = appearance.accentPreset == preset,
-                    onClick = { onSelectAccent(preset) },
-                )
-            }
-        }
-
-        SettingsGroupLabel("Font")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val fonts = AppFontOption.entries
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FontSpecimenCard(fonts[0], appearance.appFont == fonts[0], { onSelectAppFont(fonts[0]) }, Modifier.weight(1f))
-                FontSpecimenCard(fonts[1], appearance.appFont == fonts[1], { onSelectAppFont(fonts[1]) }, Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FontSpecimenCard(fonts[2], appearance.appFont == fonts[2], { onSelectAppFont(fonts[2]) }, Modifier.weight(1f))
-                FontSpecimenCard(fonts[3], appearance.appFont == fonts[3], { onSelectAppFont(fonts[3]) }, Modifier.weight(1f))
-            }
-        }
-
-        SettingsGroupLabel("Display")
+        SettingsGroupLabel("Chrome & Motion")
         SettingsGroupCard {
             SettingsToggleRow(
                 title = "Liquid glass",

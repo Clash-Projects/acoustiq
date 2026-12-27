@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,8 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -41,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,6 +61,7 @@ import com.clashprojects.acoustiq.ui.chrome.bottomChromePadding
 import com.clashprojects.acoustiq.ui.chrome.formatTotalTime
 import com.clashprojects.acoustiq.ui.components.ActivePlayingBars
 import com.clashprojects.acoustiq.ui.components.CoverArt
+import com.clashprojects.acoustiq.ui.components.CoverFan
 import com.clashprojects.acoustiq.ui.components.CoverTile
 import com.clashprojects.acoustiq.ui.components.PillButton
 import com.clashprojects.acoustiq.ui.components.SectionTitle
@@ -73,6 +71,7 @@ import com.clashprojects.acoustiq.ui.components.onSecondaryClick
 import com.clashprojects.acoustiq.ui.components.pressScale
 import com.clashprojects.acoustiq.ui.components.rememberCoverTint
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
+import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
@@ -107,10 +106,10 @@ fun HomeScreen(
     val shortcuts = remember(catalog, likedCount, columns) {
         val all = buildList {
             if (likedCount > 0) {
-                add(Shortcut(Icons.Rounded.Favorite, "Liked Songs", countLabel(likedCount, "track"), onOpenLikedSongs))
+                add(Shortcut(AcoustiQIcons.HeartOutline, "Liked Songs", countLabel(likedCount, "track"), onOpenLikedSongs))
             }
             if (catalog.stats.listenedMs > 0L) {
-                add(Shortcut(Icons.Rounded.Insights, "Your Stats", formatTotalTime(catalog.stats.listenedMs), onOpenStats))
+                add(Shortcut(Icons.Rounded.BarChart, "Your Stats", formatTotalTime(catalog.stats.listenedMs), onOpenStats))
             }
             for (collection in SmartCollection.entries) {
                 val size = catalog.collections[collection]?.size ?: 0
@@ -346,29 +345,6 @@ private fun DailyMixCard(
             }
         }
         CoverFan(covers = covers)
-    }
-}
-
-/** Up to three covers fanned out like a hand of cards, the first one in front. */
-@Composable
-private fun CoverFan(covers: List<Any?>) {
-    Box(modifier = Modifier.size(width = 138.dp, height = 132.dp), contentAlignment = Alignment.CenterStart) {
-        for (i in covers.indices.reversed()) {
-            CoverArt(
-                model = covers[i],
-                contentDescription = null,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .offset(x = (i * 21).dp)
-                    .graphicsLayer {
-                        rotationZ = i * 7f
-                        scaleX = 1f - i * 0.12f
-                        scaleY = scaleX
-                    }
-                    .shadow(elevation = (12 - i * 3).dp, shape = RoundedCornerShape(16.dp))
-                    .size(100.dp),
-            )
-        }
     }
 }
 

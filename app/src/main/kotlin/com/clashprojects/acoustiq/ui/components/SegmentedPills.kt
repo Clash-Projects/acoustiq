@@ -27,7 +27,7 @@ import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 @Composable
 fun <T> SegmentedPills(
     options: List<T>,
-    selected: T,
+    selected: T?,
     label: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,

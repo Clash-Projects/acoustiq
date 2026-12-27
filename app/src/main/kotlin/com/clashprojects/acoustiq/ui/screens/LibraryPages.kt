@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -18,7 +19,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Person
@@ -49,10 +49,14 @@ import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.library.SmartCollection
+import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
+import com.clashprojects.acoustiq.ui.components.CollectionArtTile
 import com.clashprojects.acoustiq.ui.components.CoverTile
 import com.clashprojects.acoustiq.ui.components.FastScroller
 import com.clashprojects.acoustiq.ui.components.PillButton
 import com.clashprojects.acoustiq.ui.components.SectionTitle
+import com.clashprojects.acoustiq.ui.components.artTheme
+import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.components.TrackListRow
 import com.clashprojects.acoustiq.ui.components.scrollLetter
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
@@ -318,9 +322,16 @@ fun PlaylistsPage(
                 title = "Liked Songs",
                 subtitle = countLabel(likedTracks.size, "track"),
                 model = null,
-                fallbackIcon = Icons.Rounded.Favorite,
+                fallbackIcon = AcoustiQIcons.HeartOutline,
                 onClick = onOpenLikedSongs,
                 showDivider = playlists.isNotEmpty(),
+                leadingArt = {
+                    CollectionArtTile(
+                        theme = CollectionArtTheme.LIKED,
+                        icon = AcoustiQIcons.HeartOutline,
+                        modifier = Modifier.size(48.dp),
+                    )
+                },
             )
         }
         itemsIndexed(playlists, key = { _, p -> p.id }) { idx, playlist ->
@@ -333,6 +344,17 @@ fun PlaylistsPage(
                 onClick = { onOpenPlaylist(playlist) },
                 onHold = { onPlaylistHold(playlist) },
                 showDivider = idx < playlists.lastIndex,
+                leadingArt = if (playlist.coverUri.isNullOrBlank()) {
+                    {
+                        CollectionArtTile(
+                            theme = CollectionArtTheme.PLAYLIST,
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
         if (playlists.isEmpty()) {
@@ -355,6 +377,13 @@ fun PlaylistsPage(
                     fallbackIcon = collection.icon,
                     onClick = { onOpenCollection(collection) },
                     showDivider = idx < automatic.lastIndex,
+                    leadingArt = {
+                        CollectionArtTile(
+                            theme = collection.artTheme(),
+                            icon = collection.icon,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    },
                 )
             }
         }

@@ -543,6 +543,100 @@ object AcoustiQIcons {
         }
     }
 
+    val HeartOutline: ImageVector by lazy {
+        vector("AcoustiQHeartOutline") {
+            path(
+                stroke = Ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 20.1f)
+                lineTo(10.85f, 19.05f)
+                curveTo(5.9f, 14.55f, 3f, 11.9f, 3f, 8.65f)
+                curveTo(3f, 6.05f, 5.05f, 4f, 7.65f, 4f)
+                curveTo(9.15f, 4f, 10.6f, 4.7f, 11.5f, 5.8f)
+                lineTo(12f, 6.42f)
+                lineTo(12.5f, 5.8f)
+                curveTo(13.4f, 4.7f, 14.85f, 4f, 16.35f, 4f)
+                curveTo(18.95f, 4f, 21f, 6.05f, 21f, 8.65f)
+                curveTo(21f, 11.9f, 18.1f, 14.55f, 13.15f, 19.05f)
+                close()
+            }
+        }
+    }
+
+    val FlameOutline: ImageVector by lazy {
+        vector("AcoustiQFlameOutline") {
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12.7f, 2.8f)
+                curveTo(12.9f, 4.6f, 12.4f, 6.2f, 11.4f, 7.4f)
+                curveTo(10.7f, 8.2f, 9.6f, 8.6f, 8.7f, 8.3f)
+                curveTo(7.8f, 8.0f, 7.3f, 7.1f, 7.3f, 6.1f)
+                curveTo(5.5f, 8.0f, 4.5f, 10.4f, 4.5f, 13.1f)
+                curveTo(4.5f, 17.2f, 7.9f, 20.5f, 12.0f, 20.5f)
+                curveTo(16.1f, 20.5f, 19.5f, 17.2f, 19.5f, 13.1f)
+                curveTo(19.5f, 9.2f, 17.0f, 5.2f, 12.7f, 2.8f)
+                close()
+            }
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12.2f, 12.2f)
+                curveTo(12.8f, 13.2f, 13.2f, 14.2f, 13.2f, 15.2f)
+                curveTo(13.2f, 16.5f, 12.2f, 17.6f, 11.0f, 17.6f)
+                curveTo(9.8f, 17.6f, 8.8f, 16.6f, 8.8f, 15.3f)
+                curveTo(8.8f, 14.1f, 9.6f, 13.1f, 10.6f, 12.4f)
+            }
+        }
+    }
+
+    val PlayOffOutline: ImageVector by lazy {
+        vector("AcoustiQPlayOffOutline") {
+            path(
+                stroke = Ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(4.2f, 4.2f)
+                lineTo(19.8f, 19.8f)
+            }
+            path(
+                stroke = Ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7.5f, 6.4f)
+                verticalLineTo(5.9f)
+                curveTo(7.5f, 5.0f, 8.5f, 4.5f, 9.3f, 5.0f)
+                lineTo(18.2f, 11.0f)
+                curveTo(18.9f, 11.5f, 18.9f, 12.5f, 18.2f, 13.0f)
+                lineTo(16.3f, 14.3f)
+            }
+            path(
+                stroke = Ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7.5f, 10.6f)
+                verticalLineTo(18.1f)
+                curveTo(7.5f, 19.0f, 8.5f, 19.5f, 9.3f, 19.0f)
+                lineTo(14.2f, 15.7f)
+            }
+        }
+    }
+
     private fun androidx.compose.ui.graphics.vector.PathBuilder.addCutoutBar(
         left: Float,
         top: Float,

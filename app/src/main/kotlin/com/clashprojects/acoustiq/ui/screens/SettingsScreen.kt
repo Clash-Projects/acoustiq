@@ -391,6 +391,7 @@ fun SettingsHeaderBar(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
+                    .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
@@ -398,7 +399,7 @@ fun SettingsHeaderBar(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
                     tint = colors.textPrimary,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

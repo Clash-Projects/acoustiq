@@ -21,8 +21,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,17 +43,18 @@ import com.clashprojects.acoustiq.ui.components.CoverArt
 import com.clashprojects.acoustiq.ui.components.pressScale
 import com.clashprojects.acoustiq.ui.components.rememberCoverTint
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
+import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 
 val SmartCollection.icon: ImageVector
     get() = when (this) {
-        SmartCollection.MOST_PLAYED -> Icons.Rounded.Repeat
+        SmartCollection.MOST_PLAYED -> AcoustiQIcons.FlameOutline
         SmartCollection.RECENTLY_PLAYED -> Icons.Rounded.History
         SmartCollection.RECENTLY_ADDED -> Icons.Rounded.LibraryAdd
         SmartCollection.HI_RES -> Icons.Rounded.GraphicEq
-        SmartCollection.NEVER_PLAYED -> Icons.Rounded.VisibilityOff
+        SmartCollection.NEVER_PLAYED -> AcoustiQIcons.PlayOffOutline
     }
 
 /** Wide tile with an icon, a name, and a count. */

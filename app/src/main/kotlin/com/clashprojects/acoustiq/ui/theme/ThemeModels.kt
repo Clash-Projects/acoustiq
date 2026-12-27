@@ -36,7 +36,7 @@ enum class PlayerBackgroundMode(val label: String) {
 
 data class AppearanceState(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.CYAN,
+    val accentPreset: AccentPreset = AccentPreset.MONOCHROME,
     val glassMode: GlassMode = GlassMode.OPTICAL,
     val appFont: AppFontOption = AppFontOption.GOOGLE_SANS_FLEX,
     val betterGlassPerformance: Boolean = true,
