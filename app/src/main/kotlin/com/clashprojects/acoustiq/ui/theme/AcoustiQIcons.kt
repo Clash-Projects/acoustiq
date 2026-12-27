@@ -578,38 +578,29 @@ object AcoustiQIcons {
 
     val PlayOffOutline: ImageVector by lazy {
         vector("AcoustiQPlayOffOutline") {
+            // Complete rounded play triangle crossed by the diagonal slash.
             path(
                 stroke = Ink,
-                strokeLineWidth = 2.0f,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7.2f, 6.0f)
+                curveTo(7.2f, 5.05f, 8.25f, 4.48f, 9.05f, 5.0f)
+                lineTo(17.9f, 10.98f)
+                curveTo(18.6f, 11.45f, 18.6f, 12.49f, 17.9f, 12.96f)
+                lineTo(9.05f, 18.94f)
+                curveTo(8.25f, 19.46f, 7.2f, 18.89f, 7.2f, 17.94f)
+                close()
+            }
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.95f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
                 moveTo(4.2f, 4.2f)
                 lineTo(19.8f, 19.8f)
-            }
-            path(
-                stroke = Ink,
-                strokeLineWidth = 2.0f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(7.5f, 6.4f)
-                verticalLineTo(5.9f)
-                curveTo(7.5f, 5.0f, 8.5f, 4.5f, 9.3f, 5.0f)
-                lineTo(18.2f, 11.0f)
-                curveTo(18.9f, 11.5f, 18.9f, 12.5f, 18.2f, 13.0f)
-                lineTo(16.3f, 14.3f)
-            }
-            path(
-                stroke = Ink,
-                strokeLineWidth = 2.0f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(7.5f, 10.6f)
-                verticalLineTo(18.1f)
-                curveTo(7.5f, 19.0f, 8.5f, 19.5f, 9.3f, 19.0f)
-                lineTo(14.2f, 15.7f)
             }
         }
     }
