@@ -13,6 +13,12 @@ enum class AcoustiQWidthClass(val albumGridColumns: Int) {
     val isTabletOrWide: Boolean
         get() = this != COMPACT
 
+    /** Resolves user column override (`0` = Auto) while preventing cramped layouts. */
+    fun resolveAlbumGridColumns(preferred: Int): Int = when (preferred) {
+        2, 3, 4 -> preferred
+        else -> albumGridColumns
+    }
+
     companion object {
         fun fromWidthDp(widthDp: Int): AcoustiQWidthClass = when {
             widthDp < 600 -> COMPACT
@@ -23,6 +29,7 @@ enum class AcoustiQWidthClass(val albumGridColumns: Int) {
 }
 
 val LocalWindowWidthClass = staticCompositionLocalOf { AcoustiQWidthClass.COMPACT }
+val LocalAlbumGridColumns = staticCompositionLocalOf { 0 }
 
 @Composable
 fun rememberWindowWidthClass(): AcoustiQWidthClass {

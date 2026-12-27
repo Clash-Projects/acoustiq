@@ -62,6 +62,7 @@ import com.clashprojects.acoustiq.ui.components.scrollLetter
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalAlbumGridColumns
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 import java.util.Locale
 
@@ -170,7 +171,9 @@ fun AlbumsPage(
     onOpenAlbum: (AlbumSummary) -> Unit,
     onAlbumHold: (AlbumSummary) -> Unit,
 ) {
-    val columns = LocalWindowWidthClass.current.albumGridColumns
+    val widthClass = LocalWindowWidthClass.current
+    val columns = widthClass.resolveAlbumGridColumns(LocalAlbumGridColumns.current)
+    val gridSpacing = if (!widthClass.isTabletOrWide && columns >= 3) 12.dp else 16.dp
     val shown = remember(albums, sort) { albums.sortedWith(sort.order) }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
@@ -181,7 +184,7 @@ fun AlbumsPage(
                     }
                 }
             }
-            gridRows(shown, columns, key = { it.key }, spacing = 16.dp) { album, modifier ->
+            gridRows(shown, columns, key = { it.key }, spacing = gridSpacing) { album, modifier ->
                 CoverTile(
                     title = album.title,
                     subtitle = album.albumArtist,

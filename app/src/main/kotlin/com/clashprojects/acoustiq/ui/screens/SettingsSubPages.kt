@@ -59,6 +59,7 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import java.io.File
@@ -376,6 +377,7 @@ fun AudioPlaybackSettingsPage(
 @Composable
 fun AppearanceSettingsPage(
     appearance: AppearanceState,
+    albumGridColumns: Int = 0,
     showBack: Boolean,
     onBack: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -386,6 +388,7 @@ fun AppearanceSettingsPage(
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
     onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
+    onSelectAlbumGridColumns: (Int) -> Unit = {},
     onCustomizeNowPlaying: (() -> Unit)? = null,
 ) {
     val colors = LocalAcoustiQColors.current
@@ -481,6 +484,27 @@ fun AppearanceSettingsPage(
                         FontSpecimenCard(fonts[3], appearance.appFont == fonts[3], { onSelectAppFont(fonts[3]) }, Modifier.weight(1f))
                     }
                 }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            val widthClass = LocalWindowWidthClass.current
+            val gridChoices = remember(widthClass) {
+                if (widthClass.isTabletOrWide) listOf(0, 3, 4) else listOf(0, 2, 3)
+            }
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Album grid",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = gridChoices,
+                    selected = albumGridColumns.takeIf { it in gridChoices } ?: 0,
+                    label = { if (it == 0) "Auto" else "$it" },
+                    onSelect = onSelectAlbumGridColumns,
+                )
             }
         }
 

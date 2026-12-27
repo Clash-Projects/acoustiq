@@ -111,6 +111,7 @@ fun SettingsScreen(
     onToggleExcludedFolder: (String) -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
     onSelectStartupTab: (String) -> Unit = {},
+    onSelectAlbumGridColumns: (Int) -> Unit = {},
     onToggleKeepPlaying: (Boolean) -> Unit,
     onToggleRestoreQueue: (Boolean) -> Unit,
     onTogglePauseUnplugged: (Boolean) -> Unit,
@@ -222,6 +223,7 @@ fun SettingsScreen(
 
             SettingsPage.APPEARANCE -> AppearanceSettingsPage(
                 appearance = appearance,
+                albumGridColumns = appSettings.albumGridColumns,
                 showBack = showBack,
                 onBack = { activePage = null },
                 onSelectThemeMode = onSelectThemeMode,
@@ -232,6 +234,7 @@ fun SettingsScreen(
                 onToggleAutoFoldDock = onToggleAutoFoldDock,
                 onToggleDynamicTint = onToggleDynamicTint,
                 onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
+                onSelectAlbumGridColumns = onSelectAlbumGridColumns,
                 onCustomizeNowPlaying = onCustomizeNowPlaying,
             )
 

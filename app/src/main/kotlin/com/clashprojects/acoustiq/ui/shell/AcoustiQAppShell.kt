@@ -84,6 +84,7 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalAlbumGridColumns
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.UpdateStatus
@@ -231,6 +232,7 @@ fun AcoustiQAppShell(
             },
             LocalGlassMode provides appearance.glassMode,
             LocalGlassPerformanceMode provides appearance.betterGlassPerformance,
+            LocalAlbumGridColumns provides appSettings.albumGridColumns,
         ) {
             Box(
                 modifier = Modifier
@@ -432,6 +434,7 @@ fun AcoustiQAppShell(
                         onToggleExcludedFolder = { controller.appSettings.toggleExcludedFolder(it) },
                         onClearExcludedFolders = { controller.appSettings.clearExcludedFolders() },
                         onSelectStartupTab = { controller.appSettings.setStartupTab(it) },
+                        onSelectAlbumGridColumns = { controller.appSettings.setAlbumGridColumns(it) },
                         onToggleKeepPlaying = { controller.appSettings.setKeepPlayingWhenClosed(it) },
                         onToggleRestoreQueue = { controller.appSettings.setRestoreQueueOnOpen(it) },
                         onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },
