@@ -3,6 +3,7 @@ package com.clashprojects.acoustiq.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -394,14 +398,19 @@ fun AppearanceSettingsPage(
 
         val context = LocalContext.current
         var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
+        var savedPresets by remember { mutableStateOf(PlayerLayoutPreferences.loadSavedPresets(context)) }
+        var pendingDeletePreset by remember { mutableStateOf<SavedPlayerPreset?>(null) }
         val selectablePresets = remember {
             listOf(PlayerPreset.BALANCED, PlayerPreset.POSTER, PlayerPreset.STUDIO)
         }
+        val activeSavedPreset = savedPresets.firstOrNull {
+            layoutConfig.preset == PlayerPreset.CUSTOM && layoutConfig.sameLayoutAs(it.config)
+        }
         SettingsGroupLabel(
-            if (layoutConfig.preset == PlayerPreset.CUSTOM) {
-                "Now Playing Layout · Custom"
-            } else {
-                "Now Playing Layout"
+            when {
+                activeSavedPreset != null -> "Now Playing Layout · ${activeSavedPreset.name}"
+                layoutConfig.preset == PlayerPreset.CUSTOM -> "Now Playing Layout · Custom"
+                else -> "Now Playing Layout"
             },
         )
         SegmentedPills(
@@ -418,6 +427,95 @@ fun AppearanceSettingsPage(
                 PlayerLayoutPreferences.save(context, updated)
             },
         )
+        if (savedPresets.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                savedPresets.forEach { saved ->
+                    val isMatch = activeSavedPreset?.id == saved.id
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isMatch) colors.accent.copy(alpha = 0.14f) else colors.surface)
+                            .border(
+                                width = if (isMatch) 1.2.dp else 0.75.dp,
+                                color = if (isMatch) colors.accent else colors.hairline,
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .clickable {
+                                val updated = saved.config.asCustom()
+                                layoutConfig = updated
+                                PlayerLayoutPreferences.save(context, updated)
+                            }
+                            .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = saved.name,
+                            style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable { pendingDeletePreset = saved },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Delete ${saved.name}",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        pendingDeletePreset?.let { target ->
+            val dangerColor = if (colors.isDark) Color(0xFFFF6B6B) else Color(0xFFB3261E)
+            AlertDialog(
+                onDismissRequest = { pendingDeletePreset = null },
+                containerColor = colors.surface,
+                title = {
+                    Text(
+                        text = "Delete preset?",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
+                        color = colors.textPrimary,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Remove \"${target.name}\" permanently? This cannot be undone.",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeletePreset = null }) {
+                        Text("Cancel", color = colors.textSecondary)
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            savedPresets = PlayerLayoutPreferences.deletePreset(context, target.id)
+                            pendingDeletePreset = null
+                        },
+                    ) {
+                        Text("Delete", color = dangerColor, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            )
+        }
         if (onCustomizeNowPlaying != null) {
             Spacer(modifier = Modifier.height(10.dp))
             SettingsGroupCard {
