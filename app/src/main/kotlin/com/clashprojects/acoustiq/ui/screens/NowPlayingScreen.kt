@@ -188,6 +188,7 @@ fun NowPlayingScreen(
     var moreAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
     var savedPresets by remember { mutableStateOf(PlayerLayoutPreferences.loadSavedPresets(context)) }
+    var activeSavedPresetId by remember { mutableStateOf(PlayerLayoutPreferences.loadActiveSavedPresetId(context)) }
     var customizeMode by remember { mutableStateOf(false) }
     var showPresetsTab by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
@@ -198,9 +199,11 @@ fun NowPlayingScreen(
     var bodyWindowTop by remember { mutableFloatStateOf(0f) }
     var sheetTopY by remember { mutableFloatStateOf(0f) }
 
-    fun updateLayout(next: PlayerLayoutConfig) {
+    fun updateLayout(next: PlayerLayoutConfig, savedPresetId: String? = null) {
         layoutConfig = next
+        activeSavedPresetId = savedPresetId
         PlayerLayoutPreferences.save(context, next)
+        PlayerLayoutPreferences.setActiveSavedPresetId(context, savedPresetId)
     }
 
     LaunchedEffect(startInCustomize, widthClass.isTabletOrWide) {
@@ -212,6 +215,7 @@ fun NowPlayingScreen(
                 selectedZone = null
                 layoutConfig = PlayerLayoutPreferences.load(context)
                 savedPresets = PlayerLayoutPreferences.loadSavedPresets(context)
+                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
                 customizeMode = true
             }
             onCustomizeEntered()
@@ -982,6 +986,7 @@ fun NowPlayingScreen(
                             selectedZone = selectedZone,
                             config = layoutConfig,
                             savedPresets = savedPresets,
+                            activeSavedPresetId = activeSavedPresetId,
                             qualityBadge = qualityBadge,
                             coverTintColor = coverSeed ?: colors.accent,
                             glassMode = glassMode,
@@ -995,12 +1000,15 @@ fun NowPlayingScreen(
                                 )
                             },
                             onApplyPreset = { preset -> updateLayout(PlayerLayoutConfig.forPreset(preset)) },
-                            onApplySavedPreset = { saved -> updateLayout(saved.config.asCustom()) },
+                            onApplySavedPreset = { saved -> updateLayout(saved.config.asCustom(), savedPresetId = saved.id) },
                             onSavePreset = { name ->
-                                savedPresets = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
+                                val nextList = PlayerLayoutPreferences.savePreset(context, name, layoutConfig)
+                                savedPresets = nextList
+                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
                             },
                             onDeletePreset = { id ->
                                 savedPresets = PlayerLayoutPreferences.deletePreset(context, id)
+                                activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
                             },
                             onUpdateConfig = { updated -> updateLayout(updated) },
                             onCloseZone = { selectedZone = null },

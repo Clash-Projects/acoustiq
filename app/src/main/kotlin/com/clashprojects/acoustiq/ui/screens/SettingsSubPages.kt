@@ -399,12 +399,16 @@ fun AppearanceSettingsPage(
         val context = LocalContext.current
         var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
         var savedPresets by remember { mutableStateOf(PlayerLayoutPreferences.loadSavedPresets(context)) }
+        var activeSavedPresetId by remember { mutableStateOf(PlayerLayoutPreferences.loadActiveSavedPresetId(context)) }
         var pendingDeletePreset by remember { mutableStateOf<SavedPlayerPreset?>(null) }
         val selectablePresets = remember {
             listOf(PlayerPreset.BALANCED, PlayerPreset.POSTER, PlayerPreset.STUDIO)
         }
-        val activeSavedPreset = savedPresets.firstOrNull {
-            layoutConfig.preset == PlayerPreset.CUSTOM && layoutConfig.sameLayoutAs(it.config)
+        val activeSavedPreset = if (layoutConfig.preset == PlayerPreset.CUSTOM) {
+            savedPresets.firstOrNull { it.id == activeSavedPresetId && layoutConfig.sameLayoutAs(it.config) }
+                ?: savedPresets.firstOrNull { layoutConfig.sameLayoutAs(it.config) }
+        } else {
+            null
         }
         SettingsGroupLabel(
             when {
@@ -424,7 +428,9 @@ fun AppearanceSettingsPage(
             onSelect = { preset ->
                 val updated = PlayerLayoutConfig.forPreset(preset)
                 layoutConfig = updated
+                activeSavedPresetId = null
                 PlayerLayoutPreferences.save(context, updated)
+                PlayerLayoutPreferences.setActiveSavedPresetId(context, null)
             },
         )
         if (savedPresets.isNotEmpty()) {
@@ -449,7 +455,9 @@ fun AppearanceSettingsPage(
                             .clickable {
                                 val updated = saved.config.asCustom()
                                 layoutConfig = updated
+                                activeSavedPresetId = saved.id
                                 PlayerLayoutPreferences.save(context, updated)
+                                PlayerLayoutPreferences.setActiveSavedPresetId(context, saved.id)
                             }
                             .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -508,6 +516,7 @@ fun AppearanceSettingsPage(
                     TextButton(
                         onClick = {
                             savedPresets = PlayerLayoutPreferences.deletePreset(context, target.id)
+                            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
                             pendingDeletePreset = null
                         },
                     ) {

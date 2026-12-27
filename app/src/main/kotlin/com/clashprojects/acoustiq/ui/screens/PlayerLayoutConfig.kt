@@ -311,6 +311,25 @@ data class PlayerLayoutConfig(
             if (config.bottomBarStyle == PlayerBottomBarStyle.HIDDEN) add(PlayerZone.BOTTOM)
         }
 
+        /** Returns a short reason if [config] already matches a built-in or saved preset, or null if unique. */
+        fun duplicatePresetReason(
+            config: PlayerLayoutConfig,
+            savedPresets: List<SavedPlayerPreset>,
+        ): String? {
+            val builtIns = listOf(
+                PlayerPreset.BALANCED to Balanced,
+                PlayerPreset.POSTER to Poster,
+                PlayerPreset.STUDIO to Studio,
+            )
+            builtIns.firstOrNull { (_, cfg) -> config.sameLayoutAs(cfg) }?.let { (preset, _) ->
+                return "Same as ${preset.label}"
+            }
+            savedPresets.firstOrNull { config.sameLayoutAs(it.config) }?.let { match ->
+                return "Already saved as \"${match.name}\""
+            }
+            return null
+        }
+
         /** Restores a hidden zone to its sensible default state without duplicating controls. */
         fun restoreZone(config: PlayerLayoutConfig, zone: PlayerZone): PlayerLayoutConfig = when (zone) {
             PlayerZone.BADGE -> config.copy(badgePlacement = PlayerBadgePlacement.ABOVE_SEEKBAR).asCustom()
@@ -353,6 +372,7 @@ object PlayerLayoutPreferences {
     private const val KEY_ACTIONS_WITH_TITLE = "actions_with_title"
     private const val KEY_ORDER = "order"
     private const val KEY_SAVED_PRESETS = "saved_presets"
+    private const val KEY_ACTIVE_PRESET_ID = "active_saved_preset_id"
 
     fun load(context: Context): PlayerLayoutConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -423,6 +443,20 @@ object PlayerLayoutPreferences {
             .apply()
     }
 
+    fun loadActiveSavedPresetId(context: Context): String? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_PRESET_ID, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun setActiveSavedPresetId(context: Context, id: String?) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .apply {
+                if (id.isNullOrBlank()) remove(KEY_ACTIVE_PRESET_ID) else putString(KEY_ACTIVE_PRESET_ID, id)
+            }
+            .apply()
+    }
+
     fun loadSavedPresets(context: Context): List<SavedPlayerPreset> {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_SAVED_PRESETS, null)
@@ -440,18 +474,29 @@ object PlayerLayoutPreferences {
         if (cleanName.isEmpty() || existing.size >= PlayerLayoutConfig.MAX_SAVED_PRESETS) {
             return existing
         }
+        if (existing.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            return existing
+        }
+        if (PlayerLayoutConfig.duplicatePresetReason(config, existing) != null) {
+            return existing
+        }
+        val newId = "preset_${System.currentTimeMillis()}_${existing.size}"
         val next = existing + SavedPlayerPreset(
-            id = "preset_${System.currentTimeMillis()}_${existing.size}",
+            id = newId,
             name = cleanName,
             config = config.asCustom(),
         )
         persistSavedPresets(context, next)
+        setActiveSavedPresetId(context, newId)
         return next
     }
 
     fun deletePreset(context: Context, id: String): List<SavedPlayerPreset> {
         val next = loadSavedPresets(context).filterNot { it.id == id }
         persistSavedPresets(context, next)
+        if (loadActiveSavedPresetId(context) == id) {
+            setActiveSavedPresetId(context, null)
+        }
         return next
     }
 

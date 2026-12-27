@@ -214,6 +214,7 @@ internal fun PlayerCustomInspectorSheet(
     selectedZone: PlayerZone?,
     config: PlayerLayoutConfig,
     savedPresets: List<SavedPlayerPreset> = emptyList(),
+    activeSavedPresetId: String? = null,
     qualityBadge: PlayerQualityBadge,
     coverTintColor: Color = Color(0xFF4A4E58),
     glassMode: GlassMode,
@@ -465,6 +466,14 @@ internal fun PlayerCustomInspectorSheet(
 
             // Saved user presets (up to 5 local slots).
             val atLimit = savedPresets.size >= PlayerLayoutConfig.MAX_SAVED_PRESETS
+            val duplicateReason = PlayerLayoutConfig.duplicatePresetReason(config, savedPresets)
+            val saveBlocked = atLimit || duplicateReason != null
+            val activeSavedId = if (config.preset == PlayerPreset.CUSTOM) {
+                savedPresets.firstOrNull { it.id == activeSavedPresetId && config.sameLayoutAs(it.config) }?.id
+                    ?: savedPresets.firstOrNull { config.sameLayoutAs(it.config) }?.id
+            } else {
+                null
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,16 +481,19 @@ internal fun PlayerCustomInspectorSheet(
             ) {
                 SheetRowLabel("Saved (${savedPresets.size}/${PlayerLayoutConfig.MAX_SAVED_PRESETS})", sub)
                 Row(
-                    modifier = Modifier
-                        .alpha(if (atLimit) 0.45f else 1f)
+                    modifier = shakeMod("save_limit")
+                        .then(shakeMod("save_dup"))
+                        .alpha(if (saveBlocked) 0.45f else 1f)
                         .clip(CircleShape)
                         .border(0.75.dp, border, CircleShape)
                         .clickable {
-                            if (atLimit) {
-                                reject("save_limit", "Delete a saved preset first (max 5)")
-                            } else {
-                                draftPresetName = ""
-                                showSaveDialog = true
+                            when {
+                                atLimit -> reject("save_limit", "Delete a saved preset first (max 5)")
+                                duplicateReason != null -> reject("save_dup", duplicateReason)
+                                else -> {
+                                    draftPresetName = ""
+                                    showSaveDialog = true
+                                }
                             }
                         }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -510,7 +522,7 @@ internal fun PlayerCustomInspectorSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     savedPresets.forEach { saved ->
-                        val isMatch = config.preset == PlayerPreset.CUSTOM && config.sameLayoutAs(saved.config)
+                        val isMatch = activeSavedId == saved.id
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
@@ -1129,6 +1141,8 @@ internal fun PlayerCustomInspectorSheet(
 
     if (showSaveDialog) {
         val dialogBg = if (isLight) Color.White else Color(0xFF1A1B1F)
+        val trimmedName = draftPresetName.trim()
+        val nameTaken = trimmedName.isNotEmpty() && savedPresets.any { it.name.equals(trimmedName, ignoreCase = true) }
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
             containerColor = dialogBg,
@@ -1140,13 +1154,23 @@ internal fun PlayerCustomInspectorSheet(
                 )
             },
             text = {
-                OutlinedTextField(
-                    value = draftPresetName,
-                    onValueChange = { if (it.length <= 24) draftPresetName = it },
-                    placeholder = { Text("Preset name", color = sub) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = draftPresetName,
+                        onValueChange = { if (it.length <= 24) draftPresetName = it },
+                        placeholder = { Text("Preset name", color = sub) },
+                        isError = nameTaken,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (nameTaken) {
+                        Text(
+                            text = "Name already used",
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                            color = if (isLight) Color(0xFFB3261E) else Color(0xFFFF6B6B),
+                        )
+                    }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showSaveDialog = false }) {
@@ -1154,11 +1178,11 @@ internal fun PlayerCustomInspectorSheet(
                 }
             },
             confirmButton = {
-                val canSave = draftPresetName.trim().isNotEmpty()
+                val canSave = trimmedName.isNotEmpty() && !nameTaken
                 TextButton(
                     enabled = canSave,
                     onClick = {
-                        onSavePreset(draftPresetName.trim())
+                        onSavePreset(trimmedName)
                         showSaveDialog = false
                     },
                 ) {

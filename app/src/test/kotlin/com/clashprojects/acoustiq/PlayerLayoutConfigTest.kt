@@ -177,4 +177,15 @@ class PlayerLayoutConfigTest {
         assertEquals(PlayerZone.TITLE, cfg.order[0])
         assertEquals(PlayerZone.ACTIONS, cfg.order[1])
     }
+
+    @Test
+    fun duplicatePresetReasonBlocksBuiltInsAndSavedMatches() {
+        val unique = PlayerLayoutConfig.Balanced.copy(artworkCornerDp = 10).asCustom()
+        val saved = listOf(SavedPlayerPreset("s1", "Night Mix", unique))
+        assertEquals("Same as Default", PlayerLayoutConfig.duplicatePresetReason(PlayerLayoutConfig.Balanced, saved))
+        assertEquals("Same as Full Art", PlayerLayoutConfig.duplicatePresetReason(PlayerLayoutConfig.Poster, saved))
+        assertEquals("Same as Compact", PlayerLayoutConfig.duplicatePresetReason(PlayerLayoutConfig.Studio, saved))
+        assertEquals("Already saved as \"Night Mix\"", PlayerLayoutConfig.duplicatePresetReason(unique, saved))
+        assertNull(PlayerLayoutConfig.duplicatePresetReason(unique.copy(artworkCornerDp = 14), saved))
+    }
 }
