@@ -301,6 +301,21 @@ internal fun PlayerCustomInspectorSheet(
         if (shakeKey == key) Modifier.graphicsLayer { translationX = shakeOffset.value } else Modifier
     }
     val movable = selectedZone != null && selectedZone in config.order
+    val visibleSheetOrder = remember(config.order, config.badgePlacement, config.timeMode, config.bottomBarStyle) {
+        config.order.filter { zone ->
+            when (zone) {
+                PlayerZone.BADGE -> config.badgePlacement == PlayerBadgePlacement.ABOVE_SEEKBAR
+                PlayerZone.TIMESTAMPS -> config.timeMode != PlayerTimeMode.HIDDEN
+                PlayerZone.BOTTOM -> config.bottomBarStyle != PlayerBottomBarStyle.HIDDEN
+                else -> true
+            }
+        }
+    }
+    val seekbarTimersPaired = remember(visibleSheetOrder) {
+        val sIdx = visibleSheetOrder.indexOf(PlayerZone.SEEKBAR)
+        val tIdx = visibleSheetOrder.indexOf(PlayerZone.TIMESTAMPS)
+        sIdx >= 0 && tIdx == sIdx + 1
+    }
 
     Box(
         modifier = modifier
@@ -549,22 +564,24 @@ internal fun PlayerCustomInspectorSheet(
                     }
                 },
             )
-            SheetSliderRow(
-                label = "Seekbar gap",
-                valueLabel = "${config.seekbarTimeGapDp} dp",
-                value = config.seekbarTimeGapDp.toFloat(),
-                valueRange = 0f..14f,
-                steps = 6,
-                fg = fg,
-                sub = sub,
-                accent = accent,
-                onValueChange = { raw ->
-                    val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 14)
-                    if (snapped != config.seekbarTimeGapDp) {
-                        onUpdateConfig(config.copy(seekbarTimeGapDp = snapped).asCustom())
-                    }
-                },
-            )
+            if (seekbarTimersPaired) {
+                SheetSliderRow(
+                    label = "Seekbar gap",
+                    valueLabel = "${config.seekbarTimeGapDp} dp",
+                    value = config.seekbarTimeGapDp.toFloat(),
+                    valueRange = 0f..14f,
+                    steps = 6,
+                    fg = fg,
+                    sub = sub,
+                    accent = accent,
+                    onValueChange = { raw ->
+                        val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 14)
+                        if (snapped != config.seekbarTimeGapDp) {
+                            onUpdateConfig(config.copy(seekbarTimeGapDp = snapped).asCustom())
+                        }
+                    },
+                )
+            }
         } else {
             when (selectedZone!!) {
                 PlayerZone.ARTWORK -> {
@@ -736,11 +753,24 @@ internal fun PlayerCustomInspectorSheet(
                 }
 
                 PlayerZone.TITLE -> {
+                    val titleIdx = config.order.indexOf(PlayerZone.TITLE)
+                    val actionsIdx = config.order.indexOf(PlayerZone.ACTIONS)
+                    val pairedWithIcons = config.actionsWithTitle && titleIdx >= 0 && actionsIdx >= 0 &&
+                        kotlin.math.abs(titleIdx - actionsIdx) == 1
                     SheetRowLabel("Alignment", sub)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         PlayerTitleAlign.entries.forEach { align ->
                             TextChoiceChip(align.label, config.titleAlign == align, fg, isLight, border, Modifier.weight(1f)) {
-                                onUpdateConfig(config.copy(titleAlign = align).asCustom())
+                                val nextOrder = if (pairedWithIcons && align != PlayerTitleAlign.CENTER) {
+                                    val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
+                                    val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
+                                    val insertAt = if (align == PlayerTitleAlign.RIGHT) tIdx else (tIdx + 1).coerceAtMost(without.size)
+                                    without.add(insertAt, PlayerZone.ACTIONS)
+                                    without
+                                } else {
+                                    config.order
+                                }
+                                onUpdateConfig(config.copy(titleAlign = align, order = nextOrder).asCustom())
                             }
                         }
                     }
@@ -785,13 +815,15 @@ internal fun PlayerCustomInspectorSheet(
                                 val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
                                 val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
                                 without.add(tIdx, PlayerZone.ACTIONS)
-                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true).asCustom())
+                                val nextTitleAlign = if (isTitleCentered) PlayerTitleAlign.CENTER else PlayerTitleAlign.RIGHT
+                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true, titleAlign = nextTitleAlign).asCustom())
                             }
                             TextChoiceChip(if (isTitleCentered) "Below" else "Right", !iconsOnLeft, fg, isLight, border, Modifier.weight(1f)) {
                                 val without = config.order.filterNot { it == PlayerZone.ACTIONS }.toMutableList()
                                 val tIdx = without.indexOf(PlayerZone.TITLE).coerceAtLeast(0)
                                 without.add((tIdx + 1).coerceAtMost(without.size), PlayerZone.ACTIONS)
-                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true).asCustom())
+                                val nextTitleAlign = if (isTitleCentered) PlayerTitleAlign.CENTER else PlayerTitleAlign.LEFT
+                                onUpdateConfig(config.copy(order = without, actionsWithTitle = true, titleAlign = nextTitleAlign).asCustom())
                             }
                         }
                     } else {
@@ -919,23 +951,25 @@ internal fun PlayerCustomInspectorSheet(
                             }
                         }
                     }
-                    SheetSliderRow(
-                        label = "Seekbar gap",
-                        valueLabel = "${config.seekbarTimeGapDp} dp",
-                        value = config.seekbarTimeGapDp.toFloat(),
-                        valueRange = 0f..14f,
-                        steps = 6,
-                        enabled = config.timeMode != PlayerTimeMode.HIDDEN,
-                        fg = fg,
-                        sub = sub,
-                        accent = accent,
-                        onValueChange = { raw ->
-                            val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 14)
-                            if (snapped != config.seekbarTimeGapDp) {
-                                onUpdateConfig(config.copy(seekbarTimeGapDp = snapped).asCustom())
-                            }
-                        },
-                    )
+                    if (seekbarTimersPaired) {
+                        SheetSliderRow(
+                            label = "Seekbar gap",
+                            valueLabel = "${config.seekbarTimeGapDp} dp",
+                            value = config.seekbarTimeGapDp.toFloat(),
+                            valueRange = 0f..14f,
+                            steps = 6,
+                            enabled = config.timeMode != PlayerTimeMode.HIDDEN,
+                            fg = fg,
+                            sub = sub,
+                            accent = accent,
+                            onValueChange = { raw ->
+                                val snapped = ((raw / 2f).roundToInt() * 2).coerceIn(0, 14)
+                                if (snapped != config.seekbarTimeGapDp) {
+                                    onUpdateConfig(config.copy(seekbarTimeGapDp = snapped).asCustom())
+                                }
+                            },
+                        )
+                    }
                 }
 
                 PlayerZone.TRANSPORT -> {
