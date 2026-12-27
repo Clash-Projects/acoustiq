@@ -123,7 +123,8 @@ class AppSettingsPreferences(context: Context) {
 
     fun setStartupTab(tabName: String) = update(
         transform = { it.copy(startupTab = tabName) },
-        save = { prefs.edit().putString(KEY_STARTUP_TAB, tabName).apply() },
+        // Synchronous commit ensures the new start tab hits disk before a restart exits the process.
+        save = { prefs.edit().putString(KEY_STARTUP_TAB, tabName).commit() },
     )
 
     fun setAlbumGridColumns(columns: Int) = update(

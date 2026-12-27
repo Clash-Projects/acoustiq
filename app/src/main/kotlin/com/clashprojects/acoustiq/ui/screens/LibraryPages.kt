@@ -1,5 +1,8 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +29,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -63,6 +69,7 @@ import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.LocalAlbumGridColumns
+import com.clashprojects.acoustiq.ui.theme.LocalOnSelectAlbumGridColumns
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 import java.util.Locale
 
@@ -171,23 +178,91 @@ fun AlbumsPage(
     onOpenAlbum: (AlbumSummary) -> Unit,
     onAlbumHold: (AlbumSummary) -> Unit,
 ) {
+    val colors = LocalAcoustiQColors.current
     val widthClass = LocalWindowWidthClass.current
+    val gridChoices = remember(widthClass) { widthClass.albumGridChoices() }
     val columns = widthClass.resolveAlbumGridColumns(LocalAlbumGridColumns.current)
-    val gridSpacing = if (!widthClass.isTabletOrWide && columns >= 3) 12.dp else 16.dp
+    val onSelectColumns = LocalOnSelectAlbumGridColumns.current
+    val gridSpacing = when {
+        !widthClass.isTabletOrWide && columns >= 4 -> 10.dp
+        !widthClass.isTabletOrWide && columns == 3 -> 12.dp
+        widthClass.isTabletOrWide && columns >= 5 -> 12.dp
+        else -> 16.dp
+    }
+    val showArtistSubtitle = if (widthClass.isTabletOrWide) columns < 5 else columns < 4
+    var showGridMenu by remember { mutableStateOf(false) }
     val shown = remember(albums, sort) { albums.sortedWith(sort.order) }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
             item(key = "sort") {
-                ActionRow {
-                    AlbumSort.entries.forEach { option ->
-                        ChoiceChip(option.label, selected = option == sort, onClick = { onSelectSort(option) }, quiet = true)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AlbumSort.entries.forEach { option ->
+                            ChoiceChip(option.label, selected = option == sort, onClick = { onSelectSort(option) }, quiet = true)
+                        }
+                    }
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(colors.surface)
+                                .border(0.5.dp, colors.hairline, CircleShape)
+                                .clickable { showGridMenu = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AlbumGridSketch(columns = columns.coerceAtMost(3), color = colors.textPrimary)
+                        }
+                        DropdownMenu(
+                            expanded = showGridMenu,
+                            onDismissRequest = { showGridMenu = false },
+                            containerColor = colors.surface,
+                        ) {
+                            gridChoices.forEach { count ->
+                                val active = count == columns
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            AlbumGridSketch(
+                                                columns = count,
+                                                color = if (active) colors.accent else colors.textSecondary,
+                                            )
+                                            Text(
+                                                text = "$count columns",
+                                                style = AcoustiQTypography.RowSubtitle,
+                                                color = if (active) colors.textPrimary else colors.textSecondary,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showGridMenu = false
+                                        onSelectColumns(count)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
             gridRows(shown, columns, key = { it.key }, spacing = gridSpacing) { album, modifier ->
                 CoverTile(
                     title = album.title,
-                    subtitle = album.albumArtist,
+                    subtitle = if (showArtistSubtitle) album.albumArtist else "",
                     model = album.tracks.firstOrNull()?.toArtworkModel(),
                     onClick = { onOpenAlbum(album) },
                     onHold = { onAlbumHold(album) },

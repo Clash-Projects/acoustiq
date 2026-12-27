@@ -85,6 +85,7 @@ import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import com.clashprojects.acoustiq.ui.theme.LocalAlbumGridColumns
+import com.clashprojects.acoustiq.ui.theme.LocalOnSelectAlbumGridColumns
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.UpdateStatus
@@ -233,6 +234,7 @@ fun AcoustiQAppShell(
             LocalGlassMode provides appearance.glassMode,
             LocalGlassPerformanceMode provides appearance.betterGlassPerformance,
             LocalAlbumGridColumns provides appSettings.albumGridColumns,
+            LocalOnSelectAlbumGridColumns provides { controller.appSettings.setAlbumGridColumns(it) },
         ) {
             Box(
                 modifier = Modifier

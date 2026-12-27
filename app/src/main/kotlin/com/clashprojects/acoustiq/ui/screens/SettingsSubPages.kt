@@ -1,5 +1,6 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -210,6 +212,9 @@ fun LibrarySettingsPage(
         }
 
         SettingsGroupLabel("Startup")
+        val libraryContext = LocalContext.current
+        val currentStartTab = AcoustiQTab.entries.firstOrNull { it.name == startupTab } ?: AcoustiQTab.HOME
+        var pendingStartTab by remember { mutableStateOf<AcoustiQTab?>(null) }
         SettingsGroupCard {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -222,11 +227,60 @@ fun LibrarySettingsPage(
                 )
                 SegmentedPills(
                     options = AcoustiQTab.entries,
-                    selected = AcoustiQTab.entries.firstOrNull { it.name == startupTab } ?: AcoustiQTab.HOME,
+                    selected = pendingStartTab ?: currentStartTab,
                     label = { it.label },
-                    onSelect = { onSelectStartupTab(it.name) },
+                    onSelect = { chosen ->
+                        if (chosen != currentStartTab) pendingStartTab = chosen
+                    },
                 )
             }
+        }
+        pendingStartTab?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingStartTab = null },
+                containerColor = colors.surface,
+                title = {
+                    Text(
+                        text = "Restart to apply?",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
+                        color = colors.textPrimary,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "AcoustiQ will open on ${target.label} the next time it starts.",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                    )
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            onSelectStartupTab(target.name)
+                            pendingStartTab = null
+                        },
+                    ) {
+                        Text("Later", color = colors.textSecondary)
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onSelectStartupTab(target.name)
+                            pendingStartTab = null
+                            val launch = libraryContext.packageManager
+                                .getLaunchIntentForPackage(libraryContext.packageName)
+                            if (launch != null) {
+                                val restart = Intent.makeRestartActivityTask(launch.component)
+                                libraryContext.startActivity(restart)
+                                Runtime.getRuntime().exit(0)
+                            }
+                        },
+                    ) {
+                        Text("Restart", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            )
         }
 
         BackupSettingsGroup(onMessage = onMessage)
@@ -487,24 +541,55 @@ fun AppearanceSettingsPage(
             }
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             val widthClass = LocalWindowWidthClass.current
-            val gridChoices = remember(widthClass) {
-                if (widthClass.isTabletOrWide) listOf(0, 3, 4) else listOf(0, 2, 3)
-            }
+            val gridChoices = remember(widthClass) { widthClass.albumGridChoices() }
+            val resolvedColumns = widthClass.resolveAlbumGridColumns(albumGridColumns)
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Album grid",
-                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
-                    color = colors.textPrimary,
-                )
-                SegmentedPills(
-                    options = gridChoices,
-                    selected = albumGridColumns.takeIf { it in gridChoices } ?: 0,
-                    label = { if (it == 0) "Auto" else "$it" },
-                    onSelect = onSelectAlbumGridColumns,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Album grid",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "$resolvedColumns columns",
+                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp),
+                        color = colors.textSecondary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(colors.canvas)
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    gridChoices.forEach { count ->
+                        val active = count == resolvedColumns
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(if (active) colors.accent else Color.Transparent)
+                                .clickable { onSelectAlbumGridColumns(count) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AlbumGridSketch(
+                                columns = count,
+                                color = if (active) colors.onAccent else colors.textSecondary,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -866,6 +951,40 @@ private fun AccentSwatchCircle(
                 .background(swatch)
                 .border(0.5.dp, if (colors.isDark) Color.White.copy(0.24f) else Color.Black.copy(0.20f), CircleShape),
         )
+    }
+}
+
+/** Compact rounded-square sketch previewing an album grid column count with zero fake artwork. */
+@Composable
+internal fun AlbumGridSketch(
+    columns: Int,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val cellWidth = when {
+        columns >= 5 -> 5.dp
+        columns == 4 -> 6.dp
+        columns == 3 -> 8.dp
+        else -> 11.dp
+    }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        repeat(2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(columns.coerceIn(2, 5)) {
+                    Box(
+                        modifier = Modifier
+                            .width(cellWidth)
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(color),
+                    )
+                }
+            }
+        }
     }
 }
 
