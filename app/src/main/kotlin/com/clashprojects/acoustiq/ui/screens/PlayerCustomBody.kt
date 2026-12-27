@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import com.clashprojects.acoustiq.library.AudioTrack
@@ -389,6 +390,20 @@ internal fun CustomNowPlayingPortraitBody(
     }
 
     val lyricsActionsAlpha = if (hasLyrics) ((lyricsProgress - 0.25f) / 0.75f).coerceIn(0f, 1f) else 0f
+    // Single animated dim factor read in graphicsLayer so non-dragged rows recede smoothly with zero recomposition.
+    val dragDimState = animateFloatAsState(
+        targetValue = if (draggingZone != null) 0.50f else 1f,
+        animationSpec = tween(durationMillis = 160),
+        label = "dragDimAlpha",
+    )
+    val rowDragModifier: (PlayerZone) -> Modifier = { z ->
+        val isRowDragged = draggingZone == z
+        Modifier
+            .then(if (isRowDragged) Modifier.zIndex(10f) else Modifier)
+            .graphicsLayer {
+                alpha = if (draggingZone != null && !isRowDragged) dragDimState.value else 1f
+            }
+    }
 
     @Composable
     fun renderTitleContent(mod: Modifier, centered: Boolean) {
@@ -471,10 +486,16 @@ internal fun CustomNowPlayingPortraitBody(
     fun renderTitleWithOptionalIcons(iconsFirst: Boolean) {
         if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
         val isCentered = config.titleAlign == PlayerTitleAlign.CENTER
-        val titleAlphaMod = Modifier.graphicsLayer { alpha = if (showZoneEdit) 1f else fadeOutForLyrics }
+        val pairDragged = draggingZone == PlayerZone.TITLE || draggingZone == PlayerZone.ACTIONS
+        val pairMod = Modifier
+            .then(if (pairDragged) Modifier.zIndex(10f) else Modifier)
+            .graphicsLayer {
+                val base = if (showZoneEdit) 1f else fadeOutForLyrics
+                alpha = if (draggingZone != null && !pairDragged) base * dragDimState.value else base
+            }
         if (isCentered) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).then(titleAlphaMod),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).then(pairMod),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -494,7 +515,7 @@ internal fun CustomNowPlayingPortraitBody(
             }
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(titleAlphaMod),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(pairMod),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -517,7 +538,8 @@ internal fun CustomNowPlayingPortraitBody(
             PlayerZone.TITLE -> {
                 if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
                 val isCentered = config.titleAlign == PlayerTitleAlign.CENTER
-                val titleAlphaMod = Modifier.graphicsLayer { alpha = if (showZoneEdit) 1f else fadeOutForLyrics }
+                val titleAlphaMod = rowDragModifier(PlayerZone.TITLE)
+                    .graphicsLayer { alpha *= if (showZoneEdit) 1f else fadeOutForLyrics }
                 if (isCentered) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).then(titleAlphaMod),
@@ -544,7 +566,8 @@ internal fun CustomNowPlayingPortraitBody(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = if (showZoneEdit) 1f else fadeOutForLyrics },
+                        .then(rowDragModifier(PlayerZone.ACTIONS))
+                        .graphicsLayer { alpha *= if (showZoneEdit) 1f else fadeOutForLyrics },
                     contentAlignment = Alignment.Center,
                 ) {
                     renderIconsContent(standalone = true)
@@ -553,7 +576,12 @@ internal fun CustomNowPlayingPortraitBody(
 
             PlayerZone.BADGE -> {
                 if (fadeOutForLyrics <= 0.01f && !showZoneEdit) return
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(rowDragModifier(PlayerZone.BADGE)),
+                    contentAlignment = Alignment.Center,
+                ) {
                     PlayerEditableZone(
                         zone = PlayerZone.BADGE,
                         isEditing = showZoneEdit,
@@ -592,7 +620,7 @@ internal fun CustomNowPlayingPortraitBody(
                     onDragOffset = handleDragOffset,
                     onDragEnd = handleDragEnd,
                     onDragCancel = handleDragCancel,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(rowDragModifier(PlayerZone.SEEKBAR)),
                 ) {
                     CustomSeekbarRow(
                         snapshotFlow = controller.snapshot,
@@ -618,7 +646,7 @@ internal fun CustomNowPlayingPortraitBody(
                     onDragOffset = handleDragOffset,
                     onDragEnd = handleDragEnd,
                     onDragCancel = handleDragCancel,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(rowDragModifier(PlayerZone.TIMESTAMPS)),
                 ) {
                     CustomTimestampsRow(
                         snapshotFlow = controller.snapshot,
@@ -642,7 +670,7 @@ internal fun CustomNowPlayingPortraitBody(
                     onDragOffset = handleDragOffset,
                     onDragEnd = handleDragEnd,
                     onDragCancel = handleDragCancel,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(rowDragModifier(PlayerZone.TRANSPORT)),
                 ) {
                     CustomTransportRow(
                         isPlaying = isPlaying,
@@ -688,7 +716,7 @@ internal fun CustomNowPlayingPortraitBody(
                     onDragOffset = handleDragOffset,
                     onDragEnd = handleDragEnd,
                     onDragCancel = handleDragCancel,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(rowDragModifier(PlayerZone.BOTTOM)),
                 ) {
                     CustomBottomBar(
                         style = config.bottomBarStyle,
@@ -1004,8 +1032,11 @@ internal fun CustomNowPlayingPortraitBody(
                             continue
                         }
                         if (zone == PlayerZone.SEEKBAR && nextZone == PlayerZone.TIMESTAMPS) {
+                            val pairDragged = draggingZone == PlayerZone.SEEKBAR || draggingZone == PlayerZone.TIMESTAMPS
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (pairDragged) Modifier.zIndex(10f) else Modifier),
                                 verticalArrangement = Arrangement.spacedBy(config.seekbarTimeGapDp.coerceIn(0, 14).dp),
                             ) {
                                 renderZone(PlayerZone.SEEKBAR)

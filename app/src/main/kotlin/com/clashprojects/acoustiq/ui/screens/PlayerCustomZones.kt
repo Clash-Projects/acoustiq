@@ -137,7 +137,7 @@ internal fun PlayerEditableZone(
 
     Box(
         modifier = modifier
-            .then(if (isSelected || isDragging) Modifier.zIndex(4f) else Modifier)
+            .then(if (isDragging) Modifier.zIndex(12f) else if (isSelected) Modifier.zIndex(4f) else Modifier)
             // Measure before graphicsLayer so parent gets un-dragged, un-scaled layout coordinates.
             .then(
                 if (onZoneLayoutMeasured != null) {

@@ -1,6 +1,8 @@
 package com.clashprojects.acoustiq.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,8 +51,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
@@ -207,6 +215,7 @@ internal fun PlayerCustomInspectorSheet(
     config: PlayerLayoutConfig,
     savedPresets: List<SavedPlayerPreset> = emptyList(),
     qualityBadge: PlayerQualityBadge,
+    coverTintColor: Color = Color(0xFF4A4E58),
     glassMode: GlassMode,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -240,7 +249,32 @@ internal fun PlayerCustomInspectorSheet(
     var showSaveDialog by remember { mutableStateOf(false) }
     var draftPresetName by remember { mutableStateOf("") }
     var pendingDeletePreset by remember { mutableStateOf<SavedPlayerPreset?>(null) }
+    var isDraggingFadeStrength by remember(selectedZone, showPresetsTab) { mutableStateOf(false) }
+    var fadeTapPeeking by remember(selectedZone, showPresetsTab) { mutableStateOf(false) }
+    var fadePeekToken by remember(selectedZone, showPresetsTab) { mutableIntStateOf(0) }
     val shakeOffset = remember { Animatable(0f) }
+
+    LaunchedEffect(fadePeekToken) {
+        if (fadePeekToken > 0) {
+            fadeTapPeeking = true
+            delay(1050L)
+            fadeTapPeeking = false
+        }
+    }
+
+    val shouldPeekFade = !showPresetsTab &&
+        selectedZone == PlayerZone.ARTWORK &&
+        config.artworkStyle == PlayerArtworkStyle.FULL_BLEED &&
+        (isDraggingFadeStrength || fadeTapPeeking)
+    val peekProgressState = animateFloatAsState(
+        targetValue = if (shouldPeekFade) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (shouldPeekFade) 260 else 420,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "fadePeekProgress",
+    )
+    val sheetChromeAlphaMod = Modifier.graphicsLayer { alpha = 1f - peekProgressState.value }
 
     LaunchedEffect(hintMessage) {
         if (hintMessage.isNotEmpty()) {
@@ -268,31 +302,42 @@ internal fun PlayerCustomInspectorSheet(
     }
     val movable = selectedZone != null && selectedZone in config.order
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords -> onSheetTopMeasured(coords.boundsInWindow().top) }
-            .playerGlassSurface(sheetShape, glassMode, sheetBg, flatBg, border)
             // Consume all taps on the sheet surface so clicks never pass through to hidden items underneath.
-            .clickable(interactionSource = null, indication = null, onClick = {})
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .clickable(interactionSource = null, indication = null, onClick = {}),
     ) {
+        // Sheet surface sits on its own fading sibling layer so Fade peek never shifts slider positions.
         Box(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .width(36.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(fg.copy(alpha = 0.24f)),
+                .matchParentSize()
+                .graphicsLayer { alpha = 1f - peekProgressState.value }
+                .playerGlassSurface(sheetShape, glassMode, sheetBg, flatBg, border),
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .then(sheetChromeAlphaMod)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(fg.copy(alpha = 0.24f)),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().then(sheetChromeAlphaMod),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Text(
                 text = if (showPresetsTab) "Presets" else selectedZone!!.label,
                 style = AcoustiQTypography.RowTitle.copy(fontSize = 15.sp),
@@ -523,57 +568,137 @@ internal fun PlayerCustomInspectorSheet(
         } else {
             when (selectedZone!!) {
                 PlayerZone.ARTWORK -> {
-                    SheetRowLabel("Style", sub)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        VisualOptionCard("Boxed", config.artworkStyle == PlayerArtworkStyle.ROUNDED, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
-                            onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.ROUNDED).asCustom())
-                        }) { Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(accent.copy(alpha = 0.75f))) }
-                        VisualOptionCard("Full Art", config.artworkStyle == PlayerArtworkStyle.FULL_BLEED, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
-                            onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.FULL_BLEED).asCustom())
-                        }) { Box(Modifier.size(width = 28.dp, height = 22.dp).clip(RoundedCornerShape(5.dp)).background(accent.copy(alpha = 0.85f))) }
-                        VisualOptionCard("Compact", config.artworkStyle == PlayerArtworkStyle.COMPACT, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
-                            onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.COMPACT).asCustom())
-                        }) { Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(accent.copy(alpha = 0.75f))) }
+                    val isFullBleedSelected = config.artworkStyle == PlayerArtworkStyle.FULL_BLEED
+                    val upperMod = if (isFullBleedSelected) sheetChromeAlphaMod else Modifier
+                    Column(
+                        modifier = Modifier.fillMaxWidth().then(upperMod),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SheetRowLabel("Style", sub)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            VisualOptionCard("Boxed", config.artworkStyle == PlayerArtworkStyle.ROUNDED, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
+                                onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.ROUNDED).asCustom())
+                            }) { Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(accent.copy(alpha = 0.75f))) }
+                            VisualOptionCard("Full Art", isFullBleedSelected, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
+                                onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.FULL_BLEED).asCustom())
+                            }) { Box(Modifier.size(width = 28.dp, height = 22.dp).clip(RoundedCornerShape(5.dp)).background(accent.copy(alpha = 0.85f))) }
+                            VisualOptionCard("Compact", config.artworkStyle == PlayerArtworkStyle.COMPACT, fg, cardBg, border, accent, Modifier.weight(1f), onClick = {
+                                onUpdateConfig(config.copy(artworkStyle = PlayerArtworkStyle.COMPACT).asCustom())
+                            }) { Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(accent.copy(alpha = 0.75f))) }
+                        }
                     }
-                    if (config.artworkStyle == PlayerArtworkStyle.FULL_BLEED) {
-                        SheetRowLabel("Fade", sub)
-                        Row(
+                    if (isFullBleedSelected) {
+                        // Keep Fade + Strength anchored inside a soft pill backing while the rest of the sheet dissolves for live preview.
+                        val peekPillColor = if (isLight) Color.White else Color(0xFF101114)
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .drawBehind {
+                                    val p = peekProgressState.value
+                                    if (p > 0.01f) {
+                                        val padX = 12.dp.toPx()
+                                        val padY = 10.dp.toPx()
+                                        val r = 18.dp.toPx()
+                                        drawRoundRect(
+                                            color = peekPillColor.copy(alpha = 0.72f * p),
+                                            topLeft = Offset(-padX, -padY),
+                                            size = Size(size.width + padX * 2f, size.height + padY * 2f),
+                                            cornerRadius = CornerRadius(r, r),
+                                        )
+                                    }
+                                },
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            PlayerFullBleedFade.entries.forEach { fade ->
-                                TextChoiceChip(
-                                    label = fade.label,
-                                    active = config.fullBleedFade == fade,
-                                    fg = fg,
-                                    isLight = isLight,
-                                    border = border,
-                                    modifier = Modifier.width(92.dp),
-                                ) {
-                                    onUpdateConfig(config.copy(fullBleedFade = fade).asCustom())
+                            SheetRowLabel("Fade", sub)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PlayerFullBleedFade.entries.forEach { fade ->
+                                    val active = config.fullBleedFade == fade
+                                    val swatchBrush = remember(fade, coverTintColor, isLight) {
+                                        when (fade) {
+                                            PlayerFullBleedFade.NONE -> Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Transparent),
+                                            )
+                                            PlayerFullBleedFade.SOFT_DARK -> Brush.verticalGradient(
+                                                listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.72f)),
+                                            )
+                                            PlayerFullBleedFade.STRONG -> Brush.verticalGradient(
+                                                listOf(Color.Black.copy(alpha = 0.65f), Color.Black),
+                                            )
+                                            PlayerFullBleedFade.COVER_TINT -> Brush.verticalGradient(
+                                                listOf(
+                                                    lerp(coverTintColor, Color.Black, 0.30f),
+                                                    lerp(coverTintColor, Color.Black, 0.78f),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) fg else Color.Transparent)
+                                            .border(0.75.dp, if (active) fg else border, RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                onUpdateConfig(config.copy(fullBleedFade = fade).asCustom())
+                                                fadePeekToken += 1
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchBrush)
+                                                .border(
+                                                    width = 0.6.dp,
+                                                    color = if (active) {
+                                                        if (isLight) Color.White.copy(alpha = 0.45f) else Color(0xFF0F141C).copy(alpha = 0.35f)
+                                                    } else {
+                                                        border
+                                                    },
+                                                    shape = CircleShape,
+                                                ),
+                                        )
+                                        Text(
+                                            text = fade.label,
+                                            style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                            color = if (active) (if (isLight) Color.White else Color(0xFF0F141C)) else fg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
+                            val fadeEnabled = config.fullBleedFade != PlayerFullBleedFade.NONE
+                            SheetSliderRow(
+                                label = "Strength",
+                                valueLabel = "${(config.fullBleedFadeStrength * 100).roundToInt()}%",
+                                value = config.fullBleedFadeStrength,
+                                valueRange = 0.15f..1.0f,
+                                steps = 16,
+                                enabled = fadeEnabled,
+                                fg = fg,
+                                sub = sub,
+                                accent = accent,
+                                onValueChange = { raw ->
+                                    isDraggingFadeStrength = true
+                                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f)
+                                    if (snapped != config.fullBleedFadeStrength) {
+                                        onUpdateConfig(config.copy(fullBleedFadeStrength = snapped).asCustom())
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    isDraggingFadeStrength = false
+                                    fadePeekToken += 1
+                                },
+                            )
                         }
-                        val fadeEnabled = config.fullBleedFade != PlayerFullBleedFade.NONE
-                        SheetSliderRow(
-                            label = "Strength",
-                            valueLabel = "${(config.fullBleedFadeStrength * 100).roundToInt()}%",
-                            value = config.fullBleedFadeStrength,
-                            valueRange = 0.15f..1.0f,
-                            steps = 16,
-                            enabled = fadeEnabled,
-                            fg = fg,
-                            sub = sub,
-                            accent = accent,
-                            onValueChange = { raw ->
-                                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f)
-                                if (snapped != config.fullBleedFadeStrength) {
-                                    onUpdateConfig(config.copy(fullBleedFadeStrength = snapped).asCustom())
-                                }
-                            },
-                        )
                     } else {
                         SheetSliderRow(
                             label = "Size",
@@ -897,6 +1022,7 @@ internal fun PlayerCustomInspectorSheet(
                 }
             }
         }
+        }
     }
 
     if (showSaveDialog) {
@@ -1004,6 +1130,7 @@ private fun SheetSliderRow(
     accent: Color,
     enabled: Boolean = true,
     onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1030,6 +1157,7 @@ private fun SheetSliderRow(
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = steps,
             enabled = enabled,

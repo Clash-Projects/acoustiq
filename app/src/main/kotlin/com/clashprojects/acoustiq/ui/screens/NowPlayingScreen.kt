@@ -989,6 +989,7 @@ fun NowPlayingScreen(
                             config = layoutConfig,
                             savedPresets = savedPresets,
                             qualityBadge = qualityBadge,
+                            coverTintColor = coverSeed ?: colors.accent,
                             glassMode = glassMode,
                             canMoveUp = selectedIdx > 0,
                             canMoveDown = selectedIdx >= 0 && selectedIdx < layoutConfig.order.lastIndex,
