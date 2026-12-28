@@ -30,6 +30,10 @@ class AppSettingsPreferences(context: Context) {
     private val _state = MutableStateFlow(readState())
     val state: StateFlow<AppSettingsState> = _state.asStateFlow()
 
+    fun reload() {
+        _state.value = readState()
+    }
+
     private fun readState(): AppSettingsState {
         val channelName = prefs.getString(KEY_UPDATE_CHANNEL, UpdateChannel.STABLE.name)
         val channel = UpdateChannel.entries.firstOrNull { it.name == channelName } ?: UpdateChannel.STABLE

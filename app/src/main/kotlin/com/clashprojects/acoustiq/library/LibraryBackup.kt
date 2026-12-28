@@ -1,14 +1,16 @@
 package com.clashprojects.acoustiq.library
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Everything about the library that a rescan cannot bring back: likes, listening history, playlists, artist notes. */
+/** Everything a rescan cannot bring back: likes, history, playlists, artist notes, settings, presets, and EQ. */
 data class LibraryBackup(
     val tracks: List<TrackEntry>,
     val playlists: List<PlaylistEntry>,
     val artists: List<ArtistProfile>,
+    val settings: SettingsSnapshot? = null,
 ) {
     /** A file as it was on the old device. Ids are useless there, so path and size identify it. */
     data class FileRef(val path: String, val size: Long)
@@ -23,6 +25,14 @@ data class LibraryBackup(
     )
 
     data class PlaylistEntry(val name: String, val description: String, val files: List<FileRef>)
+
+    /** Type-preserving snapshots of appearance, app settings, player layout/presets, and DSP preferences. */
+    data class SettingsSnapshot(
+        val appearance: Map<String, Any> = emptyMap(),
+        val appSettings: Map<String, Any> = emptyMap(),
+        val playerLayout: Map<String, Any> = emptyMap(),
+        val dsp: Map<String, Any> = emptyMap(),
+    )
 
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
@@ -53,17 +63,30 @@ data class LibraryBackup(
                 JSONObject().put("key", artist.artistKey).put("name", artist.displayName).put("bio", artist.bio)
             },
         )
+        .apply {
+            settings?.let { snap ->
+                put(
+                    "settings",
+                    JSONObject()
+                        .put("appearance", encodeTypedMap(snap.appearance))
+                        .put("appSettings", encodeTypedMap(snap.appSettings))
+                        .put("playerLayout", encodeTypedMap(snap.playerLayout))
+                        .put("dsp", encodeTypedMap(snap.dsp)),
+                )
+            }
+        }
         .toString()
 
     companion object {
         private const val FORMAT = "acoustiq-library"
-        private const val VERSION = 1
+        private const val VERSION = 2
 
         /** @throws IllegalArgumentException with a message for the user when [text] is not a backup. */
         fun fromJson(text: String): LibraryBackup = try {
             val root = JSONObject(text)
             require(root.optString("format") == FORMAT) { "This file is not an AcoustiQ backup" }
             require(root.optInt("version") <= VERSION) { "This backup needs a newer version of AcoustiQ" }
+            val settingsObj = root.optJSONObject("settings")
             LibraryBackup(
                 tracks = root.objects("tracks").map { o ->
                     TrackEntry(
@@ -81,9 +104,84 @@ data class LibraryBackup(
                 artists = root.objects("artists").map { o ->
                     ArtistProfile(artistKey = o.optString("key"), displayName = o.optString("name"), bio = o.optString("bio"))
                 }.filter { it.artistKey.isNotBlank() },
+                settings = settingsObj?.let { s ->
+                    SettingsSnapshot(
+                        appearance = decodeTypedMap(s.optJSONObject("appearance")),
+                        appSettings = decodeTypedMap(s.optJSONObject("appSettings")),
+                        playerLayout = decodeTypedMap(s.optJSONObject("playerLayout")),
+                        dsp = decodeTypedMap(s.optJSONObject("dsp")),
+                    )
+                },
             )
         } catch (e: JSONException) {
             throw IllegalArgumentException("This file is not an AcoustiQ backup", e)
+        }
+
+        fun dumpPrefs(context: Context, prefsName: String): Map<String, Any> {
+            val raw = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).all
+            return buildMap {
+                for ((key, value) in raw) {
+                    if (value != null) put(key, if (value is Set<*>) value.filterIsInstance<String>().toSet() else value)
+                }
+            }
+        }
+
+        fun restorePrefs(context: Context, prefsName: String, values: Map<String, Any>) {
+            if (values.isEmpty()) return
+            val editor = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+            for ((key, value) in values) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            // Synchronous commit guarantees reloaded preference flows see the restored values immediately.
+            editor.commit()
+        }
+
+        internal fun encodeTypedMap(map: Map<String, Any>): JSONObject = JSONObject().also { obj ->
+            for ((key, value) in map) {
+                val entry = JSONObject()
+                when (value) {
+                    is Boolean -> entry.put("t", "b").put("v", value)
+                    is Int -> entry.put("t", "i").put("v", value)
+                    is Long -> entry.put("t", "l").put("v", value)
+                    is Float -> entry.put("t", "f").put("v", value.toDouble())
+                    is String -> entry.put("t", "s").put("v", value)
+                    is Set<*> -> entry.put("t", "ss").put("v", JSONArray(value.filterIsInstance<String>()))
+                    else -> continue
+                }
+                obj.put(key, entry)
+            }
+        }
+
+        internal fun decodeTypedMap(obj: JSONObject?): Map<String, Any> {
+            if (obj == null) return emptyMap()
+            return buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val entry = obj.optJSONObject(key) ?: continue
+                    when (entry.optString("t")) {
+                        "b" -> put(key, entry.optBoolean("v"))
+                        "i" -> put(key, entry.optInt("v"))
+                        "l" -> put(key, entry.optLong("v"))
+                        "f" -> put(key, entry.optDouble("v").toFloat())
+                        "s" -> put(key, entry.optString("v"))
+                        "ss" -> {
+                            val arr = entry.optJSONArray("v") ?: continue
+                            val set = buildSet {
+                                for (i in 0 until arr.length()) add(arr.optString(i))
+                            }
+                            put(key, set)
+                        }
+                    }
+                }
+            }
         }
 
         private fun FileRef.toJson() = JSONObject().put("path", path).put("size", size)

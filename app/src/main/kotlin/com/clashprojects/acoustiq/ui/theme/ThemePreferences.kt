@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.appearanceDataStore by preferencesDataStore(name = "acoustiq_appearance")
@@ -124,6 +125,48 @@ class ThemePreferences(context: Context) {
 
     suspend fun setLyricsStyle(style: String) {
         appContext.appearanceDataStore.edit { it[KEY_LYRICS_STYLE] = style }
+    }
+
+    suspend fun exportSnapshot(): Map<String, Any> {
+        val prefs = appContext.appearanceDataStore.data.first()
+        return buildMap {
+            prefs.asMap().forEach { (key, value) ->
+                when (value) {
+                    is Boolean, is Int, is Long, is Float, is String -> put(key.name, value)
+                }
+            }
+        }
+    }
+
+    suspend fun importSnapshot(values: Map<String, Any>) {
+        if (values.isEmpty()) return
+        appContext.appearanceDataStore.edit { prefs ->
+            val stringKeys = mapOf(
+                KEY_THEME_MODE.name to KEY_THEME_MODE,
+                KEY_ACCENT_PRESET.name to KEY_ACCENT_PRESET,
+                KEY_GLASS_MODE.name to KEY_GLASS_MODE,
+                KEY_APP_FONT.name to KEY_APP_FONT,
+                KEY_PLAYER_BG_MODE.name to KEY_PLAYER_BG_MODE,
+                KEY_LYRICS_STYLE.name to KEY_LYRICS_STYLE,
+            )
+            val boolKeys = mapOf(
+                KEY_LIQUID_GLASS.name to KEY_LIQUID_GLASS,
+                KEY_BETTER_GLASS_PERF.name to KEY_BETTER_GLASS_PERF,
+                KEY_PROGRESSIVE_BLUR.name to KEY_PROGRESSIVE_BLUR,
+                KEY_AUTO_FOLD_DOCK.name to KEY_AUTO_FOLD_DOCK,
+                KEY_DYNAMIC_TINT.name to KEY_DYNAMIC_TINT,
+                KEY_LYRICS_CENTERED.name to KEY_LYRICS_CENTERED,
+                KEY_ACCENT_MIGRATED_MONO_V1.name to KEY_ACCENT_MIGRATED_MONO_V1,
+            )
+            val floatKeys = mapOf(
+                KEY_LYRICS_FONT_SCALE.name to KEY_LYRICS_FONT_SCALE,
+            )
+            for ((name, value) in values) {
+                stringKeys[name]?.let { key -> if (value is String) prefs[key] = value }
+                boolKeys[name]?.let { key -> if (value is Boolean) prefs[key] = value }
+                floatKeys[name]?.let { key -> if (value is Float) prefs[key] = value }
+            }
+        }
     }
 
     companion object {

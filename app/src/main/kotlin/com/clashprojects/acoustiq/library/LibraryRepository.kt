@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.clashprojects.acoustiq.library.db.ArtistProfileEntity
 import com.clashprojects.acoustiq.library.db.LibraryDatabase
+import com.clashprojects.acoustiq.ui.theme.ThemePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -184,6 +185,7 @@ class LibraryRepository private constructor(context: Context) {
     suspend fun writeBackup(uri: Uri) = withContext(Dispatchers.IO) {
         fun ref(track: AudioTrack) = LibraryBackup.FileRef(track.filePath, track.fileSizeBytes)
         val touched = tracks.first().filter { it.isLiked || it.playCount > 0 || it.skipCount > 0 || it.totalListenedMs > 0L }
+        val themePrefs = ThemePreferences(appContext)
         val backup = LibraryBackup(
             tracks = touched.map {
                 LibraryBackup.TrackEntry(ref(it), it.isLiked, it.playCount, it.totalListenedMs, it.skipCount, it.lastPlayedAtMs)
@@ -192,14 +194,23 @@ class LibraryRepository private constructor(context: Context) {
                 LibraryBackup.PlaylistEntry(list.name, list.description, observePlaylistTracks(list.id).first().map(::ref))
             },
             artists = artistProfiles.first().values.toList(),
+            settings = LibraryBackup.SettingsSnapshot(
+                appearance = themePrefs.exportSnapshot(),
+                appSettings = LibraryBackup.dumpPrefs(appContext, PREFS_APP_SETTINGS),
+                playerLayout = LibraryBackup.dumpPrefs(appContext, PREFS_PLAYER_LAYOUT),
+                dsp = LibraryBackup.dumpPrefs(appContext, PREFS_DSP),
+            ),
         )
         // "wt" also shortens a longer file that is being replaced.
         val output = appContext.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No access to $uri")
         output.bufferedWriter().use { it.write(backup.toJson()) }
     }
 
-    /** Adds a backup to what is here and returns how many of its files the library has, out of how many. */
-    suspend fun restoreBackup(uri: Uri): Pair<Int, Int> = withContext(Dispatchers.IO + NonCancellable) {
+    /** Result of restoring a backup: matched track count, total files in backup, and whether settings were restored. */
+    data class RestoreSummary(val foundTracks: Int, val totalTracks: Int, val restoredSettings: Boolean)
+
+    /** Merges a backup into this library and restores saved settings/presets/EQ when present. */
+    suspend fun restoreBackup(uri: Uri): RestoreSummary = withContext(Dispatchers.IO + NonCancellable) {
         val input = appContext.contentResolver.openInputStream(uri) ?: throw IOException("No access to $uri")
         val backup = LibraryBackup.fromJson(input.bufferedReader().use { it.readText() })
         val matcher = BackupMatcher(tracks.first())
@@ -221,11 +232,23 @@ class LibraryRepository private constructor(context: Context) {
         for (artist in backup.artists) {
             if (artist.artistKey !in known) saveArtistProfile(artist.artistKey, artist.displayName, null, artist.bio)
         }
+        val snap = backup.settings
+        val restoredSettings = snap != null
+        if (snap != null) {
+            ThemePreferences(appContext).importSnapshot(snap.appearance)
+            LibraryBackup.restorePrefs(appContext, PREFS_APP_SETTINGS, snap.appSettings)
+            LibraryBackup.restorePrefs(appContext, PREFS_PLAYER_LAYOUT, snap.playerLayout)
+            LibraryBackup.restorePrefs(appContext, PREFS_DSP, snap.dsp)
+        }
         val files = (backup.tracks.map { it.file } + backup.playlists.flatMap { it.files }).distinct()
-        files.count { matcher.find(it) != null } to files.size
+        RestoreSummary(files.count { matcher.find(it) != null }, files.size, restoredSettings)
     }
 
     companion object {
+        private const val PREFS_APP_SETTINGS = "acoustiq_settings"
+        private const val PREFS_PLAYER_LAYOUT = "acoustiq_player_layout"
+        private const val PREFS_DSP = "acoustiq_dsp_prefs"
+
         @Volatile
         private var instance: LibraryRepository? = null
 
