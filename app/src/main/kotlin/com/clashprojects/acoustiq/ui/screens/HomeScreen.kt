@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,7 +117,15 @@ fun HomeScreen(
                 val size = catalog.collections[collection]?.size ?: 0
                 // Before anything has been played, "Never Played" is just the whole library.
                 if (size == 0 || collection == SmartCollection.NEVER_PLAYED && size == catalog.tracks.size) continue
-                add(Shortcut(collection.icon, collection.label, countLabel(size, "track")) { onOpenCollection(collection) })
+                add(
+                    Shortcut(
+                        icon = collection.icon,
+                        title = collection.label,
+                        subtitle = countLabel(size, "track"),
+                        shortTitle = collection.homeShortLabel,
+                        onClick = { onOpenCollection(collection) },
+                    ),
+                )
             }
         }
         // Whole rows only. What drops off the end is still under Playlists in the library.
@@ -152,7 +162,7 @@ fun HomeScreen(
             )
         }
         gridRows(shortcuts, columns = columns, key = { "shortcut_${it.title}" }, spacing = 10.dp) { shortcut, modifier ->
-            ShortcutTile(shortcut.icon, shortcut.title, shortcut.subtitle, shortcut.onClick, modifier)
+            ShortcutTile(shortcut.icon, shortcut.title, shortcut.subtitle, shortcut.onClick, modifier, shortcut.shortTitle)
         }
 
         if (feed.quickPicks.isNotEmpty()) {
@@ -213,7 +223,21 @@ fun HomeScreen(
     }
 }
 
-private class Shortcut(val icon: ImageVector, val title: String, val subtitle: String, val onClick: () -> Unit)
+private class Shortcut(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit,
+    val shortTitle: String? = null,
+)
+
+private val SmartCollection.homeShortLabel: String?
+    get() = when (this) {
+        SmartCollection.RECENTLY_PLAYED -> "Recent"
+        SmartCollection.RECENTLY_ADDED -> "Added"
+        SmartCollection.NEVER_PLAYED -> "Unplayed"
+        else -> null
+    }
 
 /** Titled row that scrolls sideways. Draws nothing when [items] is empty. */
 private fun <T> LazyListScope.shelf(
@@ -307,44 +331,59 @@ private fun DailyMixCard(
     }
     val artists = remember(tracks) { tracks.map { it.artist }.distinct().take(3).joinToString(", ") }
     val tint by rememberCoverTint(covers.firstOrNull())
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-            .pressScale(interaction, pressedScale = 0.98f)
-            .height(188.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(colors.surface)
-            .drawBehind { drawRect(tint.copy(alpha = tint.alpha * AcoustiQPaletteResolver.MAX_DYNAMIC_TINT_FRACTION)) }
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onOpen)
-            .padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Daily Mix",
-                style = AcoustiQTypography.ScreenTitle.copy(fontSize = 27.sp, lineHeight = 32.sp),
-                color = colors.textPrimary,
-                maxLines = 1,
-            )
-            Text(
-                text = artists,
-                style = AcoustiQTypography.RowSubtitle,
-                color = colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                modifier = Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillButton(label = "Play", icon = Icons.Rounded.PlayArrow, filled = true, onClick = onPlay)
-                RoundIconButton(icon = Icons.Rounded.Shuffle, contentDescription = "Shuffle Daily Mix", onClick = onShuffle)
+        val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.08f
+        val cardPad = if (compact) 16.dp else 20.dp
+        val titleSize = if (compact) 23.sp else 26.sp
+        val fanCard = if (compact) 86.dp else 100.dp
+        val fanStep = if (compact) 17.dp else 21.dp
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pressScale(interaction, pressedScale = 0.98f)
+                .height(188.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(colors.surface)
+                .drawBehind { drawRect(tint.copy(alpha = tint.alpha * AcoustiQPaletteResolver.MAX_DYNAMIC_TINT_FRACTION)) }
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onOpen)
+                .padding(cardPad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Daily Mix",
+                    style = AcoustiQTypography.ScreenTitle.copy(
+                        fontSize = titleSize,
+                        lineHeight = if (compact) 28.sp else 31.sp,
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = artists,
+                    style = AcoustiQTypography.RowSubtitle,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton(label = "Play", icon = Icons.Rounded.PlayArrow, filled = true, onClick = onPlay)
+                    RoundIconButton(icon = Icons.Rounded.Shuffle, contentDescription = "Shuffle Daily Mix", onClick = onShuffle)
+                }
             }
+            CoverFan(covers = covers, cardSize = fanCard, stepOffset = fanStep)
         }
-        CoverFan(covers = covers)
     }
 }
 

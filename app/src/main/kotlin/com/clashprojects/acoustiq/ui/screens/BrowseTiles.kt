@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,9 +67,12 @@ fun ShortcutTile(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    shortTitle: String? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     val interaction = remember { MutableInteractionSource() }
+    val measurer = rememberTextMeasurer()
+    val titleStyle = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp)
     Row(
         modifier = modifier
             .pressScale(interaction)
@@ -88,21 +93,33 @@ fun ShortcutTile(
         ) {
             Icon(imageVector = icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(21.dp))
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = title,
-                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = AcoustiQTypography.MonoBadge,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val maxPx = constraints.maxWidth
+            // Fall back to shortTitle only when the full label physically overflows this tile.
+            val displayTitle = remember(title, shortTitle, titleStyle, maxPx, measurer) {
+                if (shortTitle != null && maxPx > 0) {
+                    val width = measurer.measure(title, style = titleStyle, maxLines = 1, softWrap = false).size.width
+                    if (width > maxPx) shortTitle else title
+                } else {
+                    title
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = displayTitle,
+                    style = titleStyle,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = AcoustiQTypography.MonoBadge,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

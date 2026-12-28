@@ -478,38 +478,44 @@ private fun SettingsIndexRow(
                 modifier = Modifier.size(19.dp),
             )
         }
-        Text(
-            text = title,
-            style = AcoustiQTypography.RowTitle.copy(fontSize = 15.5.sp),
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier = Modifier.weight(1f),
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (showDot) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(colors.genuineEmerald),
+            Text(
+                text = title,
+                style = AcoustiQTypography.RowTitle.copy(fontSize = 15.5.sp),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // Keep value under title so narrow screens never cut off section names.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (showDot) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.genuineEmerald),
+                    )
+                }
+                Text(
+                    text = value,
+                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = value,
-                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
-                color = colors.textSecondary,
-                maxLines = 1,
-            )
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = colors.textSecondary.copy(alpha = 0.55f),
-                modifier = Modifier.size(17.dp),
-            )
         }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.textSecondary.copy(alpha = 0.55f),
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
