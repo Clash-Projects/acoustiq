@@ -142,7 +142,7 @@ object AcoustiQPaletteResolver {
         AccentPreset.VIOLET -> if (isDark) Color(0xFFB79CFF) else Color(0xFF6A3FD1)
         AccentPreset.ROSE -> if (isDark) Color(0xFFFF8FB4) else Color(0xFFB3205C)
         AccentPreset.INDIGO -> if (isDark) Color(0xFF8FA8FF) else Color(0xFF3650C7)
-        AccentPreset.WALLPAPER -> wallpaperAccent ?: resolveAccent(AccentPreset.CYAN, isDark)
+        AccentPreset.WALLPAPER -> wallpaperAccent ?: resolveAccent(AccentPreset.MONOCHROME, isDark)
     }
 
     fun computeOnAccent(accent: Color): Color {

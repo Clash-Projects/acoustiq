@@ -21,6 +21,9 @@ import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.StorageVolumeResolver
 import com.clashprojects.acoustiq.ui.chrome.formatTotalTime
+import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
+import com.clashprojects.acoustiq.ui.components.CollectionBleedHero
+import com.clashprojects.acoustiq.ui.components.CoverFan
 import com.clashprojects.acoustiq.ui.components.DetailBarHeight
 import com.clashprojects.acoustiq.ui.components.DetailHero
 import com.clashprojects.acoustiq.ui.components.DetailScaffold
@@ -47,32 +50,65 @@ fun TrackCollectionView(
     onBack: () -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
     onTrackOptions: (AudioTrack, Rect?) -> Unit,
+    artTheme: CollectionArtTheme? = null,
+    fanDailyMix: Boolean = false,
 ) {
     val cover = remember(tracks) { tracks.firstOrNull { it.hasCover }?.toArtworkModel() }
+    val fanCovers = remember(tracks, fanDailyMix) {
+        if (!fanDailyMix) emptyList()
+        else tracks.filter { it.hasCover }
+            .distinctBy { it.albumId.takeIf { id -> id > 0L } ?: it.id }
+            .take(3)
+            .map { it.toArtworkModel() }
+    }
     val hasTracks = tracks.isNotEmpty()
     DetailScaffold(
         title = title,
         listState = listState,
         topInset = topInset,
         onBack = onBack,
-        tint = rememberCoverTint(cover),
+        tint = if (artTheme != null) null else rememberCoverTint(cover),
     ) {
         item(key = "hero") {
-            DetailHero(
-                title = title,
-                facts = if (hasTracks) {
-                    "${countLabel(tracks.size, "track")} · ${formatTotalTime(tracks.sumOf { it.durationMs })}"
-                } else {
-                    emptyTitle
-                },
-                description = if (hasTracks) "" else emptyMessage,
-                model = cover,
-                fallbackIcon = fallbackIcon,
-                topInset = topInset,
-                listState = listState,
-                onPlay = if (hasTracks) ({ onPlayTracks(tracks, 0, false) }) else null,
-                onShuffle = if (hasTracks) ({ onPlayTracks(tracks, -1, true) }) else null,
-            )
+            val facts = if (hasTracks) {
+                "${countLabel(tracks.size, "track")} · ${formatTotalTime(tracks.sumOf { it.durationMs })}"
+            } else {
+                emptyTitle
+            }
+            val desc = if (hasTracks) "" else emptyMessage
+            val playAction = if (hasTracks) ({ onPlayTracks(tracks, 0, false) }) else null
+            val shuffleAction = if (hasTracks) ({ onPlayTracks(tracks, -1, true) }) else null
+
+            if (artTheme != null) {
+                CollectionBleedHero(
+                    title = title,
+                    facts = facts,
+                    description = desc,
+                    theme = artTheme,
+                    icon = fallbackIcon,
+                    topInset = topInset,
+                    listState = listState,
+                    onPlay = playAction,
+                    onShuffle = shuffleAction,
+                )
+            } else {
+                DetailHero(
+                    title = title,
+                    facts = facts,
+                    description = desc,
+                    model = cover,
+                    fallbackIcon = fallbackIcon,
+                    topInset = topInset,
+                    listState = listState,
+                    customCover = if (fanDailyMix && fanCovers.isNotEmpty()) {
+                        { CoverFan(covers = fanCovers, cardSize = 148.dp, stepOffset = 28.dp) }
+                    } else {
+                        null
+                    },
+                    onPlay = playAction,
+                    onShuffle = shuffleAction,
+                )
+            }
         }
         itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
             TrackListRow(

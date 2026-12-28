@@ -49,6 +49,10 @@ class DspPreferences(context: Context) {
     private val _state = MutableStateFlow(loadState())
     val state: StateFlow<DspPreferencesState> = _state.asStateFlow()
 
+    fun reload() {
+        _state.value = loadState()
+    }
+
     fun updateProfile(route: DspRouteKey, config: DspConfig, presetName: String = "Custom") {
         val current = _state.value
         val updatedProfiles = current.profiles.toMutableMap().apply { put(route, config) }

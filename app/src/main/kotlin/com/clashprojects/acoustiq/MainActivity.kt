@@ -55,6 +55,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
+            LaunchedEffect(Unit) {
+                themePreferences.migrateDefaultAccentToMonochrome()
+            }
             val appearance by themePreferences.appearanceFlow
                 .collectAsStateWithLifecycle(initialValue = AppearanceState())
             val currentTrack by playbackController.currentTrack.collectAsStateWithLifecycle()

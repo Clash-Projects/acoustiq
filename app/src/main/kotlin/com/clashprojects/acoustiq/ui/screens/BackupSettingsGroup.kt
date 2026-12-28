@@ -9,12 +9,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.clashprojects.acoustiq.library.LibraryRepository
+import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Saves likes, history, and playlists to a file the user picks, and merges such a file back in. */
+/** Saves and merges likes, history, playlists, appearance, custom player presets, and EQ settings. */
 @Composable
 internal fun BackupSettingsGroup(onMessage: (String) -> Unit) {
     val context = LocalContext.current
@@ -48,8 +49,18 @@ internal fun BackupSettingsGroup(onMessage: (String) -> Unit) {
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             run("Could not read the backup") {
-                val (found, total) = library.restoreBackup(uri)
-                if (found == total) "Backup restored" else "Restored $found of $total tracks. The rest are not in your library."
+                val result = library.restoreBackup(uri)
+                if (result.restoredSettings) {
+                    val controller = PlaybackController.getInstance(context)
+                    controller.appSettings.reload()
+                    controller.dspPreferences.reload()
+                }
+                val suffix = if (result.restoredSettings) " + settings" else ""
+                if (result.foundTracks == result.totalTracks) {
+                    "Backup restored$suffix"
+                } else {
+                    "Restored ${result.foundTracks} of ${result.totalTracks} tracks$suffix"
+                }
             }
         }
     }
@@ -57,14 +68,14 @@ internal fun BackupSettingsGroup(onMessage: (String) -> Unit) {
     SettingsGroupLabel("Backup")
     SettingsGroupCard {
         SettingsLinkRow(
-            title = "Back up library",
-            subtitle = "Save likes, listening history, and playlists to a file",
+            title = "Back up library & settings",
+            subtitle = "Save likes, history, playlists, appearance, custom presets, and EQ",
             onClick = { saveLauncher.launch("AcoustiQ ${LocalDate.now()}.json") },
         )
         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
         SettingsLinkRow(
-            title = "Restore library",
-            subtitle = "Merge a backup into this library. Nothing is removed.",
+            title = "Restore backup",
+            subtitle = "Merge into this app",
             // Some file apps report backups as plain or unknown files.
             onClick = { openLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
         )

@@ -58,6 +58,7 @@ import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQBottomChrome
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQChromeCircleButton
+import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.BottomChromeMetrics
 import com.clashprojects.acoustiq.ui.chrome.LocalAppBackdrop
 import com.clashprojects.acoustiq.ui.chrome.LocalBottomChromeInset
@@ -83,6 +84,8 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalAlbumGridColumns
+import com.clashprojects.acoustiq.ui.theme.LocalOnSelectAlbumGridColumns
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import com.clashprojects.acoustiq.updater.UpdateStatus
@@ -115,7 +118,11 @@ fun AcoustiQAppShell(
     onOpenInspectSystemFiles: () -> Unit = {},
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
 ) {
-    with(remember { ShellState() }) {
+    val initialTab = remember {
+        val raw = controller.appSettings.state.value.startupTab
+        AcoustiQTab.entries.firstOrNull { it.name == raw } ?: AcoustiQTab.HOME
+    }
+    with(remember { ShellState(initialTab = initialTab) }) {
         val colors = LocalAcoustiQColors.current
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -226,6 +233,8 @@ fun AcoustiQAppShell(
             },
             LocalGlassMode provides appearance.glassMode,
             LocalGlassPerformanceMode provides appearance.betterGlassPerformance,
+            LocalAlbumGridColumns provides appSettings.albumGridColumns,
+            LocalOnSelectAlbumGridColumns provides { controller.appSettings.setAlbumGridColumns(it) },
         ) {
             Box(
                 modifier = Modifier
@@ -337,6 +346,8 @@ fun AcoustiQAppShell(
                         controller = controller,
                         appearance = appearance,
                         playerBackdrop = if (glassActive) playerBackdrop else null,
+                        startInCustomize = openNowPlayingInCustomize,
+                        onCustomizeEntered = { openNowPlayingInCustomize = false },
                         onChangeLyricsFontScale = onChangeLyricsFontScale,
                         onChangeLyricsCentered = onChangeLyricsCentered,
                         onChangeLyricsStyle = onChangeLyricsStyle,
@@ -411,9 +422,21 @@ fun AcoustiQAppShell(
                         onToggleAutoFoldDock = onToggleAutoFoldDock,
                         onToggleDynamicTint = onToggleDynamicTint,
                         onSelectPlayerBackgroundMode = onSelectPlayerBackgroundMode,
+                        onCustomizeNowPlaying = {
+                            if (currentTrack != null) {
+                                showSettingsSheet = false
+                                settingsInitialPage = null
+                                openNowPlayingInCustomize = true
+                                showNowPlaying = true
+                            } else {
+                                settingsToast = "Play a song first to customize the player"
+                            }
+                        },
                         onToggleAutoWatch = { controller.appSettings.setAutoWatchFolders(it) },
                         onToggleExcludedFolder = { controller.appSettings.toggleExcludedFolder(it) },
                         onClearExcludedFolders = { controller.appSettings.clearExcludedFolders() },
+                        onSelectStartupTab = { controller.appSettings.setStartupTab(it) },
+                        onSelectAlbumGridColumns = { controller.appSettings.setAlbumGridColumns(it) },
                         onToggleKeepPlaying = { controller.appSettings.setKeepPlayingWhenClosed(it) },
                         onToggleRestoreQueue = { controller.appSettings.setRestoreQueueOnOpen(it) },
                         onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },

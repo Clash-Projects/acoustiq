@@ -44,7 +44,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = acoustiqBuildNumber
-        versionName = "1.0.2"
+        versionName = "1.1.0"
 
         buildConfigField("int", "ACOUSTIQ_BUILD_NUMBER", acoustiqBuildNumber.toString())
         buildConfigField("String", "ACOUSTIQ_CHANNEL", "\"$acoustiqChannel\"")
@@ -99,6 +99,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
         release {
             // Never silently ship a release APK signed with debug.keystore.
             if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) } && !hasReleaseSigning) {
@@ -180,4 +187,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+    // Real org.json implementation so backup JSON round-trip tests do not hit Android's stub jar.
+    testImplementation("org.json:json:20240303")
 }

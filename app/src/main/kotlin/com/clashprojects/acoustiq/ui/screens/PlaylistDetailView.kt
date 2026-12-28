@@ -47,7 +47,10 @@ import com.clashprojects.acoustiq.ui.components.BarIconButton
 import com.clashprojects.acoustiq.ui.components.ConfirmActionDialog
 import com.clashprojects.acoustiq.ui.components.DetailHero
 import com.clashprojects.acoustiq.ui.components.DetailScaffold
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.clashprojects.acoustiq.ui.components.PillButton
+import com.clashprojects.acoustiq.ui.components.PlaylistCollageArt
 import com.clashprojects.acoustiq.ui.components.TrackListRow
 import com.clashprojects.acoustiq.ui.components.rememberCoverTint
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
@@ -124,6 +127,18 @@ fun PlaylistDetailView(
                 topInset = topInset,
                 listState = listState,
                 onCoverClick = onEditPlaylist,
+                customCover = {
+                    val coverShape = RoundedCornerShape(22.dp)
+                    PlaylistCollageArt(
+                        tracks = localTracks,
+                        customCoverUri = playlist.coverUri,
+                        fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        shape = coverShape,
+                        modifier = Modifier
+                            .size(224.dp)
+                            .shadow(elevation = 18.dp, shape = coverShape, spotColor = Color.Black.copy(alpha = 0.6f)),
+                    )
+                },
                 onPlay = if (playable) ({ onPlayTracks(localTracks, 0, false) }) else null,
                 onShuffle = if (playable) ({ onPlayTracks(localTracks, -1, true) }) else null,
             )

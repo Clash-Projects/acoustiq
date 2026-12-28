@@ -543,6 +543,68 @@ object AcoustiQIcons {
         }
     }
 
+    val FlameOutline: ImageVector by lazy {
+        vector("AcoustiQFlameOutline") {
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12.7f, 2.8f)
+                curveTo(12.9f, 4.6f, 12.4f, 6.2f, 11.4f, 7.4f)
+                curveTo(10.7f, 8.2f, 9.6f, 8.6f, 8.7f, 8.3f)
+                curveTo(7.8f, 8.0f, 7.3f, 7.1f, 7.3f, 6.1f)
+                curveTo(5.5f, 8.0f, 4.5f, 10.4f, 4.5f, 13.1f)
+                curveTo(4.5f, 17.2f, 7.9f, 20.5f, 12.0f, 20.5f)
+                curveTo(16.1f, 20.5f, 19.5f, 17.2f, 19.5f, 13.1f)
+                curveTo(19.5f, 9.2f, 17.0f, 5.2f, 12.7f, 2.8f)
+                close()
+            }
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12.2f, 12.2f)
+                curveTo(12.8f, 13.2f, 13.2f, 14.2f, 13.2f, 15.2f)
+                curveTo(13.2f, 16.5f, 12.2f, 17.6f, 11.0f, 17.6f)
+                curveTo(9.8f, 17.6f, 8.8f, 16.6f, 8.8f, 15.3f)
+                curveTo(8.8f, 14.1f, 9.6f, 13.1f, 10.6f, 12.4f)
+            }
+        }
+    }
+
+    val PlayOffOutline: ImageVector by lazy {
+        vector("AcoustiQPlayOffOutline") {
+            // Complete rounded play triangle crossed by the diagonal slash.
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7.2f, 6.0f)
+                curveTo(7.2f, 5.05f, 8.25f, 4.48f, 9.05f, 5.0f)
+                lineTo(17.9f, 10.98f)
+                curveTo(18.6f, 11.45f, 18.6f, 12.49f, 17.9f, 12.96f)
+                lineTo(9.05f, 18.94f)
+                curveTo(8.25f, 19.46f, 7.2f, 18.89f, 7.2f, 17.94f)
+                close()
+            }
+            path(
+                stroke = Ink,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(4.2f, 4.2f)
+                lineTo(19.8f, 19.8f)
+            }
+        }
+    }
+
     private fun androidx.compose.ui.graphics.vector.PathBuilder.addCutoutBar(
         left: Float,
         top: Float,

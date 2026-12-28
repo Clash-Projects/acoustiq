@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,9 +14,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,10 +50,13 @@ internal fun PlayerMenu(
     visible: Boolean,
     anchor: Rect?,
     sleepTimer: SleepTimerState,
+    lyricsOpen: Boolean = false,
     onDismiss: () -> Unit,
+    onToggleLyrics: (() -> Unit)? = null,
     onOpenSleepTimer: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSignalPath: () -> Unit,
+    onCustomizePlayer: (() -> Unit)? = null,
     onOpenTrackOptions: () -> Unit,
 ) {
     AnimatedOverlayPresence(visible = visible) {
@@ -91,6 +97,27 @@ internal fun PlayerMenu(
                     onOpenSignalPath()
                 },
             )
+            if (onToggleLyrics != null) {
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.Lyrics,
+                    label = if (lyricsOpen) "Close lyrics" else "Lyrics",
+                    onClick = {
+                        onDismiss()
+                        onToggleLyrics()
+                    },
+                )
+            }
+            if (onCustomizePlayer != null) {
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.DashboardCustomize,
+                    label = "Customize player",
+                    tint = menuColors.accent,
+                    onClick = {
+                        onDismiss()
+                        onCustomizePlayer()
+                    },
+                )
+            }
             PopupMenuDivider()
             PopupMenuActionRow(
                 icon = Icons.Rounded.MoreVert,
@@ -113,6 +140,7 @@ internal fun PlayerTopBar(
     onOpenSleepTimer: () -> Unit,
     onOpenMenu: () -> Unit,
     onMenuPlaced: (Rect) -> Unit,
+    underHeaderContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -158,15 +186,21 @@ internal fun PlayerTopBar(
                 )
             }
         } else {
-            Text(
-                text = "Now Playing",
-                style = AcoustiQTypography.RowTitle.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = OverArtSecondary,
-                maxLines = 1,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Now Playing",
+                    style = AcoustiQTypography.RowTitle.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = OverArtSecondary,
+                    maxLines = 1,
+                )
+                underHeaderContent?.invoke()
+            }
         }
 
         PlayerGlassCircleButton(

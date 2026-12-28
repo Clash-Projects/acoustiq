@@ -39,6 +39,7 @@ fun LibraryEntryRow(
     onHold: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape(11.dp),
     showDivider: Boolean = true,
+    leadingArt: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     val haptic = LocalHapticFeedback.current
@@ -62,13 +63,17 @@ fun LibraryEntryRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CoverArt(
-                model = model,
-                contentDescription = null,
-                shape = shape,
-                fallbackIcon = fallbackIcon,
-                modifier = Modifier.size(48.dp),
-            )
+            if (leadingArt != null) {
+                leadingArt()
+            } else {
+                CoverArt(
+                    model = model,
+                    contentDescription = null,
+                    shape = shape,
+                    fallbackIcon = fallbackIcon,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,

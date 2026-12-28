@@ -1,31 +1,42 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +47,7 @@ import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.settings.AppSettingsState
+import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AcoustiQSwitch
 import com.clashprojects.acoustiq.ui.components.GlassOpticsPreviewCard
@@ -49,6 +61,7 @@ import com.clashprojects.acoustiq.ui.theme.AppFontOption
 import com.clashprojects.acoustiq.ui.theme.AppearanceState
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 import com.clashprojects.acoustiq.ui.theme.PlayerBackgroundMode
 import com.clashprojects.acoustiq.ui.theme.ThemeMode
 import java.io.File
@@ -61,11 +74,13 @@ fun LibrarySettingsPage(
     folders: List<AudioFolder>,
     autoWatch: Boolean,
     excludedFolders: Set<String> = emptySet(),
+    startupTab: String = "HOME",
     showBack: Boolean,
     onBack: () -> Unit,
     onToggleAutoWatch: (Boolean) -> Unit,
     onToggleExcludedFolder: (String) -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
+    onSelectStartupTab: (String) -> Unit = {},
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
     onMessage: (String) -> Unit,
@@ -194,6 +209,78 @@ fun LibrarySettingsPage(
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             SettingsLinkRow(title = "Rescan library", onClick = onRescanLibrary)
+        }
+
+        SettingsGroupLabel("Startup")
+        val libraryContext = LocalContext.current
+        val currentStartTab = AcoustiQTab.entries.firstOrNull { it.name == startupTab } ?: AcoustiQTab.HOME
+        var pendingStartTab by remember { mutableStateOf<AcoustiQTab?>(null) }
+        SettingsGroupCard {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Open on launch",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = AcoustiQTab.entries,
+                    selected = pendingStartTab ?: currentStartTab,
+                    label = { it.label },
+                    onSelect = { chosen ->
+                        if (chosen != currentStartTab) pendingStartTab = chosen
+                    },
+                )
+            }
+        }
+        pendingStartTab?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingStartTab = null },
+                containerColor = colors.surface,
+                title = {
+                    Text(
+                        text = "Restart to apply?",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
+                        color = colors.textPrimary,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "AcoustiQ will open on ${target.label} the next time it starts.",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                    )
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            onSelectStartupTab(target.name)
+                            pendingStartTab = null
+                        },
+                    ) {
+                        Text("Later", color = colors.textSecondary)
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onSelectStartupTab(target.name)
+                            pendingStartTab = null
+                            val launch = libraryContext.packageManager
+                                .getLaunchIntentForPackage(libraryContext.packageName)
+                            if (launch != null) {
+                                val restart = Intent.makeRestartActivityTask(launch.component)
+                                libraryContext.startActivity(restart)
+                                Runtime.getRuntime().exit(0)
+                            }
+                        },
+                    ) {
+                        Text("Restart", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            )
         }
 
         BackupSettingsGroup(onMessage = onMessage)
@@ -344,6 +431,7 @@ fun AudioPlaybackSettingsPage(
 @Composable
 fun AppearanceSettingsPage(
     appearance: AppearanceState,
+    albumGridColumns: Int = 0,
     showBack: Boolean,
     onBack: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -354,6 +442,8 @@ fun AppearanceSettingsPage(
     onToggleAutoFoldDock: (Boolean) -> Unit,
     onToggleDynamicTint: (Boolean) -> Unit,
     onSelectPlayerBackgroundMode: (PlayerBackgroundMode) -> Unit = {},
+    onSelectAlbumGridColumns: (Int) -> Unit = {},
+    onCustomizeNowPlaying: (() -> Unit)? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     val apiSupportsGlass = isLiquidGlassSupported()
@@ -369,53 +459,302 @@ fun AppearanceSettingsPage(
 
         GlassOpticsPreviewCard(appearance = appearance)
 
-        SettingsGroupLabel("Theme")
-        SegmentedPills(
-            options = ThemeMode.entries,
-            selected = appearance.themeMode,
-            label = { it.label },
-            onSelect = onSelectThemeMode,
-        )
+        val context = LocalContext.current
+        var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
+        var savedPresets by remember { mutableStateOf(PlayerLayoutPreferences.loadSavedPresets(context)) }
+        var activeSavedPresetId by remember { mutableStateOf(PlayerLayoutPreferences.loadActiveSavedPresetId(context)) }
+        var pendingDeletePreset by remember { mutableStateOf<SavedPlayerPreset?>(null) }
+        val selectablePresets = remember {
+            listOf(PlayerPreset.BALANCED, PlayerPreset.POSTER, PlayerPreset.STUDIO)
+        }
+        val activeSavedPreset = if (layoutConfig.preset == PlayerPreset.CUSTOM) {
+            savedPresets.firstOrNull { it.id == activeSavedPresetId && layoutConfig.sameLayoutAs(it.config) }
+                ?: savedPresets.firstOrNull { layoutConfig.sameLayoutAs(it.config) }
+        } else {
+            null
+        }
 
-        SettingsGroupLabel("Player Background")
-        SegmentedPills(
-            options = PlayerBackgroundMode.entries,
-            selected = appearance.playerBackgroundMode,
-            label = { it.label },
-            onSelect = onSelectPlayerBackgroundMode,
-        )
+        SettingsGroupLabel("Look")
+        SettingsGroupCard {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Theme",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = ThemeMode.entries,
+                    selected = appearance.themeMode,
+                    label = { it.label },
+                    onSelect = onSelectThemeMode,
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Accent · ${appearance.accentPreset.label}",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val wallpaper = wallpaperAccent(colors.isDark)
+                    // Without a system palette the wallpaper accent would only repeat the default one.
+                    AccentPreset.entries.filter { it != AccentPreset.WALLPAPER || wallpaper != null }.forEach { preset ->
+                        AccentSwatchCircle(
+                            swatch = AcoustiQPaletteResolver.resolveAccent(preset, colors.isDark, wallpaper),
+                            selected = appearance.accentPreset == preset,
+                            onClick = { onSelectAccent(preset) },
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Font",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val fonts = AppFontOption.entries
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FontSpecimenCard(fonts[0], appearance.appFont == fonts[0], { onSelectAppFont(fonts[0]) }, Modifier.weight(1f))
+                        FontSpecimenCard(fonts[1], appearance.appFont == fonts[1], { onSelectAppFont(fonts[1]) }, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FontSpecimenCard(fonts[2], appearance.appFont == fonts[2], { onSelectAppFont(fonts[2]) }, Modifier.weight(1f))
+                        FontSpecimenCard(fonts[3], appearance.appFont == fonts[3], { onSelectAppFont(fonts[3]) }, Modifier.weight(1f))
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            val widthClass = LocalWindowWidthClass.current
+            val gridChoices = remember(widthClass) { widthClass.albumGridChoices() }
+            val resolvedColumns = widthClass.resolveAlbumGridColumns(albumGridColumns)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Album grid",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "$resolvedColumns columns",
+                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp),
+                        color = colors.textSecondary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(colors.canvas)
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    gridChoices.forEach { count ->
+                        val active = count == resolvedColumns
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(if (active) colors.accent else Color.Transparent)
+                                .clickable { onSelectAlbumGridColumns(count) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AlbumGridSketch(
+                                columns = count,
+                                color = if (active) colors.onAccent else colors.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
-        SettingsGroupLabel("Accent · ${appearance.accentPreset.label}")
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 4.dp),
-        ) {
-            val wallpaper = wallpaperAccent(colors.isDark)
-            // Without a system palette the wallpaper accent would only repeat the default one.
-            AccentPreset.entries.filter { it != AccentPreset.WALLPAPER || wallpaper != null }.forEach { preset ->
-                AccentSwatchCircle(
-                    swatch = AcoustiQPaletteResolver.resolveAccent(preset, colors.isDark, wallpaper),
-                    selected = appearance.accentPreset == preset,
-                    onClick = { onSelectAccent(preset) },
+        SettingsGroupLabel("Now Playing")
+        SettingsGroupCard {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Layout",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = when {
+                            activeSavedPreset != null -> activeSavedPreset.name
+                            layoutConfig.preset == PlayerPreset.CUSTOM -> "Custom"
+                            else -> layoutConfig.preset.label
+                        },
+                        style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp),
+                        color = if (layoutConfig.preset == PlayerPreset.CUSTOM) colors.accent else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // Clear built-in pill highlight whenever a custom or saved preset is active.
+                SegmentedPills(
+                    options = selectablePresets,
+                    selected = if (layoutConfig.preset == PlayerPreset.CUSTOM) null else layoutConfig.preset,
+                    label = { it.label },
+                    onSelect = { preset ->
+                        val updated = PlayerLayoutConfig.forPreset(preset)
+                        layoutConfig = updated
+                        activeSavedPresetId = null
+                        PlayerLayoutPreferences.save(context, updated)
+                        PlayerLayoutPreferences.setActiveSavedPresetId(context, null)
+                    },
+                )
+                if (savedPresets.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        savedPresets.forEach { saved ->
+                            val isMatch = activeSavedPreset?.id == saved.id
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isMatch) colors.accent.copy(alpha = 0.14f) else colors.surfaceElevated.copy(alpha = 0.45f))
+                                    .border(
+                                        width = if (isMatch) 1.2.dp else 0.75.dp,
+                                        color = if (isMatch) colors.accent else colors.hairline,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable {
+                                        val updated = saved.config.asCustom()
+                                        layoutConfig = updated
+                                        activeSavedPresetId = saved.id
+                                        PlayerLayoutPreferences.save(context, updated)
+                                        PlayerLayoutPreferences.setActiveSavedPresetId(context, saved.id)
+                                    }
+                                    .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = saved.name,
+                                    style = AcoustiQTypography.MonoBadge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .clickable { pendingDeletePreset = saved },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Delete ${saved.name}",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Background",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
+                    color = colors.textPrimary,
+                )
+                SegmentedPills(
+                    options = PlayerBackgroundMode.entries,
+                    selected = appearance.playerBackgroundMode,
+                    label = { it.label },
+                    onSelect = onSelectPlayerBackgroundMode,
+                )
+            }
+            if (onCustomizeNowPlaying != null) {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                SettingsLinkRow(
+                    title = "Customize Now Playing",
+                    subtitle = "Also in the 3-dot menu inside the player",
+                    onClick = onCustomizeNowPlaying,
                 )
             }
         }
 
-        SettingsGroupLabel("Font")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val fonts = AppFontOption.entries
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FontSpecimenCard(fonts[0], appearance.appFont == fonts[0], { onSelectAppFont(fonts[0]) }, Modifier.weight(1f))
-                FontSpecimenCard(fonts[1], appearance.appFont == fonts[1], { onSelectAppFont(fonts[1]) }, Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FontSpecimenCard(fonts[2], appearance.appFont == fonts[2], { onSelectAppFont(fonts[2]) }, Modifier.weight(1f))
-                FontSpecimenCard(fonts[3], appearance.appFont == fonts[3], { onSelectAppFont(fonts[3]) }, Modifier.weight(1f))
-            }
+        pendingDeletePreset?.let { target ->
+            val dangerColor = if (colors.isDark) Color(0xFFFF6B6B) else Color(0xFFB3261E)
+            AlertDialog(
+                onDismissRequest = { pendingDeletePreset = null },
+                containerColor = colors.surface,
+                title = {
+                    Text(
+                        text = "Delete preset?",
+                        style = AcoustiQTypography.RowTitle.copy(fontSize = 16.sp),
+                        color = colors.textPrimary,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Remove \"${target.name}\" permanently? This cannot be undone.",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeletePreset = null }) {
+                        Text("Cancel", color = colors.textSecondary)
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            savedPresets = PlayerLayoutPreferences.deletePreset(context, target.id)
+                            activeSavedPresetId = PlayerLayoutPreferences.loadActiveSavedPresetId(context)
+                            pendingDeletePreset = null
+                        },
+                    ) {
+                        Text("Delete", color = dangerColor, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            )
         }
 
-        SettingsGroupLabel("Display")
+        SettingsGroupLabel("Chrome & Motion")
         SettingsGroupCard {
             SettingsToggleRow(
                 title = "Liquid glass",
@@ -612,6 +951,52 @@ private fun AccentSwatchCircle(
                 .background(swatch)
                 .border(0.5.dp, if (colors.isDark) Color.White.copy(0.24f) else Color.Black.copy(0.20f), CircleShape),
         )
+    }
+}
+
+/** Compact rounded-square sketch previewing an album grid column count with zero fake artwork. */
+@Composable
+internal fun AlbumGridSketch(
+    columns: Int,
+    color: Color,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val gap = if (compact) 2.dp else 3.dp
+    val cellHeight = if (compact) 6.dp else 7.dp
+    val cellWidth = if (compact) {
+        when {
+            columns >= 5 -> 4.dp
+            columns == 4 -> 5.dp
+            columns == 3 -> 6.5.dp
+            else -> 9.dp
+        }
+    } else {
+        when {
+            columns >= 5 -> 5.dp
+            columns == 4 -> 6.dp
+            columns == 3 -> 8.dp
+            else -> 11.dp
+        }
+    }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(gap),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        repeat(2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                repeat(columns.coerceIn(2, 5)) {
+                    Box(
+                        modifier = Modifier
+                            .width(cellWidth)
+                            .height(cellHeight)
+                            .clip(RoundedCornerShape(if (compact) 1.5.dp else 2.dp))
+                            .background(color),
+                    )
+                }
+            }
+        }
     }
 }
 

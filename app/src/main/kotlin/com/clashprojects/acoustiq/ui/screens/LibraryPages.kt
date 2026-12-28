@@ -1,5 +1,9 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,15 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Person
@@ -26,6 +32,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -49,15 +58,21 @@ import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.library.SmartCollection
+import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
+import com.clashprojects.acoustiq.ui.components.CollectionArtTile
 import com.clashprojects.acoustiq.ui.components.CoverTile
 import com.clashprojects.acoustiq.ui.components.FastScroller
 import com.clashprojects.acoustiq.ui.components.PillButton
 import com.clashprojects.acoustiq.ui.components.SectionTitle
+import com.clashprojects.acoustiq.ui.components.artTheme
+import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.components.TrackListRow
 import com.clashprojects.acoustiq.ui.components.scrollLetter
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.clashprojects.acoustiq.ui.theme.LocalAlbumGridColumns
+import com.clashprojects.acoustiq.ui.theme.LocalOnSelectAlbumGridColumns
 import com.clashprojects.acoustiq.ui.theme.LocalWindowWidthClass
 import java.util.Locale
 
@@ -166,21 +181,100 @@ fun AlbumsPage(
     onOpenAlbum: (AlbumSummary) -> Unit,
     onAlbumHold: (AlbumSummary) -> Unit,
 ) {
-    val columns = LocalWindowWidthClass.current.albumGridColumns
+    val colors = LocalAcoustiQColors.current
+    val widthClass = LocalWindowWidthClass.current
+    val gridChoices = remember(widthClass) { widthClass.albumGridChoices() }
+    val columns = widthClass.resolveAlbumGridColumns(LocalAlbumGridColumns.current)
+    val onSelectColumns = LocalOnSelectAlbumGridColumns.current
+    val gridSpacing = when {
+        !widthClass.isTabletOrWide && columns >= 4 -> 10.dp
+        !widthClass.isTabletOrWide && columns == 3 -> 12.dp
+        widthClass.isTabletOrWide && columns >= 5 -> 12.dp
+        else -> 16.dp
+    }
+    val showArtistSubtitle = if (widthClass.isTabletOrWide) columns < 5 else columns < 4
+    var showGridMenu by remember { mutableStateOf(false) }
     val shown = remember(albums, sort) { albums.sortedWith(sort.order) }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
             item(key = "sort") {
-                ActionRow {
-                    AlbumSort.entries.forEach { option ->
-                        ChoiceChip(option.label, selected = option == sort, onClick = { onSelectSort(option) }, quiet = true)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AlbumSort.entries.forEach { option ->
+                            ChoiceChip(option.label, selected = option == sort, onClick = { onSelectSort(option) }, quiet = true)
+                        }
+                    }
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .width(46.dp)
+                                .height(34.dp)
+                                .clip(CircleShape)
+                                .background(colors.surface)
+                                .border(0.5.dp, colors.hairline, CircleShape)
+                                .clickable { showGridMenu = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AlbumGridSketch(columns = columns, color = colors.textPrimary, compact = true)
+                        }
+                        DropdownMenu(
+                            expanded = showGridMenu,
+                            onDismissRequest = { showGridMenu = false },
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = colors.surfaceElevated,
+                            shadowElevation = 10.dp,
+                            border = BorderStroke(0.75.dp, colors.hairline),
+                        ) {
+                            gridChoices.forEach { count ->
+                                val active = count == columns
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.width(40.dp),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                AlbumGridSketch(
+                                                    columns = count,
+                                                    color = if (active) colors.accent else colors.textSecondary,
+                                                )
+                                            }
+                                            Text(
+                                                text = "$count columns",
+                                                style = AcoustiQTypography.RowSubtitle,
+                                                color = if (active) colors.textPrimary else colors.textSecondary,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showGridMenu = false
+                                        onSelectColumns(count)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
-            gridRows(shown, columns, key = { it.key }, spacing = 16.dp) { album, modifier ->
+            gridRows(shown, columns, key = { it.key }, spacing = gridSpacing) { album, modifier ->
                 CoverTile(
                     title = album.title,
-                    subtitle = album.albumArtist,
+                    subtitle = if (showArtistSubtitle) album.albumArtist else "",
                     model = album.tracks.firstOrNull()?.toArtworkModel(),
                     onClick = { onOpenAlbum(album) },
                     onHold = { onAlbumHold(album) },
@@ -318,9 +412,16 @@ fun PlaylistsPage(
                 title = "Liked Songs",
                 subtitle = countLabel(likedTracks.size, "track"),
                 model = null,
-                fallbackIcon = Icons.Rounded.Favorite,
+                fallbackIcon = AcoustiQIcons.HeartOutline,
                 onClick = onOpenLikedSongs,
                 showDivider = playlists.isNotEmpty(),
+                leadingArt = {
+                    CollectionArtTile(
+                        theme = CollectionArtTheme.LIKED,
+                        icon = AcoustiQIcons.HeartOutline,
+                        modifier = Modifier.size(48.dp),
+                    )
+                },
             )
         }
         itemsIndexed(playlists, key = { _, p -> p.id }) { idx, playlist ->
@@ -333,6 +434,17 @@ fun PlaylistsPage(
                 onClick = { onOpenPlaylist(playlist) },
                 onHold = { onPlaylistHold(playlist) },
                 showDivider = idx < playlists.lastIndex,
+                leadingArt = if (playlist.coverUri.isNullOrBlank()) {
+                    {
+                        CollectionArtTile(
+                            theme = CollectionArtTheme.PLAYLIST,
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
         if (playlists.isEmpty()) {
@@ -355,6 +467,13 @@ fun PlaylistsPage(
                     fallbackIcon = collection.icon,
                     onClick = { onOpenCollection(collection) },
                     showDivider = idx < automatic.lastIndex,
+                    leadingArt = {
+                        CollectionArtTile(
+                            theme = collection.artTheme(),
+                            icon = collection.icon,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    },
                 )
             }
         }

@@ -156,7 +156,8 @@ fun BarIconButton(
             .size(44.dp)
             .pressScale(interaction, pressedScale = 0.88f)
             .clip(CircleShape)
-            .background(colors.canvas.copy(alpha = 0.36f))
+            // Soft tonal fill stays visible on pure black AMOLED and calm on coloured washes.
+            .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -184,32 +185,52 @@ fun DetailHero(
     circular: Boolean = false,
     fallbackIcon: ImageVector = Icons.Rounded.Album,
     onCoverClick: (() -> Unit)? = null,
+    customCover: (@Composable () -> Unit)? = null,
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
 ) {
     val wide = LocalWindowWidthClass.current.isTabletOrWide
     val coverShape = if (circular) CircleShape else RoundedCornerShape(22.dp)
     val cover: @Composable () -> Unit = {
-        CoverArt(
-            model = model,
-            contentDescription = title,
-            shape = coverShape,
-            fallbackIcon = fallbackIcon,
-            modifier = Modifier
-                .graphicsLayer {
-                    // The cover lags behind the scroll and fades, so the list seems to slide over it.
-                    val scrolled = if (listState.firstVisibleItemIndex > 0) size.height
-                    else listState.firstVisibleItemScrollOffset.toFloat()
-                    val progress = (scrolled / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    translationY = scrolled * 0.28f
-                    alpha = 1f - progress * 0.85f
-                    scaleX = 1f - progress * 0.12f
-                    scaleY = scaleX
-                }
-                .size(if (circular) 184.dp else 224.dp)
-                .shadow(elevation = 18.dp, shape = coverShape, spotColor = Color.Black.copy(alpha = 0.6f))
-                .then(if (onCoverClick != null) Modifier.clickable(onClick = onCoverClick) else Modifier),
-        )
+        if (customCover != null) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val scrolled = if (listState.firstVisibleItemIndex > 0) size.height
+                        else listState.firstVisibleItemScrollOffset.toFloat()
+                        val progress = (scrolled / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        translationY = scrolled * 0.28f
+                        alpha = 1f - progress * 0.85f
+                        scaleX = 1f - progress * 0.12f
+                        scaleY = scaleX
+                    }
+                    .then(if (onCoverClick != null) Modifier.clickable(onClick = onCoverClick) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                customCover()
+            }
+        } else {
+            CoverArt(
+                model = model,
+                contentDescription = title,
+                shape = coverShape,
+                fallbackIcon = fallbackIcon,
+                modifier = Modifier
+                    .graphicsLayer {
+                        // The cover lags behind the scroll and fades, so the list seems to slide over it.
+                        val scrolled = if (listState.firstVisibleItemIndex > 0) size.height
+                        else listState.firstVisibleItemScrollOffset.toFloat()
+                        val progress = (scrolled / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        translationY = scrolled * 0.28f
+                        alpha = 1f - progress * 0.85f
+                        scaleX = 1f - progress * 0.12f
+                        scaleY = scaleX
+                    }
+                    .size(if (circular) 184.dp else 224.dp)
+                    .shadow(elevation = 18.dp, shape = coverShape, spotColor = Color.Black.copy(alpha = 0.6f))
+                    .then(if (onCoverClick != null) Modifier.clickable(onClick = onCoverClick) else Modifier),
+            )
+        }
     }
     val text: @Composable (Modifier, Alignment.Horizontal, TextAlign) -> Unit = { textModifier, alignment, textAlign ->
         HeroText(title, subtitle, onSubtitleClick, description, facts, alignment, textAlign, textModifier)

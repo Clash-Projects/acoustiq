@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,8 +22,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,17 +45,18 @@ import com.clashprojects.acoustiq.ui.components.CoverArt
 import com.clashprojects.acoustiq.ui.components.pressScale
 import com.clashprojects.acoustiq.ui.components.rememberCoverTint
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
+import com.clashprojects.acoustiq.ui.theme.AcoustiQIcons
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 
 val SmartCollection.icon: ImageVector
     get() = when (this) {
-        SmartCollection.MOST_PLAYED -> Icons.Rounded.Repeat
+        SmartCollection.MOST_PLAYED -> AcoustiQIcons.FlameOutline
         SmartCollection.RECENTLY_PLAYED -> Icons.Rounded.History
         SmartCollection.RECENTLY_ADDED -> Icons.Rounded.LibraryAdd
         SmartCollection.HI_RES -> Icons.Rounded.GraphicEq
-        SmartCollection.NEVER_PLAYED -> Icons.Rounded.VisibilityOff
+        SmartCollection.NEVER_PLAYED -> AcoustiQIcons.PlayOffOutline
     }
 
 /** Wide tile with an icon, a name, and a count. */
@@ -66,9 +67,12 @@ fun ShortcutTile(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    shortTitle: String? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     val interaction = remember { MutableInteractionSource() }
+    val measurer = rememberTextMeasurer()
+    val titleStyle = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp)
     Row(
         modifier = modifier
             .pressScale(interaction)
@@ -89,21 +93,33 @@ fun ShortcutTile(
         ) {
             Icon(imageVector = icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(21.dp))
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = title,
-                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.sp),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = AcoustiQTypography.MonoBadge,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val maxPx = constraints.maxWidth
+            // Fall back to shortTitle only when the full label physically overflows this tile.
+            val displayTitle = remember(title, shortTitle, titleStyle, maxPx, measurer) {
+                if (shortTitle != null && maxPx > 0) {
+                    val width = measurer.measure(title, style = titleStyle, maxLines = 1, softWrap = false).size.width
+                    if (width > maxPx) shortTitle else title
+                } else {
+                    title
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = displayTitle,
+                    style = titleStyle,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = AcoustiQTypography.MonoBadge,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

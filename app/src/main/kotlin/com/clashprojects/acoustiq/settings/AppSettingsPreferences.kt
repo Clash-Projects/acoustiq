@@ -17,6 +17,8 @@ data class AppSettingsState(
     val skippedUpdateTag: String? = null,
     val excludedFolders: Set<String> = emptySet(),
     val recentSearches: List<String> = emptyList(),
+    val startupTab: String = "HOME",
+    val albumGridColumns: Int = 0,
 )
 
 /**
@@ -27,6 +29,10 @@ class AppSettingsPreferences(context: Context) {
 
     private val _state = MutableStateFlow(readState())
     val state: StateFlow<AppSettingsState> = _state.asStateFlow()
+
+    fun reload() {
+        _state.value = readState()
+    }
 
     private fun readState(): AppSettingsState {
         val channelName = prefs.getString(KEY_UPDATE_CHANNEL, UpdateChannel.STABLE.name)
@@ -42,6 +48,8 @@ class AppSettingsPreferences(context: Context) {
             skippedUpdateTag = prefs.getString(KEY_SKIPPED_TAG, null),
             excludedFolders = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet() ?: emptySet(),
             recentSearches = prefs.getString(KEY_RECENT_SEARCHES, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
+            startupTab = prefs.getString(KEY_STARTUP_TAB, "HOME") ?: "HOME",
+            albumGridColumns = prefs.getInt(KEY_ALBUM_GRID_COLUMNS, 0),
         )
     }
 
@@ -117,6 +125,17 @@ class AppSettingsPreferences(context: Context) {
         )
     }
 
+    fun setStartupTab(tabName: String) = update(
+        transform = { it.copy(startupTab = tabName) },
+        // Synchronous commit ensures the new start tab hits disk before a restart exits the process.
+        save = { prefs.edit().putString(KEY_STARTUP_TAB, tabName).commit() },
+    )
+
+    fun setAlbumGridColumns(columns: Int) = update(
+        transform = { it.copy(albumGridColumns = columns) },
+        save = { prefs.edit().putInt(KEY_ALBUM_GRID_COLUMNS, columns).apply() },
+    )
+
     fun clearRecentSearches() = update(
         transform = { it.copy(recentSearches = emptyList()) },
         save = { prefs.edit().remove(KEY_RECENT_SEARCHES).apply() },
@@ -134,6 +153,8 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_SKIPPED_TAG = "skipped_update_tag"
         private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
         private const val KEY_RECENT_SEARCHES = "recent_searches"
+        private const val KEY_STARTUP_TAB = "startup_tab"
+        private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
         private const val MAX_RECENT_SEARCHES = 8
 
         fun withRecentSearch(current: List<String>, query: String): List<String> {
