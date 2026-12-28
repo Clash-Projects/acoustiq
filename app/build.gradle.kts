@@ -187,4 +187,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+    // Real org.json implementation so backup JSON round-trip tests do not hit Android's stub jar.
+    testImplementation("org.json:json:20240303")
 }
