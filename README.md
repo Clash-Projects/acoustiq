@@ -48,11 +48,13 @@
 <summary>Full specs &amp; audio details</summary>
 
 - **Formats:** FLAC, WAV (including 32-bit float), ALAC, AIFF/AIFC, MP3, M4A, AAC, OPUS, OGG, and DSD (`.dsf`/`.dff`).
-- **Inspection:** Spectrograms, evidence-based cutoff checks, dynamic range, loudness, and full-track decoded FLAC MD5 verification.
-- **Library:** Browse by track, album, artist, genre, folder, or playlist, with automatic lists such as Most Played, Hi-Res, and Never Played. Search covers all of them.
+- **Inspection:** Spectrograms, evidence-based cutoff checks, dynamic range, loudness, full-track decoded FLAC MD5 verification, and quick access to recent tracks.
+- **Library:** Rebuilt Home, Library, Search, and detail pages for tracks, albums, artists, genres, folders, and playlists, with automatic lists such as Most Played, Hi-Res, and Never Played.
 - **Listening stats:** Time listened and top artists, albums, tracks, and genres, counted on your phone only.
-- **Folders & playlists:** Hide or show each folder, import M3U playlists, and back up or restore likes, history, and playlists as one file.
-- **Outside the app:** Home screen widget, browsing and voice search from Android Auto, and opening audio files from a file manager.
+- **Now Playing customizer:** Free X/Y drag with snap guides, Full Art fade styles, spacing sliders, saved presets, and a side-by-side editor on tablets.
+- **Appearance & startup:** Monochrome default with accent colors, Liquid Glass (Android 13+) or flat Matte mode, Album grid columns (`Auto / 2 / 3 / 4`), and an Open on launch tab picker.
+- **Folders, playlists & backup:** Hide or show each folder, import M3U playlists, and back up or restore likes, history, playlists, appearance, Now Playing presets, app settings, and EQ profiles as one file.
+- **Outside the app:** Responsive home screen widget with picker preview and synced fade backdrops, browsing and voice search from Android Auto, last-track system resume, and opening audio files from a file manager.
 - **Audio controls:** Auto Preamp, AutoEQ (`.txt`) and `.fac` preset import/export, ReplayGain volume leveling, headphone crossfeed, peak limiter, and dither.
 - **Signal Path:** Labels `Bit-Perfect` only when a USB DAC runs at the track's exact rate with verified USB hardware volume, no DSP, and no software scaling.
 - **Updates & logs:** On-demand GitHub Releases updater (Stable / Nightly) that blocks installs if the `.sha256` checksum is missing or invalid, plus a Debug Logs viewer in `Settings -> About`.
@@ -77,10 +79,10 @@
 <summary>More screenshots</summary>
 <br />
 <p align="center">
-  <img src="assets/readme/screenshots_more_1.png" width="100%" alt="Home, Synced Lyrics, and Audit" />
+  <img src="assets/readme/screenshots_more_1.png" width="100%" alt="Home, Synced Lyrics, and Now Playing Customizer" />
 </p>
 <p align="center">
-  <img src="assets/readme/screenshots_more_2.png" width="100%" alt="Duplicates, Compare Copies, and Signal Path" />
+  <img src="assets/readme/screenshots_more_2.png" width="100%" alt="Audit, Compare Copies, and Listening Stats" />
 </p>
 </details>
 
