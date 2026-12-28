@@ -44,7 +44,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = acoustiqBuildNumber
-        versionName = "1.0.2"
+        versionName = "1.1.0"
 
         buildConfigField("int", "ACOUSTIQ_BUILD_NUMBER", acoustiqBuildNumber.toString())
         buildConfigField("String", "ACOUSTIQ_CHANNEL", "\"$acoustiqChannel\"")

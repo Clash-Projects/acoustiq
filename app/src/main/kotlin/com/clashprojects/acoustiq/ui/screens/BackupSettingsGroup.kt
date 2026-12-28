@@ -75,7 +75,7 @@ internal fun BackupSettingsGroup(onMessage: (String) -> Unit) {
         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
         SettingsLinkRow(
             title = "Restore backup",
-            subtitle = "Merge into this app. Old v1 backups still work.",
+            subtitle = "Merge into this app",
             // Some file apps report backups as plain or unknown files.
             onClick = { openLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
         )
