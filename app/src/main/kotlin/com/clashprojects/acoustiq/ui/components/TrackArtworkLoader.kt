@@ -164,7 +164,9 @@ object TrackArtworkLoader {
         track: AudioTrack,
     ): CoverInspection = withContext(Dispatchers.IO) {
         val model = track.toArtworkModel()
-        val (origin, bytes) = MediaOverrideStore.readCustomCoverBytes(context, track.id)?.let { CoverOrigin.CUSTOM to it }
+        val (origin, bytes) = MediaOverrideStore.readCustomCoverBytes(context, track.id)?.let {
+            MediaOverrideStore.customCoverOrigin(context, track.id) to it
+        }
             ?: extractEmbeddedFlac(model.filePath)?.let { CoverOrigin.EMBEDDED to it }
             ?: extractEmbeddedWithRetriever(context, model)?.let { CoverOrigin.EMBEDDED to it }
             ?: extractLocalFolderCover(model.filePath)?.let { CoverOrigin.FOLDER to it }

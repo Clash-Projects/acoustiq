@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.lyrics.LyricsDocument
+import com.clashprojects.acoustiq.lyrics.LyricsSource
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import com.clashprojects.acoustiq.playback.ActiveAudioOutput
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.playback.QueueState
@@ -466,6 +468,18 @@ CompositionLocalProvider(
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 },
                 onChangeLyrics = { onOpenCoverAndLyrics(current) },
+                onUseFileLyrics = if (
+                    lyricsDoc.source == LyricsSource.ONLINE_SELECTED ||
+                    lyricsDoc.source == LyricsSource.ONLINE_FETCHED ||
+                    lyricsDoc.source == LyricsSource.CUSTOM_LOCAL
+                ) {
+                    {
+                        MediaOverrideStore.clearLyricsOverrides(context, current.id)
+                        Toast.makeText(context, "Switched back to file lyrics", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    null
+                },
                 onDismiss = onDismissLyricsOptions,
             )
         }

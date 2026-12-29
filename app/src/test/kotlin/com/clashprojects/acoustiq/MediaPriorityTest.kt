@@ -11,21 +11,23 @@ import org.junit.Test
 class MediaPriorityTest {
 
     @Test
-    fun coverPriorityOrderIsCustomEmbeddedFolderOnline() {
-        assertEquals(CoverOrigin.CUSTOM, MediaPriority.resolveCoverOrigin(true, true, true, true))
-        assertEquals(CoverOrigin.EMBEDDED, MediaPriority.resolveCoverOrigin(false, true, true, true))
-        assertEquals(CoverOrigin.FOLDER, MediaPriority.resolveCoverOrigin(false, false, true, true))
-        assertEquals(CoverOrigin.ONLINE_FETCHED, MediaPriority.resolveCoverOrigin(false, false, false, true))
-        assertEquals(CoverOrigin.NONE, MediaPriority.resolveCoverOrigin(false, false, false, false))
+    fun coverPriorityOrderIsCustomOnlineSelectedEmbeddedFolderOnline() {
+        assertEquals(CoverOrigin.CUSTOM, MediaPriority.resolveCoverOrigin(true, true, true, true, true))
+        assertEquals(CoverOrigin.ONLINE_SELECTED, MediaPriority.resolveCoverOrigin(false, true, true, true, true))
+        assertEquals(CoverOrigin.EMBEDDED, MediaPriority.resolveCoverOrigin(false, false, true, true, true))
+        assertEquals(CoverOrigin.FOLDER, MediaPriority.resolveCoverOrigin(false, false, false, true, true))
+        assertEquals(CoverOrigin.ONLINE_FETCHED, MediaPriority.resolveCoverOrigin(false, false, false, false, true))
+        assertEquals(CoverOrigin.NONE, MediaPriority.resolveCoverOrigin(false, false, false, false, false))
     }
 
     @Test
-    fun lyricsPriorityOrderIsCustomSidecarEmbeddedOnline() {
-        assertEquals(LyricsOrigin.CUSTOM, MediaPriority.resolveLyricsOrigin(true, true, true, true))
-        assertEquals(LyricsOrigin.SIDECAR, MediaPriority.resolveLyricsOrigin(false, true, true, true))
-        assertEquals(LyricsOrigin.EMBEDDED, MediaPriority.resolveLyricsOrigin(false, false, true, true))
-        assertEquals(LyricsOrigin.ONLINE_FETCHED, MediaPriority.resolveLyricsOrigin(false, false, false, true))
-        assertEquals(LyricsOrigin.NONE, MediaPriority.resolveLyricsOrigin(false, false, false, false))
+    fun lyricsPriorityOrderIsCustomOnlineSelectedSidecarEmbeddedOnline() {
+        assertEquals(LyricsOrigin.CUSTOM, MediaPriority.resolveLyricsOrigin(true, true, true, true, true))
+        assertEquals(LyricsOrigin.ONLINE_SELECTED, MediaPriority.resolveLyricsOrigin(false, true, true, true, true))
+        assertEquals(LyricsOrigin.SIDECAR, MediaPriority.resolveLyricsOrigin(false, false, true, true, true))
+        assertEquals(LyricsOrigin.EMBEDDED, MediaPriority.resolveLyricsOrigin(false, false, false, true, true))
+        assertEquals(LyricsOrigin.ONLINE_FETCHED, MediaPriority.resolveLyricsOrigin(false, false, false, false, true))
+        assertEquals(LyricsOrigin.NONE, MediaPriority.resolveLyricsOrigin(false, false, false, false, false))
     }
 
     @Test

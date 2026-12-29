@@ -1,13 +1,10 @@
 package com.clashprojects.acoustiq.ui.components
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,12 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,7 +64,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
 
 data class CoverAndLyricsTarget(
     val track: AudioTrack,
@@ -85,15 +76,18 @@ data class CoverAndLyricsTarget(
         get() = albumTracks.size > 1
 }
 
+private enum class PendingSearchKind { COVER, LYRICS }
+
 /**
- * Full-screen flat sheet for inspecting, picking, fetching, or resetting cover art and lyrics.
- * Never modifies original audio files; all saved changes live inside `filesDir` or DB overrides.
+ * Full-screen flat sheet for inspecting, picking, fetching, or reverting cover art and lyrics.
+ * Never modifies original audio files; all saved overrides live inside `filesDir` or DB.
  */
 @Composable
 fun CoverAndLyricsSheet(
     target: CoverAndLyricsTarget,
     settings: AppSettingsState,
     onEnableOnlineMedia: () -> Unit,
+    onOpenExperimentalSettings: () -> Unit = {},
     onMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -110,11 +104,16 @@ fun CoverAndLyricsSheet(
     var hasTagOverride by remember { mutableStateOf(false) }
 
     var pendingCover by remember { mutableStateOf<OnlineMediaCoordinator.CoverSearchResult?>(null) }
-    var pendingLyrics by remember { mutableStateOf<OnlineLyricsMatch?>(null) }
-    var isSearching by remember { mutableStateOf(false) }
-    var searchNote by remember { mutableStateOf<String?>(null) }
+    var isSearchingCover by remember { mutableStateOf(false) }
+    var coverSearchNote by remember { mutableStateOf<String?>(null) }
+
+    var lyricsResults by remember { mutableStateOf<List<OnlineLyricsMatch>>(emptyList()) }
+    var isSearchingLyrics by remember { mutableStateOf(false) }
+    var lyricsSearchNote by remember { mutableStateOf<String?>(null) }
+    var previewLyrics by remember { mutableStateOf<OnlineLyricsMatch?>(null) }
+
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
-    var showOnlineNotice by remember { mutableStateOf(false) }
+    var pendingOnlineNoticeFor by remember { mutableStateOf<PendingSearchKind?>(null) }
     var showGuessPreview by remember { mutableStateOf(false) }
 
     BackHandler(enabled = overlayActive, onBack = onDismiss)
@@ -129,30 +128,51 @@ fun CoverAndLyricsSheet(
         if (settings.expFilenameTagGuesser) FilenameTagGuesser.guessForTrack(track) else null
     }
 
-    fun runOnlineLookup() {
+    fun runCoverSearch() {
         scope.launch {
-            isSearching = true
-            searchNote = null
-            val coverResult = OnlineMediaCoordinator.searchCoverInteractive(
+            isSearchingCover = true
+            coverSearchNote = null
+            val result = OnlineMediaCoordinator.searchCoverInteractive(
                 context = context,
                 track = track,
                 wifiOnly = settings.onlineWifiOnly,
             )
-            val lyricsResult = if (!target.isAlbumMode) {
-                OnlineMediaCoordinator.searchLyricsInteractive(
+            isSearchingCover = false
+            pendingCover = result
+            if (result == null) coverSearchNote = "No cover found"
+        }
+    }
+
+    fun runLyricsSearch() {
+        scope.launch {
+            isSearchingLyrics = true
+            lyricsSearchNote = null
+            val results = OnlineMediaCoordinator.searchAllLyricsInteractive(
+                context = context,
+                track = track,
+                wifiOnly = settings.onlineWifiOnly,
+            )
+            isSearchingLyrics = false
+            lyricsResults = results
+            if (results.isEmpty()) lyricsSearchNote = "No lyrics found"
+        }
+    }
+
+    fun saveSelectedLyrics(match: OnlineLyricsMatch) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                MediaOverrideStore.saveLyrics(
                     context = context,
-                    track = track,
-                    wifiOnly = settings.onlineWifiOnly,
+                    trackId = track.id,
+                    text = match.text,
+                    origin = StoredMediaOrigin.ONLINE_SELECTED,
                 )
-            } else {
-                null
             }
-            isSearching = false
-            pendingCover = coverResult
-            pendingLyrics = lyricsResult
-            if (coverResult == null && lyricsResult == null) {
-                searchNote = "No matching cover or lyrics found"
-            }
+            lyricsResults = emptyList()
+            previewLyrics = null
+            lyricsSearchNote = null
+            reloadTick++
+            onMessage("Online lyrics saved")
         }
     }
 
@@ -174,6 +194,8 @@ fun CoverAndLyricsSheet(
                     withContext(Dispatchers.IO) {
                         MediaOverrideStore.saveLyrics(context, track.id, text, StoredMediaOrigin.CUSTOM)
                     }
+                    lyricsResults = emptyList()
+                    lyricsSearchNote = null
                     reloadTick++
                     onMessage("Custom lyrics saved")
                 }
@@ -185,6 +207,12 @@ fun CoverAndLyricsSheet(
     val isLowRes = currentCover != null &&
         currentCover.origin == CoverOrigin.EMBEDDED &&
         MediaPriority.isLowResCover(currentCover.widthPx, currentCover.heightPx)
+    val hasCoverOverride = currentCover?.origin == CoverOrigin.CUSTOM ||
+        currentCover?.origin == CoverOrigin.ONLINE_SELECTED ||
+        currentCover?.origin == CoverOrigin.ONLINE_FETCHED
+    val hasLyricsOverride = lyricsDoc.source == LyricsSource.CUSTOM_LOCAL ||
+        lyricsDoc.source == LyricsSource.ONLINE_SELECTED ||
+        lyricsDoc.source == LyricsSource.ONLINE_FETCHED
 
     Box(
         modifier = Modifier
@@ -239,75 +267,127 @@ fun CoverAndLyricsSheet(
                 }
             }
 
-            // Cover status summary
-            SectionHeading("Cover art")
-            FlatCard(colors.surface, colors.hairline) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CoverPreviewThumb(bytes = currentCover?.bytes, size = 58.dp)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val originLabel = when (currentCover?.origin) {
-                            CoverOrigin.CUSTOM -> "Custom image selected"
-                            CoverOrigin.EMBEDDED -> if (isLowRes) "Low-res cover in file" else "Cover in file"
-                            CoverOrigin.FOLDER -> "Folder cover image"
-                            CoverOrigin.ONLINE_FETCHED -> "Auto-fetched cover"
-                            else -> "No cover found"
+            // Cover section
+            CoverSheetHeading("Cover art")
+            CoverSheetCard(colors.surface, colors.hairline) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CoverPreviewThumb(bytes = currentCover?.bytes, size = 58.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val originLabel = when (currentCover?.origin) {
+                                CoverOrigin.CUSTOM -> "Custom image selected"
+                                CoverOrigin.ONLINE_SELECTED -> "Online cover active"
+                                CoverOrigin.EMBEDDED -> if (isLowRes) "Low-res cover in file" else "Cover in file"
+                                CoverOrigin.FOLDER -> "Folder cover image"
+                                CoverOrigin.ONLINE_FETCHED -> "Auto-fetched online"
+                                else -> "No cover found"
+                            }
+                            val subLabel = when {
+                                currentCover == null -> "Checking..."
+                                currentCover.widthPx > 0 && currentCover.heightPx > 0 ->
+                                    "${currentCover.widthPx} × ${currentCover.heightPx} px"
+                                currentCover.origin == CoverOrigin.CUSTOM -> "Saved permanently"
+                                else -> "Pick your own or search online"
+                            }
+                            Text(
+                                text = originLabel,
+                                style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subLabel,
+                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        val subLabel = when {
-                            currentCover == null -> "Checking..."
-                            currentCover.origin == CoverOrigin.CUSTOM -> "Saved permanently · Locked"
-                            currentCover.widthPx > 0 && currentCover.heightPx > 0 ->
-                                "${currentCover.widthPx} × ${currentCover.heightPx} px"
-                            else -> "Pick your own or search online"
+                        val (badgeText, badgeColor) = when (currentCover?.origin) {
+                            CoverOrigin.CUSTOM -> "Custom" to colors.suspiciousAmber
+                            CoverOrigin.ONLINE_SELECTED -> "Online" to colors.accent
+                            CoverOrigin.ONLINE_FETCHED -> "Online" to colors.accent
+                            CoverOrigin.EMBEDDED -> if (isLowRes) "Low-res" to colors.suspiciousAmber else "Embedded" to colors.genuineEmerald
+                            CoverOrigin.FOLDER -> "Folder" to colors.genuineEmerald
+                            else -> "Missing" to colors.textSecondary
                         }
-                        Text(
-                            text = originLabel,
-                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = subLabel,
-                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        CoverStatusChip(badgeText, badgeColor)
                     }
-                    val badgeText = when {
-                        currentCover?.origin == CoverOrigin.CUSTOM -> "Custom"
-                        currentCover?.origin == CoverOrigin.EMBEDDED && isLowRes -> "Low-res"
-                        currentCover?.origin == CoverOrigin.EMBEDDED -> "Kept"
-                        currentCover?.origin == CoverOrigin.ONLINE_FETCHED -> "Saved"
-                        else -> "Missing"
+
+                    if (isLowRes && !settings.expOfferHiResCovers) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenExperimentalSettings() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Turn on 'Offer higher-res cover replacements' in Settings -> Experimental to compare sharper matches.",
+                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, lineHeight = 16.5.sp),
+                                color = colors.accent,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
-                    val badgeColor = when {
-                        currentCover?.origin == CoverOrigin.CUSTOM -> colors.suspiciousAmber
-                        currentCover?.origin == CoverOrigin.EMBEDDED && !isLowRes -> colors.genuineEmerald
-                        currentCover?.origin == CoverOrigin.ONLINE_FETCHED -> colors.accent
-                        else -> colors.textSecondary
+
+                    if (hasCoverOverride) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            target.applyTracks.forEach { t ->
+                                                MediaOverrideStore.clearCoverOverrides(context, t.id)
+                                            }
+                                        }
+                                        pendingCover = null
+                                        reloadTick++
+                                        onMessage("Switched back to file cover")
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Use file cover",
+                                style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                                color = colors.textPrimary,
+                            )
+                            Text(
+                                text = "Switch back",
+                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                                color = colors.textSecondary,
+                            )
+                        }
                     }
-                    StatusChip(badgeText, badgeColor)
                 }
             }
 
-            // Online match comparison card (Case A missing or Case B low-res suggestion)
+            // Cover match compare card
             val matchCover = pendingCover
             if (matchCover != null) {
                 val showAsLowResCompare = isLowRes && settings.expOfferHiResCovers
-                val cardHeading = when {
-                    currentCover?.origin == CoverOrigin.NONE -> "Found online"
-                    showAsLowResCompare -> "Higher-res match available"
-                    else -> "Online match"
-                }
-                SectionHeading(cardHeading)
-                FlatCard(colors.surface, colors.hairline) {
+                CoverSheetHeading(
+                    when {
+                        currentCover?.origin == CoverOrigin.NONE -> "Cover found online"
+                        showAsLowResCompare -> "Higher-res match available"
+                        else -> "Online cover match"
+                    },
+                )
+                CoverSheetCard(colors.surface, colors.hairline) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -316,7 +396,7 @@ fun CoverAndLyricsSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            CompareBox(
+                            CoverCompareBox(
                                 label = if (showAsLowResCompare) "Current cover" else "In your file",
                                 meta = if (currentCover != null && currentCover.widthPx > 0) {
                                     "${currentCover.widthPx} × ${currentCover.heightPx} px"
@@ -326,7 +406,7 @@ fun CoverAndLyricsSheet(
                                 bytes = currentCover?.bytes,
                                 modifier = Modifier.weight(1f),
                             )
-                            CompareBox(
+                            CoverCompareBox(
                                 label = "Online match",
                                 meta = "${matchCover.match.widthPx} × ${matchCover.match.heightPx} px",
                                 bytes = matchCover.bytes,
@@ -335,7 +415,7 @@ fun CoverAndLyricsSheet(
                         }
                         Text(
                             text = if (showAsLowResCompare) {
-                                "Kept your original by default. Replace only if the match looks right."
+                                "Replacing keeps your original audio file untouched and saves the sharper cover in AcoustiQ."
                             } else {
                                 "Saved permanently in AcoustiQ storage. Syncs to Player, Notification, Widget, and Car."
                             },
@@ -346,20 +426,26 @@ fun CoverAndLyricsSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            PillActionButton(
+                            CoverSheetPillButton(
                                 text = "Keep current",
                                 primary = false,
                                 onClick = { pendingCover = null },
                                 modifier = Modifier.weight(1f),
                             )
-                            PillActionButton(
+                            CoverSheetPillButton(
                                 text = if (showAsLowResCompare) "Use sharper art" else "Save cover",
                                 primary = true,
                                 onClick = {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
                                             target.applyTracks.forEach { t ->
-                                                MediaOverrideStore.saveCover(context, t.id, matchCover.bytes, StoredMediaOrigin.ONLINE_FETCHED)
+                                                // ONLINE_SELECTED overrides low-res embedded covers while keeping its Online label.
+                                                MediaOverrideStore.saveCover(
+                                                    context,
+                                                    t.id,
+                                                    matchCover.bytes,
+                                                    StoredMediaOrigin.ONLINE_SELECTED,
+                                                )
                                             }
                                             if (settings.expFillMissingInfo) {
                                                 target.applyTracks.forEach { t ->
@@ -375,8 +461,9 @@ fun CoverAndLyricsSheet(
                                             }
                                         }
                                         pendingCover = null
+                                        coverSearchNote = null
                                         reloadTick++
-                                        onMessage(if (target.isAlbumMode) "Album cover saved" else "Cover saved")
+                                        onMessage(if (target.isAlbumMode) "Online album cover active" else "Online cover active")
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
@@ -386,31 +473,30 @@ fun CoverAndLyricsSheet(
                 }
             }
 
-            // Cover actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PillActionButton(
+                CoverSheetPillButton(
                     text = "Pick my own",
                     primary = false,
                     onClick = { imagePicker.launch("image/*") },
                     modifier = Modifier.weight(1f),
                 )
-                PillActionButton(
-                    text = if (isSearching) "Searching..." else "Search online",
+                CoverSheetPillButton(
+                    text = if (isSearchingCover) "Searching..." else "Search cover",
                     primary = true,
-                    enabled = !isSearching,
+                    enabled = !isSearchingCover,
                     onClick = {
-                        if (!settings.onlineMediaEnabled) showOnlineNotice = true else runOnlineLookup()
+                        if (!settings.onlineMediaEnabled) pendingOnlineNoticeFor = PendingSearchKind.COVER
+                        else runCoverSearch()
                     },
                     modifier = Modifier.weight(1f),
                 )
             }
-
-            if (searchNote != null) {
+            if (coverSearchNote != null) {
                 Text(
-                    text = searchNote.orEmpty(),
+                    text = coverSearchNote.orEmpty(),
                     style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
                     color = colors.textSecondary,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -419,8 +505,8 @@ fun CoverAndLyricsSheet(
 
             // Lyrics section (single track mode)
             if (!target.isAlbumMode) {
-                SectionHeading("Lyrics")
-                FlatCard(colors.surface, colors.hairline) {
+                CoverSheetHeading("Lyrics")
+                CoverSheetCard(colors.surface, colors.hairline) {
                     Column {
                         Row(
                             modifier = Modifier
@@ -437,8 +523,9 @@ fun CoverAndLyricsSheet(
                                 }
                                 val sub = when (lyricsDoc.source) {
                                     LyricsSource.CUSTOM_LOCAL -> "Custom file · Saved permanently"
-                                    LyricsSource.ONLINE_FETCHED -> "Saved locally for offline play"
-                                    LyricsSource.NONE -> "Pick a .lrc file or search online"
+                                    LyricsSource.ONLINE_SELECTED -> "Online · Active override"
+                                    LyricsSource.ONLINE_FETCHED -> "Online · Auto-fetched"
+                                    LyricsSource.NONE -> "Pick a .lrc file or search lyrics online"
                                     else -> lyricsDoc.sourceLabel
                                 }
                                 Text(
@@ -452,66 +539,99 @@ fun CoverAndLyricsSheet(
                                     color = colors.textSecondary,
                                 )
                             }
-                            PillActionButton(
-                                text = "Pick .lrc",
-                                primary = false,
-                                onClick = { lrcPicker.launch(arrayOf("text/*", "application/octet-stream")) },
-                            )
+                            val (lBadge, lColor) = when (lyricsDoc.source) {
+                                LyricsSource.CUSTOM_LOCAL -> "Custom" to colors.suspiciousAmber
+                                LyricsSource.ONLINE_SELECTED -> "Online" to colors.accent
+                                LyricsSource.ONLINE_FETCHED -> "Online" to colors.accent
+                                LyricsSource.NONE -> "None" to colors.textSecondary
+                                else -> "File" to colors.genuineEmerald
+                            }
+                            CoverStatusChip(lBadge, lColor)
                         }
-                        val foundLyrics = pendingLyrics
-                        if (foundLyrics != null) {
+
+                        if (hasLyricsOverride) {
                             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (foundLyrics.synced) "Synced match found" else "Plain text match found",
-                                        style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
-                                        color = colors.textPrimary,
-                                    )
-                                    val deltaText = foundLyrics.deltaSeconds?.let {
-                                        String.format(Locale.US, "Within %.1f s of track length", it)
-                                    } ?: "Ready to save offline"
-                                    Text(
-                                        text = deltaText,
-                                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                                        color = colors.textSecondary,
-                                    )
-                                }
-                                PillActionButton(
-                                    text = "Save",
-                                    primary = true,
-                                    onClick = {
+                                    .clickable {
                                         scope.launch {
                                             withContext(Dispatchers.IO) {
-                                                MediaOverrideStore.saveLyrics(
-                                                    context,
-                                                    track.id,
-                                                    foundLyrics.text,
-                                                    StoredMediaOrigin.ONLINE_FETCHED,
-                                                )
+                                                MediaOverrideStore.clearLyricsOverrides(context, track.id)
                                             }
-                                            pendingLyrics = null
                                             reloadTick++
-                                            onMessage("Lyrics saved")
+                                            onMessage("Switched back to file lyrics")
                                         }
-                                    },
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Use file lyrics",
+                                    style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                                    color = colors.textPrimary,
+                                )
+                                Text(
+                                    text = "Switch back",
+                                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                                    color = colors.textSecondary,
                                 )
                             }
                         }
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CoverSheetPillButton(
+                        text = "Pick .lrc",
+                        primary = false,
+                        onClick = { lrcPicker.launch(arrayOf("text/*", "application/octet-stream")) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    CoverSheetPillButton(
+                        text = if (isSearchingLyrics) "Searching..." else "Search lyrics",
+                        primary = true,
+                        enabled = !isSearchingLyrics,
+                        onClick = {
+                            if (!settings.onlineMediaEnabled) pendingOnlineNoticeFor = PendingSearchKind.LYRICS
+                            else runLyricsSearch()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (lyricsSearchNote != null) {
+                    Text(
+                        text = lyricsSearchNote.orEmpty(),
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+
+                if (lyricsResults.isNotEmpty()) {
+                    CoverSheetHeading("Lyrics found (${lyricsResults.size})")
+                    CoverSheetCard(colors.surface, colors.hairline) {
+                        lyricsResults.forEachIndexed { idx, match ->
+                            if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                            LyricsMatchResultRow(
+                                match = match,
+                                onPreview = { previewLyrics = match },
+                                onUse = { saveSelectedLyrics(match) },
+                            )
+                        }
+                    }
+                }
             }
 
-            // Experimental offline filename-to-tag guesser entry
+            // Experimental filename-to-tag guesser entry
             if (settings.expFilenameTagGuesser && !target.isAlbumMode && guessedTags != null && !guessedTags.isEmpty) {
-                SectionHeading("Experimental helper")
-                FlatCard(colors.surface, colors.hairline) {
+                CoverSheetHeading("Experimental helper")
+                CoverSheetCard(colors.surface, colors.hairline) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -531,32 +651,22 @@ fun CoverAndLyricsSheet(
                                 color = colors.textSecondary,
                             )
                         }
-                        StatusChip("Preview", colors.accent)
+                        CoverStatusChip("Preview", colors.accent)
                     }
                 }
             }
 
-            // Reset to file info
-            val hasOverrides = currentCover?.origin == CoverOrigin.CUSTOM ||
-                currentCover?.origin == CoverOrigin.ONLINE_FETCHED ||
-                lyricsDoc.source == LyricsSource.CUSTOM_LOCAL ||
-                lyricsDoc.source == LyricsSource.ONLINE_FETCHED ||
-                hasTagOverride
-            if (hasOverrides) {
-                PillActionButton(
-                    text = "Reset to file info",
+            if (hasTagOverride) {
+                CoverSheetPillButton(
+                    text = "Reset tags to file info",
                     primary = false,
                     onClick = {
                         scope.launch {
                             withContext(Dispatchers.IO) {
-                                target.applyTracks.forEach { t ->
-                                    MediaOverrideStore.clearCoverOverrides(context, t.id)
-                                    MediaOverrideStore.clearLyricsOverrides(context, t.id)
-                                    library.clearTagOverrides(t.id)
-                                }
+                                target.applyTracks.forEach { t -> library.clearTagOverrides(t.id) }
                             }
                             reloadTick++
-                            onMessage("Reset to original file info")
+                            onMessage("Tags reset to file info")
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -571,6 +681,14 @@ fun CoverAndLyricsSheet(
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+
+    previewLyrics?.let { match ->
+        LyricsPreviewDialog(
+            match = match,
+            onUse = { saveSelectedLyrics(match) },
+            onDismiss = { previewLyrics = null },
+        )
     }
 
     pendingCropUri?.let { uri ->
@@ -591,6 +709,8 @@ fun CoverAndLyricsSheet(
                         true
                     }
                     if (saved) {
+                        pendingCover = null
+                        coverSearchNote = null
                         reloadTick++
                         onMessage(if (target.isAlbumMode) "Custom album cover saved" else "Custom cover saved")
                     } else {
@@ -602,9 +722,9 @@ fun CoverAndLyricsSheet(
         )
     }
 
-    if (showOnlineNotice) {
+    pendingOnlineNoticeFor?.let { kind ->
         AlertDialog(
-            onDismissRequest = { showOnlineNotice = false },
+            onDismissRequest = { pendingOnlineNoticeFor = null },
             containerColor = colors.surface,
             shape = RoundedCornerShape(22.dp),
             title = {
@@ -618,16 +738,17 @@ fun CoverAndLyricsSheet(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { showOnlineNotice = false }) {
+                TextButton(onClick = { pendingOnlineNoticeFor = null }) {
                     Text("Stay offline", color = colors.textSecondary)
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showOnlineNotice = false
+                        val next = kind
+                        pendingOnlineNoticeFor = null
                         onEnableOnlineMedia()
-                        runOnlineLookup()
+                        if (next == PendingSearchKind.COVER) runCoverSearch() else runLyricsSearch()
                     },
                 ) {
                     Text("Enable", color = colors.accent, fontWeight = FontWeight.SemiBold)
@@ -651,10 +772,10 @@ fun CoverAndLyricsSheet(
                         style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp),
                         color = colors.textSecondary,
                     )
-                    guessedTags.title?.let { GuessLine("Title", it) }
-                    guessedTags.artist?.let { GuessLine("Artist", it) }
-                    guessedTags.album?.let { GuessLine("Album", it) }
-                    guessedTags.trackNumber?.let { GuessLine("Track", it.toString()) }
+                    guessedTags.title?.let { CoverGuessLine("Title", it) }
+                    guessedTags.artist?.let { CoverGuessLine("Artist", it) }
+                    guessedTags.album?.let { CoverGuessLine("Album", it) }
+                    guessedTags.trackNumber?.let { CoverGuessLine("Track", it.toString()) }
                 }
             },
             dismissButton = {
@@ -683,147 +804,5 @@ fun CoverAndLyricsSheet(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun SectionHeading(text: String) {
-    val colors = LocalAcoustiQColors.current
-    Text(
-        text = text,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.textSecondary,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-    )
-}
-
-@Composable
-private fun FlatCard(bg: Color, border: Color, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(bg)
-            .border(0.5.dp, border, RoundedCornerShape(18.dp)),
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun StatusChip(text: String, color: Color) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        Text(text = text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
-    }
-}
-
-@Composable
-private fun CoverPreviewThumb(bytes: ByteArray?, size: androidx.compose.ui.unit.Dp) {
-    val colors = LocalAcoustiQColors.current
-    val bitmap = remember(bytes) {
-        bytes?.let {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            runCatching { BitmapFactory.decodeByteArray(it, 0, it.size, opts)?.asImageBitmap() }.getOrNull()
-        }
-    }
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated)
-            .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = colors.textSecondary.copy(alpha = 0.65f),
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompareBox(label: String, meta: String, bytes: ByteArray?, modifier: Modifier = Modifier) {
-    val colors = LocalAcoustiQColors.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated)
-            .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp))
-            .padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CoverPreviewThumb(bytes = bytes, size = 68.dp)
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = meta,
-            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
-            color = colors.textSecondary,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun PillActionButton(
-    text: String,
-    primary: Boolean,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalAcoustiQColors.current
-    val bg = if (primary) colors.textPrimary else colors.textPrimary.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
-    val fg = if (primary) colors.canvas else colors.textPrimary
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(if (enabled) bg else bg.copy(alpha = 0.45f))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (enabled) fg else fg.copy(alpha = 0.5f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun GuessLine(label: String, value: String) {
-    val colors = LocalAcoustiQColors.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "$label:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
-        Text(text = value, fontSize = 12.5.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

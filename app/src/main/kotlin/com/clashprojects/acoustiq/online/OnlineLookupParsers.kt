@@ -21,6 +21,10 @@ data class OnlineLyricsMatch(
     val text: String,
     val synced: Boolean,
     val deltaSeconds: Double?,
+    val trackName: String = "",
+    val artistName: String = "",
+    val albumName: String = "",
+    val durationSec: Double? = null,
 )
 
 /**
@@ -130,27 +134,42 @@ object OnlineLookupParsers {
         targetDurationMs: Long,
         maxDurationDeltaSec: Double = 6.0,
     ): OnlineLyricsMatch? {
+        return parseAllLrclibResponses(
+            jsonBody = jsonBody,
+            targetDurationMs = targetDurationMs,
+            maxDurationDeltaSec = maxDurationDeltaSec,
+        ).firstOrNull()
+    }
+
+    /** Returns every matching lyrics candidate, sorted synced-first then closest duration. */
+    fun parseAllLrclibResponses(
+        jsonBody: String,
+        targetDurationMs: Long,
+        maxDurationDeltaSec: Double? = null,
+    ): List<OnlineLyricsMatch> {
         val trimmed = jsonBody.trim()
-        if (trimmed.isEmpty()) return null
+        if (trimmed.isEmpty()) return emptyList()
         val targetSec = if (targetDurationMs > 0L) targetDurationMs / 1000.0 else null
 
-        if (trimmed.startsWith("{")) {
-            val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
-            return extractLrclibItem(obj, targetSec, maxDurationDeltaSec)
-        }
-        val array = runCatching { JSONArray(trimmed) }.getOrNull() ?: return null
-        var bestSynced: OnlineLyricsMatch? = null
-        var bestPlain: OnlineLyricsMatch? = null
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val match = extractLrclibItem(obj, targetSec, maxDurationDeltaSec) ?: continue
-            if (match.synced) {
-                if (bestSynced == null || compareDelta(match, bestSynced) < 0) bestSynced = match
-            } else if (bestPlain == null || compareDelta(match, bestPlain) < 0) {
-                bestPlain = match
+        val rawItems = if (trimmed.startsWith("{")) {
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return emptyList()
+            listOfNotNull(extractLrclibItem(obj, targetSec, maxDurationDeltaSec))
+        } else {
+            val array = runCatching { JSONArray(trimmed) }.getOrNull() ?: return emptyList()
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    extractLrclibItem(obj, targetSec, maxDurationDeltaSec)?.let { add(it) }
+                }
             }
         }
-        return bestSynced ?: bestPlain
+
+        return rawItems
+            .distinctBy { it.text.hashCode() to it.synced }
+            .sortedWith(
+                compareByDescending<OnlineLyricsMatch> { it.synced }
+                    .thenBy { it.deltaSeconds ?: Double.MAX_VALUE },
+            )
     }
 
     internal fun upgradeItunesArtworkUrl(rawUrl: String): String =
@@ -165,26 +184,25 @@ object OnlineLookupParsers {
     private fun extractLrclibItem(
         obj: JSONObject,
         targetSec: Double?,
-        maxDeltaSec: Double,
+        maxDeltaSec: Double?,
     ): OnlineLyricsMatch? {
         if (obj.optBoolean("instrumental", false)) return null
         val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
         val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
         val text = synced ?: plain ?: return null
         val duration = if (obj.has("duration") && !obj.isNull("duration")) obj.optDouble("duration", -1.0) else -1.0
-        val delta = if (targetSec != null && duration > 0.0) abs(duration - targetSec) else null
-        if (delta != null && delta > maxDeltaSec) return null
+        val validDuration = duration.takeIf { it > 0.0 }
+        val delta = if (targetSec != null && validDuration != null) abs(validDuration - targetSec) else null
+        if (maxDeltaSec != null && delta != null && delta > maxDeltaSec) return null
         return OnlineLyricsMatch(
             text = text.trim(),
             synced = synced != null,
             deltaSeconds = delta,
+            trackName = obj.optString("trackName").takeUnless { it == "null" }.orEmpty(),
+            artistName = obj.optString("artistName").takeUnless { it == "null" }.orEmpty(),
+            albumName = obj.optString("albumName").takeUnless { it == "null" }.orEmpty(),
+            durationSec = validDuration,
         )
-    }
-
-    private fun compareDelta(a: OnlineLyricsMatch, b: OnlineLyricsMatch): Int {
-        val da = a.deltaSeconds ?: Double.MAX_VALUE
-        val db = b.deltaSeconds ?: Double.MAX_VALUE
-        return da.compareTo(db)
     }
 
     private fun scoreMatch(

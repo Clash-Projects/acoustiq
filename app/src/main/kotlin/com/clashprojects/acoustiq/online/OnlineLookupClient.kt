@@ -115,6 +115,40 @@ object OnlineLookupClient {
         null
     }
 
+    /** Returns every matching lyrics candidate for manual selection inside Cover & lyrics. */
+    suspend fun findAllLyrics(track: AudioTrack): List<OnlineLyricsMatch> = withContext(Dispatchers.IO) {
+        val title = track.title.trim()
+        val artist = track.artist.ifBlank { track.albumArtist }.trim()
+        if (title.isBlank()) return@withContext emptyList()
+
+        val collected = mutableListOf<OnlineLyricsMatch>()
+        val durationSec = if (track.durationMs > 0L) (track.durationMs / 1000.0).roundToInt() else 0
+        val exactParams = buildList {
+            add("track_name=${encode(title)}")
+            if (artist.isNotBlank()) add("artist_name=${encode(artist)}")
+            if (track.album.isNotBlank()) add("album_name=${encode(track.album.trim())}")
+            if (durationSec > 0) add("duration=$durationSec")
+        }.joinToString("&")
+        httpGetText("https://lrclib.net/api/get?$exactParams")?.let { body ->
+            collected += OnlineLookupParsers.parseAllLrclibResponses(body, track.durationMs)
+        }
+
+        val searchParams = buildList {
+            add("track_name=${encode(title)}")
+            if (artist.isNotBlank()) add("artist_name=${encode(artist)}")
+        }.joinToString("&")
+        httpGetText("https://lrclib.net/api/search?$searchParams")?.let { body ->
+            collected += OnlineLookupParsers.parseAllLrclibResponses(body, track.durationMs)
+        }
+
+        collected
+            .distinctBy { it.text.hashCode() to it.synced }
+            .sortedWith(
+                compareByDescending<OnlineLyricsMatch> { it.synced }
+                    .thenBy { it.deltaSeconds ?: Double.MAX_VALUE },
+            )
+    }
+
     private fun httpGetText(url: String): String? {
         val conn = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
         return try {

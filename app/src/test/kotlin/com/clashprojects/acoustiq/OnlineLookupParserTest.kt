@@ -105,4 +105,25 @@ class OnlineLookupParserTest {
         assertNotNull(plainOnly)
         assertFalse(plainOnly!!.synced)
     }
+
+    @Test
+    fun lrclibAllParserReturnsEveryCandidateSortedSyncedFirstThenDelta() {
+        val json = """
+            [
+              { "trackName": "Song", "artistName": "Artist", "albumName": "Plain Alb", "duration": 180.0, "plainLyrics": "Plain one" },
+              { "trackName": "Song", "artistName": "Artist", "albumName": "Far Sync", "duration": 192.0, "syncedLyrics": "[00:01.00]Far" },
+              { "trackName": "Song", "artistName": "Artist", "albumName": "Close Sync", "duration": 180.4, "syncedLyrics": "[00:01.00]Close" },
+              { "trackName": "Song", "artistName": "Artist", "albumName": "Inst", "duration": 180.0, "instrumental": true }
+            ]
+        """.trimIndent()
+
+        val all = OnlineLookupParsers.parseAllLrclibResponses(json, targetDurationMs = 180_000L)
+        assertEquals(3, all.size)
+        assertEquals("Close Sync", all[0].albumName)
+        assertTrue(all[0].synced)
+        assertEquals("Far Sync", all[1].albumName)
+        assertTrue(all[1].synced)
+        assertEquals("Plain Alb", all[2].albumName)
+        assertFalse(all[2].synced)
+    }
 }

@@ -2,6 +2,7 @@ package com.clashprojects.acoustiq.online
 
 enum class CoverOrigin {
     CUSTOM,
+    ONLINE_SELECTED,
     EMBEDDED,
     FOLDER,
     ONLINE_FETCHED,
@@ -10,6 +11,7 @@ enum class CoverOrigin {
 
 enum class LyricsOrigin {
     CUSTOM,
+    ONLINE_SELECTED,
     SIDECAR,
     EMBEDDED,
     ONLINE_FETCHED,
@@ -18,17 +20,19 @@ enum class LyricsOrigin {
 
 /**
  * Pure priority rules shared by cover/lyrics loaders and JVM unit tests.
- * Covers: User-picked > Embedded > Folder > Auto-fetched.
- * Lyrics: User-picked > Sidecar > Embedded > Auto-fetched.
+ * Covers: User override (Custom / Online selected) > Embedded > Folder > Auto-fetched.
+ * Lyrics: User override (Custom / Online selected) > Sidecar > Embedded > Auto-fetched.
  */
 object MediaPriority {
     fun resolveCoverOrigin(
         hasCustom: Boolean,
+        hasOnlineSelected: Boolean = false,
         hasEmbedded: Boolean,
         hasFolder: Boolean,
         hasOnlineFetched: Boolean,
     ): CoverOrigin = when {
         hasCustom -> CoverOrigin.CUSTOM
+        hasOnlineSelected -> CoverOrigin.ONLINE_SELECTED
         hasEmbedded -> CoverOrigin.EMBEDDED
         hasFolder -> CoverOrigin.FOLDER
         hasOnlineFetched -> CoverOrigin.ONLINE_FETCHED
@@ -37,11 +41,13 @@ object MediaPriority {
 
     fun resolveLyricsOrigin(
         hasCustom: Boolean,
+        hasOnlineSelected: Boolean = false,
         hasSidecar: Boolean,
         hasEmbedded: Boolean,
         hasOnlineFetched: Boolean,
     ): LyricsOrigin = when {
         hasCustom -> LyricsOrigin.CUSTOM
+        hasOnlineSelected -> LyricsOrigin.ONLINE_SELECTED
         hasSidecar -> LyricsOrigin.SIDECAR
         hasEmbedded -> LyricsOrigin.EMBEDDED
         hasOnlineFetched -> LyricsOrigin.ONLINE_FETCHED

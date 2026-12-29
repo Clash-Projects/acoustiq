@@ -682,6 +682,11 @@ fun AcoustiQAppShell(
                         controller.appSettings.setOnlineMediaEnabled(true)
                         settingsToast = "Online lookup enabled"
                     },
+                    onOpenExperimentalSettings = {
+                        coverAndLyricsTarget = null
+                        settingsInitialPage = SettingsPage.EXPERIMENTAL
+                        showSettingsSheet = true
+                    },
                     onMessage = { settingsToast = it },
                     onDismiss = { coverAndLyricsTarget = null },
                 )

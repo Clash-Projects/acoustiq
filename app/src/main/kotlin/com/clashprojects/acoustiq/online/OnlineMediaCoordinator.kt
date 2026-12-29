@@ -115,13 +115,13 @@ object OnlineMediaCoordinator {
         CoverSearchResult(match = match, bytes = bytes)
     }
 
-    /** Manual lyrics lookup invoked from the Cover & lyrics sheet (bypasses miss cooldown). */
-    suspend fun searchLyricsInteractive(
+    /** Manual lyrics lookup returning all matches for the Cover & lyrics sheet (bypasses miss cooldown). */
+    suspend fun searchAllLyricsInteractive(
         context: Context,
         track: AudioTrack,
         wifiOnly: Boolean,
-    ): OnlineLyricsMatch? = withContext(Dispatchers.IO) {
-        if (!OnlineLookupClient.canUseNetwork(context, wifiOnly)) return@withContext null
-        OnlineLookupClient.findLyrics(track)
+    ): List<OnlineLyricsMatch> = withContext(Dispatchers.IO) {
+        if (!OnlineLookupClient.canUseNetwork(context, wifiOnly)) return@withContext emptyList()
+        OnlineLookupClient.findAllLyrics(track)
     }
 }

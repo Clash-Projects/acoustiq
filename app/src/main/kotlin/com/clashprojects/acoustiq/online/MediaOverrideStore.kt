@@ -81,6 +81,8 @@ class MediaMissCache(
 
 enum class StoredMediaOrigin {
     CUSTOM,
+    /** Online match explicitly picked by the user; overrides embedded/sidecar files while keeping its "Online" label. */
+    ONLINE_SELECTED,
     ONLINE_FETCHED,
 }
 
@@ -94,6 +96,7 @@ object MediaOverrideStore {
     const val COVERS_SUBDIR = "covers"
     const val LYRICS_SUBDIR = "lyrics"
     const val LEGACY_CROPS_DIR = "covers"
+    private const val ORIGIN_MARKER_ONLINE = "online"
 
     private val _coverRevisions = MutableStateFlow<Map<Long, Int>>(emptyMap())
     val coverRevisions: StateFlow<Map<Long, Int>> = _coverRevisions.asStateFlow()
@@ -118,14 +121,30 @@ object MediaOverrideStore {
     fun customCoverFile(context: Context, trackId: Long): File =
         File(File(customRoot(context), COVERS_SUBDIR), "$trackId.jpg")
 
+    fun customCoverOriginFile(context: Context, trackId: Long): File =
+        File(File(customRoot(context), COVERS_SUBDIR), "$trackId.origin")
+
     fun onlineCoverFile(context: Context, trackId: Long): File =
         File(File(onlineRoot(context), COVERS_SUBDIR), "$trackId.jpg")
 
     fun customLyricsFile(context: Context, trackId: Long): File =
         File(File(customRoot(context), LYRICS_SUBDIR), "$trackId.lrc")
 
+    fun customLyricsOriginFile(context: Context, trackId: Long): File =
+        File(File(customRoot(context), LYRICS_SUBDIR), "$trackId.origin")
+
     fun onlineLyricsFile(context: Context, trackId: Long): File =
         File(File(onlineRoot(context), LYRICS_SUBDIR), "$trackId.lrc")
+
+    fun customCoverOrigin(context: Context, trackId: Long): CoverOrigin {
+        val marker = readTextIfValid(customCoverOriginFile(context, trackId))?.trim()
+        return if (marker == ORIGIN_MARKER_ONLINE) CoverOrigin.ONLINE_SELECTED else CoverOrigin.CUSTOM
+    }
+
+    fun customLyricsOrigin(context: Context, trackId: Long): LyricsOrigin {
+        val marker = readTextIfValid(customLyricsOriginFile(context, trackId))?.trim()
+        return if (marker == ORIGIN_MARKER_ONLINE) LyricsOrigin.ONLINE_SELECTED else LyricsOrigin.CUSTOM
+    }
 
     fun coverRevision(trackId: Long): Int = _coverRevisions.value[trackId] ?: 0
     fun lyricsRevision(trackId: Long): Int = _lyricsRevisions.value[trackId] ?: 0
@@ -172,11 +191,17 @@ object MediaOverrideStore {
     ): Boolean {
         if (bytes.size < 256) return false
         val target = when (origin) {
-            StoredMediaOrigin.CUSTOM -> customCoverFile(context, trackId)
+            StoredMediaOrigin.CUSTOM, StoredMediaOrigin.ONLINE_SELECTED -> customCoverFile(context, trackId)
             StoredMediaOrigin.ONLINE_FETCHED -> onlineCoverFile(context, trackId)
         }
         val ok = writeAtomically(target, bytes)
         if (ok) {
+            val originFile = customCoverOriginFile(context, trackId)
+            when (origin) {
+                StoredMediaOrigin.ONLINE_SELECTED -> writeAtomically(originFile, ORIGIN_MARKER_ONLINE.toByteArray(Charsets.UTF_8))
+                StoredMediaOrigin.CUSTOM -> originFile.delete()
+                StoredMediaOrigin.ONLINE_FETCHED -> Unit
+            }
             missCache(context).clearKey(coverMissKey(trackId))
             bumpCoverRevision(trackId)
         }
@@ -192,11 +217,17 @@ object MediaOverrideStore {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return false
         val target = when (origin) {
-            StoredMediaOrigin.CUSTOM -> customLyricsFile(context, trackId)
+            StoredMediaOrigin.CUSTOM, StoredMediaOrigin.ONLINE_SELECTED -> customLyricsFile(context, trackId)
             StoredMediaOrigin.ONLINE_FETCHED -> onlineLyricsFile(context, trackId)
         }
         val ok = writeAtomically(target, cleaned.toByteArray(Charsets.UTF_8))
         if (ok) {
+            val originFile = customLyricsOriginFile(context, trackId)
+            when (origin) {
+                StoredMediaOrigin.ONLINE_SELECTED -> writeAtomically(originFile, ORIGIN_MARKER_ONLINE.toByteArray(Charsets.UTF_8))
+                StoredMediaOrigin.CUSTOM -> originFile.delete()
+                StoredMediaOrigin.ONLINE_FETCHED -> Unit
+            }
             missCache(context).clearKey(lyricsMissKey(trackId))
             bumpLyricsRevision(trackId)
         }
@@ -205,16 +236,18 @@ object MediaOverrideStore {
 
     fun clearCoverOverrides(context: Context, trackId: Long) {
         val deletedCustom = customCoverFile(context, trackId).delete()
+        val deletedMarker = customCoverOriginFile(context, trackId).delete()
         val deletedOnline = onlineCoverFile(context, trackId).delete()
-        if (deletedCustom || deletedOnline) {
+        if (deletedCustom || deletedMarker || deletedOnline) {
             bumpCoverRevision(trackId)
         }
     }
 
     fun clearLyricsOverrides(context: Context, trackId: Long) {
         val deletedCustom = customLyricsFile(context, trackId).delete()
+        val deletedMarker = customLyricsOriginFile(context, trackId).delete()
         val deletedOnline = onlineLyricsFile(context, trackId).delete()
-        if (deletedCustom || deletedOnline) {
+        if (deletedCustom || deletedMarker || deletedOnline) {
             bumpLyricsRevision(trackId)
         }
     }

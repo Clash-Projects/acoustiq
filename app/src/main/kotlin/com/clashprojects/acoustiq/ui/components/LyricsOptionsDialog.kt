@@ -88,6 +88,7 @@ fun LyricsOptionsDialog(
     onResetOffset: () -> Unit,
     onExportLrc: (() -> Unit)? = null,
     onChangeLyrics: (() -> Unit)? = null,
+    onUseFileLyrics: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val glassMode = LocalGlassMode.current
@@ -397,17 +398,36 @@ fun LyricsOptionsDialog(
                     }
                 }
             }
-            if (onChangeLyrics != null) {
-                OptionChipButton(
-                    icon = Icons.Rounded.Lyrics,
-                    label = "Change lyrics",
-                    selected = false,
-                    onClick = {
-                        onDismiss()
-                        onChangeLyrics()
-                    },
+            if (onChangeLyrics != null || onUseFileLyrics != null) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (onChangeLyrics != null) {
+                        OptionChipButton(
+                            icon = Icons.Rounded.Lyrics,
+                            label = "Change lyrics",
+                            selected = false,
+                            onClick = {
+                                onDismiss()
+                                onChangeLyrics()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onUseFileLyrics != null) {
+                        OptionChipButton(
+                            icon = Icons.Rounded.Close,
+                            label = "Use file",
+                            selected = false,
+                            onClick = {
+                                onDismiss()
+                                onUseFileLyrics()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
 
         }
