@@ -180,6 +180,7 @@ internal fun CoverSheetPillButton(
 @Composable
 internal fun LyricsMatchResultRow(
     match: OnlineLyricsMatch,
+    isBestMatch: Boolean = false,
     onPreview: () -> Unit,
     onUse: () -> Unit,
 ) {
@@ -210,6 +211,15 @@ internal fun LyricsMatchResultRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (isBestMatch) {
+                    Text(
+                        text = "Best match",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.genuineEmerald,
+                        maxLines = 1,
+                    )
+                }
                 if (detailParts.isNotEmpty()) {
                     Text(
                         text = detailParts.joinToString(" · "),

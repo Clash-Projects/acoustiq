@@ -125,5 +125,12 @@ class OnlineLookupParserTest {
         assertTrue(all[1].synced)
         assertEquals("Plain Alb", all[2].albumName)
         assertFalse(all[2].synced)
+
+        // Best match applies only when multiple results exist and row 0 is within 3s of track length.
+        assertTrue(OnlineLookupParsers.isBestLyricsMatch(all, index = 0, targetDurationMs = 180_000L))
+        assertFalse(OnlineLookupParsers.isBestLyricsMatch(all, index = 1, targetDurationMs = 180_000L))
+        assertFalse(OnlineLookupParsers.isBestLyricsMatch(all.take(1), index = 0, targetDurationMs = 180_000L))
+        assertFalse(OnlineLookupParsers.isBestLyricsMatch(all, index = 0, targetDurationMs = 0L))
+        assertFalse(OnlineLookupParsers.isBestLyricsMatch(all.drop(1), index = 0, targetDurationMs = 180_000L))
     }
 }

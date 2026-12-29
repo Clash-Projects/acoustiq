@@ -236,6 +236,7 @@ fun SettingsScreen(
 
             SettingsPage.COVERS_LYRICS -> OnlineMediaSettingsPage(
                 settings = appSettings,
+                tracks = tracks,
                 showBack = showBack,
                 onBack = { activePage = null },
                 onToggleOnlineEnabled = onToggleOnlineMedia,

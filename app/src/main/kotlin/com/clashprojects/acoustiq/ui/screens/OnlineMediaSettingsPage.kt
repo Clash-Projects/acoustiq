@@ -33,10 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import com.clashprojects.acoustiq.settings.AppSettingsState
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
@@ -48,6 +52,7 @@ import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 @Composable
 fun OnlineMediaSettingsPage(
     settings: AppSettingsState,
+    tracks: List<AudioTrack> = emptyList(),
     showBack: Boolean,
     onBack: () -> Unit,
     onToggleOnlineEnabled: (Boolean) -> Unit,
@@ -55,8 +60,10 @@ fun OnlineMediaSettingsPage(
     onToggleAutoLyrics: (Boolean) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
     val colors = LocalAcoustiQColors.current
     var showEnableNotice by remember { mutableStateOf(false) }
+    val batchState by OnlineMediaCoordinator.batchCoverState.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -64,6 +71,66 @@ fun OnlineMediaSettingsPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
+        if (settings.onlineMediaEnabled) {
+            SettingsGroupLabel("Library helper")
+            SettingsGroupCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (batchState.isRunning) {
+                                "Fetching covers · ${batchState.done} of ${batchState.total}"
+                            } else {
+                                "Fetch missing covers"
+                            },
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp, fontFeatureSettings = "tnum"),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                batchState.isRunning -> "${batchState.found} found so far"
+                                batchState.summary != null -> batchState.summary.orEmpty()
+                                else -> "Checks albums with no cover art once"
+                            },
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.07f))
+                            .clickable {
+                                if (batchState.isRunning) {
+                                    OnlineMediaCoordinator.stopBatchFetchMissingCovers()
+                                } else {
+                                    OnlineMediaCoordinator.startBatchFetchMissingCovers(context, tracks, settings)
+                                }
+                            }
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (batchState.isRunning) "Stop" else "Fetch",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (batchState.isRunning) colors.fakeCoral else colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -106,7 +173,12 @@ fun OnlineMediaSettingsPage(
                 subtitle = "Off keeps AcoustiQ 100% offline.",
                 checked = settings.onlineMediaEnabled,
                 onCheckedChange = { enable ->
-                    if (enable) showEnableNotice = true else onToggleOnlineEnabled(false)
+                    if (enable) {
+                        showEnableNotice = true
+                    } else {
+                        OnlineMediaCoordinator.stopBatchFetchMissingCovers()
+                        onToggleOnlineEnabled(false)
+                    }
                 },
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
@@ -135,6 +207,66 @@ fun OnlineMediaSettingsPage(
                     checked = settings.onlineWifiOnly,
                     onCheckedChange = { if (settings.onlineMediaEnabled) onToggleWifiOnly(it) },
                 )
+            }
+        }
+
+        if (settings.onlineMediaEnabled) {
+            SettingsGroupLabel("Library helper")
+            SettingsGroupCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (batchState.isRunning) {
+                                "Fetching covers · ${batchState.done} of ${batchState.total}"
+                            } else {
+                                "Fetch missing covers"
+                            },
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp, fontFeatureSettings = "tnum"),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                batchState.isRunning -> "${batchState.found} found so far"
+                                batchState.summary != null -> batchState.summary.orEmpty()
+                                else -> "Checks albums with no cover art once"
+                            },
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.07f))
+                            .clickable {
+                                if (batchState.isRunning) {
+                                    OnlineMediaCoordinator.stopBatchFetchMissingCovers()
+                                } else {
+                                    OnlineMediaCoordinator.startBatchFetchMissingCovers(context, tracks, settings)
+                                }
+                            }
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (batchState.isRunning) "Stop" else "Fetch",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (batchState.isRunning) colors.fakeCoral else colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
 

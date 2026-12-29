@@ -8,9 +8,26 @@ import com.clashprojects.acoustiq.lyrics.LyricsDocument
 import com.clashprojects.acoustiq.settings.AppSettingsState
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
 import com.clashprojects.acoustiq.ui.components.toArtworkModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Collections
+
+data class BatchCoverState(
+    val isRunning: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val found: Int = 0,
+    val missed: Int = 0,
+    val summary: String? = null,
+)
 
 /**
  * Coordinates optional online fetches with strict offline-by-default gating,
@@ -19,6 +36,119 @@ import java.util.Collections
 object OnlineMediaCoordinator {
     private val inFlightCovers = Collections.synchronizedSet(mutableSetOf<Long>())
     private val inFlightLyrics = Collections.synchronizedSet(mutableSetOf<Long>())
+    private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var batchJob: Job? = null
+
+    private val _batchCoverState = MutableStateFlow(BatchCoverState())
+    val batchCoverState: StateFlow<BatchCoverState> = _batchCoverState.asStateFlow()
+
+    /** Fetches missing covers once per album with polite spacing and live progress. */
+    fun startBatchFetchMissingCovers(
+        context: Context,
+        tracks: List<AudioTrack>,
+        settings: AppSettingsState,
+    ) {
+        if (!settings.onlineMediaEnabled || batchJob?.isActive == true) return
+        val appContext = context.applicationContext
+        if (!OnlineLookupClient.canUseNetwork(appContext, settings.onlineWifiOnly)) {
+            _batchCoverState.value = BatchCoverState(
+                summary = if (settings.onlineWifiOnly) "Connect to Wi-Fi to fetch covers" else "No internet connection",
+            )
+            return
+        }
+        batchJob = batchScope.launch {
+            val missingGroups = tracks
+                .groupBy { t ->
+                    val alb = t.album.trim().lowercase()
+                    val art = t.effectiveAlbumArtist.trim().lowercase()
+                    if (alb.isNotEmpty() && alb != "unknown album") "$art::$alb" else "track::${t.id}"
+                }
+                .values
+                .filter { group ->
+                    val lead = group.first()
+                    !MediaOverrideStore.hasCustomCover(appContext, lead.id) &&
+                        !MediaOverrideStore.hasOnlineCover(appContext, lead.id) &&
+                        !MediaOverrideStore.missCache(appContext).shouldSkip(MediaOverrideStore.coverMissKey(lead.id)) &&
+                        TrackArtworkLoader.extractBytes(appContext, lead.toArtworkModel()) == null
+                }
+
+            if (missingGroups.isEmpty()) {
+                _batchCoverState.value = BatchCoverState(summary = "All albums already have covers")
+                return@launch
+            }
+
+            var done = 0
+            var found = 0
+            var missed = 0
+            val total = missingGroups.size
+            _batchCoverState.value = BatchCoverState(isRunning = true, done = 0, total = total)
+
+            for (group in missingGroups) {
+                if (!OnlineLookupClient.canUseNetwork(appContext, settings.onlineWifiOnly)) {
+                    _batchCoverState.value = BatchCoverState(
+                        done = done,
+                        total = total,
+                        found = found,
+                        missed = missed,
+                        summary = "Paused · Network unavailable",
+                    )
+                    return@launch
+                }
+                val lead = group.first()
+                val match = OnlineLookupClient.findCover(lead)
+                val bytes = match?.let { OnlineLookupClient.downloadBytes(it.imageUrl) }
+                if (match != null && bytes != null) {
+                    group.forEach { t ->
+                        MediaOverrideStore.saveCover(appContext, t.id, bytes, StoredMediaOrigin.ONLINE_FETCHED)
+                    }
+                    if (settings.expFillMissingInfo) {
+                        val repo = LibraryRepository.getInstance(appContext)
+                        group.forEach { t ->
+                            repo.saveBlankTagOverrides(
+                                trackId = t.id,
+                                album = match.matchedAlbum,
+                                albumArtist = match.matchedAlbumArtist,
+                                genre = match.matchedGenre,
+                                year = match.matchedYear,
+                                trackNumber = match.matchedTrackNumber,
+                            )
+                        }
+                    }
+                    found++
+                } else {
+                    group.forEach { t ->
+                        MediaOverrideStore.missCache(appContext).recordMiss(MediaOverrideStore.coverMissKey(t.id))
+                    }
+                    missed++
+                }
+                done++
+                _batchCoverState.value = BatchCoverState(isRunning = true, done = done, total = total, found = found, missed = missed)
+                // Gentle spacing avoids tripping free endpoint rate limits on large libraries.
+                if (done < total) delay(250L)
+            }
+
+            _batchCoverState.value = BatchCoverState(
+                isRunning = false,
+                done = done,
+                total = total,
+                found = found,
+                missed = missed,
+                summary = "Fetched $found · $missed not found",
+            )
+        }
+    }
+
+    fun stopBatchFetchMissingCovers() {
+        batchJob?.cancel()
+        batchJob = null
+        val cur = _batchCoverState.value
+        if (cur.isRunning) {
+            _batchCoverState.value = cur.copy(
+                isRunning = false,
+                summary = "Stopped at ${cur.done} of ${cur.total} · ${cur.found} fetched",
+            )
+        }
+    }
 
     suspend fun autoFetchForTrackIfAllowed(
         context: Context,

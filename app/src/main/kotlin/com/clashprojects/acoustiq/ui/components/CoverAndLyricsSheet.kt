@@ -55,6 +55,7 @@ import com.clashprojects.acoustiq.online.FilenameTagGuesser
 import com.clashprojects.acoustiq.online.MediaOverrideStore
 import com.clashprojects.acoustiq.online.MediaPriority
 import com.clashprojects.acoustiq.online.OnlineLyricsMatch
+import com.clashprojects.acoustiq.online.OnlineLookupParsers
 import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import com.clashprojects.acoustiq.online.StoredMediaOrigin
 import com.clashprojects.acoustiq.settings.AppSettingsState
@@ -620,6 +621,11 @@ fun CoverAndLyricsSheet(
                             if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                             LyricsMatchResultRow(
                                 match = match,
+                                isBestMatch = OnlineLookupParsers.isBestLyricsMatch(
+                                    results = lyricsResults,
+                                    index = idx,
+                                    targetDurationMs = track.durationMs,
+                                ),
                                 onPreview = { previewLyrics = match },
                                 onUse = { saveSelectedLyrics(match) },
                             )

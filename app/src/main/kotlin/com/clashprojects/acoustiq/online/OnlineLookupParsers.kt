@@ -172,6 +172,21 @@ object OnlineLookupParsers {
             )
     }
 
+    /**
+     * Marks row #0 as "Best match" only when multiple candidates exist and the top hit
+     * closely matches the track duration (within 3 seconds).
+     */
+    fun isBestLyricsMatch(
+        results: List<OnlineLyricsMatch>,
+        index: Int,
+        targetDurationMs: Long,
+        maxDeltaSec: Double = 3.0,
+    ): Boolean {
+        if (results.size < 2 || index != 0 || targetDurationMs <= 0L) return false
+        val delta = results[0].deltaSeconds ?: return false
+        return delta <= maxDeltaSec
+    }
+
     internal fun upgradeItunesArtworkUrl(rawUrl: String): String =
         rawUrl.replace(Regex("""/\d+x\d+bb\."""), "/1000x1000bb.")
 

@@ -35,26 +35,31 @@ object OnlineLookupClient {
     }
 
     suspend fun findCover(track: AudioTrack): OnlineCoverMatch? = withContext(Dispatchers.IO) {
-        val artist = track.artist.ifBlank { track.albumArtist }.trim()
-        val title = track.title.trim()
-        val album = track.album.trim()
-        val query = listOf(artist, title.ifBlank { album })
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-        if (query.isBlank()) return@withContext null
+        val rawArtist = track.artist.ifBlank { track.albumArtist }.trim()
+        val rawTitle = track.title.trim()
+        val album = OnlineQueryCleaner.stripKnownJunkBrackets(track.album.trim())
+        val candidates = OnlineQueryCleaner.buildCandidates(rawTitle.ifBlank { album }, rawArtist)
+        if (candidates.isEmpty()) return@withContext null
 
-        val itunesUrl = "https://itunes.apple.com/search?entity=song&limit=5&term=${encode(query)}"
-        val itunesBody = httpGetText(itunesUrl)
-        if (itunesBody != null) {
-            OnlineLookupParsers.parseItunesCoverResponse(itunesBody, title, artist, album)
-                ?.let { return@withContext it }
-        }
+        for (candidate in candidates) {
+            val query = listOf(candidate.artist, candidate.title)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            if (query.isBlank()) continue
 
-        val deezerUrl = "https://api.deezer.com/search?limit=5&q=${encode(query)}"
-        val deezerBody = httpGetText(deezerUrl)
-        if (deezerBody != null) {
-            OnlineLookupParsers.parseDeezerCoverResponse(deezerBody, title, artist, album)
-                ?.let { return@withContext it }
+            val itunesUrl = "https://itunes.apple.com/search?entity=song&limit=5&term=${encode(query)}"
+            val itunesBody = httpGetText(itunesUrl)
+            if (itunesBody != null) {
+                OnlineLookupParsers.parseItunesCoverResponse(itunesBody, candidate.title, candidate.artist, album)
+                    ?.let { return@withContext it }
+            }
+
+            val deezerUrl = "https://api.deezer.com/search?limit=5&q=${encode(query)}"
+            val deezerBody = httpGetText(deezerUrl)
+            if (deezerBody != null) {
+                OnlineLookupParsers.parseDeezerCoverResponse(deezerBody, candidate.title, candidate.artist, album)
+                    ?.let { return@withContext it }
+            }
         }
         null
     }
@@ -89,56 +94,65 @@ object OnlineLookupClient {
     }
 
     suspend fun findLyrics(track: AudioTrack): OnlineLyricsMatch? = withContext(Dispatchers.IO) {
-        val title = track.title.trim()
-        val artist = track.artist.ifBlank { track.albumArtist }.trim()
-        if (title.isBlank()) return@withContext null
-
+        val rawTitle = track.title.trim()
+        val rawArtist = track.artist.ifBlank { track.albumArtist }.trim()
+        val candidates = OnlineQueryCleaner.buildCandidates(rawTitle, rawArtist)
+        if (candidates.isEmpty()) return@withContext null
+        val album = OnlineQueryCleaner.stripKnownJunkBrackets(track.album.trim())
         val durationSec = if (track.durationMs > 0L) (track.durationMs / 1000.0).roundToInt() else 0
-        val exactParams = buildList {
-            add("track_name=${encode(title)}")
-            if (artist.isNotBlank()) add("artist_name=${encode(artist)}")
-            if (track.album.isNotBlank()) add("album_name=${encode(track.album.trim())}")
-            if (durationSec > 0) add("duration=$durationSec")
-        }.joinToString("&")
 
-        httpGetText("https://lrclib.net/api/get?$exactParams")?.let { body ->
-            OnlineLookupParsers.parseLrclibResponse(body, track.durationMs)?.let { return@withContext it }
-        }
+        for (candidate in candidates) {
+            val exactParams = buildList {
+                add("track_name=${encode(candidate.title)}")
+                if (candidate.artist.isNotBlank()) add("artist_name=${encode(candidate.artist)}")
+                if (album.isNotBlank()) add("album_name=${encode(album)}")
+                if (durationSec > 0) add("duration=$durationSec")
+            }.joinToString("&")
+            httpGetText("https://lrclib.net/api/get?$exactParams")?.let { body ->
+                OnlineLookupParsers.parseLrclibResponse(body, track.durationMs)?.let { return@withContext it }
+            }
 
-        val searchParams = buildList {
-            add("track_name=${encode(title)}")
-            if (artist.isNotBlank()) add("artist_name=${encode(artist)}")
-        }.joinToString("&")
-        httpGetText("https://lrclib.net/api/search?$searchParams")?.let { body ->
-            OnlineLookupParsers.parseLrclibResponse(body, track.durationMs)?.let { return@withContext it }
+            val searchParams = buildList {
+                add("track_name=${encode(candidate.title)}")
+                if (candidate.artist.isNotBlank()) add("artist_name=${encode(candidate.artist)}")
+            }.joinToString("&")
+            httpGetText("https://lrclib.net/api/search?$searchParams")?.let { body ->
+                OnlineLookupParsers.parseLrclibResponse(body, track.durationMs)?.let { return@withContext it }
+            }
         }
         null
     }
 
     /** Returns every matching lyrics candidate for manual selection inside Cover & lyrics. */
     suspend fun findAllLyrics(track: AudioTrack): List<OnlineLyricsMatch> = withContext(Dispatchers.IO) {
-        val title = track.title.trim()
-        val artist = track.artist.ifBlank { track.albumArtist }.trim()
-        if (title.isBlank()) return@withContext emptyList()
+        val rawTitle = track.title.trim()
+        val rawArtist = track.artist.ifBlank { track.albumArtist }.trim()
+        val candidates = OnlineQueryCleaner.buildCandidates(rawTitle, rawArtist)
+        if (candidates.isEmpty()) return@withContext emptyList()
+        val album = OnlineQueryCleaner.stripKnownJunkBrackets(track.album.trim())
+        val durationSec = if (track.durationMs > 0L) (track.durationMs / 1000.0).roundToInt() else 0
 
         val collected = mutableListOf<OnlineLyricsMatch>()
-        val durationSec = if (track.durationMs > 0L) (track.durationMs / 1000.0).roundToInt() else 0
-        val exactParams = buildList {
-            add("track_name=${encode(title)}")
-            if (artist.isNotBlank()) add("artist_name=${encode(artist)}")
-            if (track.album.isNotBlank()) add("album_name=${encode(track.album.trim())}")
-            if (durationSec > 0) add("duration=$durationSec")
-        }.joinToString("&")
-        httpGetText("https://lrclib.net/api/get?$exactParams")?.let { body ->
-            collected += OnlineLookupParsers.parseAllLrclibResponses(body, track.durationMs)
-        }
+        for (candidate in candidates) {
+            val exactParams = buildList {
+                add("track_name=${encode(candidate.title)}")
+                if (candidate.artist.isNotBlank()) add("artist_name=${encode(candidate.artist)}")
+                if (album.isNotBlank()) add("album_name=${encode(album)}")
+                if (durationSec > 0) add("duration=$durationSec")
+            }.joinToString("&")
+            httpGetText("https://lrclib.net/api/get?$exactParams")?.let { body ->
+                collected += OnlineLookupParsers.parseAllLrclibResponses(body, track.durationMs)
+            }
 
-        val searchParams = buildList {
-            add("track_name=${encode(title)}")
-            if (artist.isNotBlank()) add("artist_name=${encode(artist)}")
-        }.joinToString("&")
-        httpGetText("https://lrclib.net/api/search?$searchParams")?.let { body ->
-            collected += OnlineLookupParsers.parseAllLrclibResponses(body, track.durationMs)
+            val searchParams = buildList {
+                add("track_name=${encode(candidate.title)}")
+                if (candidate.artist.isNotBlank()) add("artist_name=${encode(candidate.artist)}")
+            }.joinToString("&")
+            httpGetText("https://lrclib.net/api/search?$searchParams")?.let { body ->
+                collected += OnlineLookupParsers.parseAllLrclibResponses(body, track.durationMs)
+            }
+
+            if (collected.isNotEmpty()) break
         }
 
         collected
