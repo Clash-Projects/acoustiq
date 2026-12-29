@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignLeft
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -86,6 +87,7 @@ fun LyricsOptionsDialog(
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onExportLrc: (() -> Unit)? = null,
+    onChangeLyrics: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val glassMode = LocalGlassMode.current
@@ -394,6 +396,18 @@ fun LyricsOptionsDialog(
                         )
                     }
                 }
+            }
+            if (onChangeLyrics != null) {
+                OptionChipButton(
+                    icon = Icons.Rounded.Lyrics,
+                    label = "Change lyrics",
+                    selected = false,
+                    onClick = {
+                        onDismiss()
+                        onChangeLyrics()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
         }

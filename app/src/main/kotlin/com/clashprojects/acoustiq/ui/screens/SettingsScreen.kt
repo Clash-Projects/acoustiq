@@ -27,8 +27,11 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -75,7 +78,10 @@ enum class SettingsPage(val title: String) {
     LIBRARY("Library & Folders"),
     AUDIO("Audio & Playback"),
     DSP("Equalizer & Sound"),
+    COVERS_LYRICS("Covers & Lyrics"),
     APPEARANCE("Appearance"),
+    STORAGE("Storage"),
+    EXPERIMENTAL("Experimental"),
     UPDATES("Updates"),
     ABOUT("About"),
 }
@@ -117,6 +123,13 @@ fun SettingsScreen(
     onTogglePauseUnplugged: (Boolean) -> Unit,
     onToggleUsbDirect: (Boolean) -> Unit,
     onToggleHardwareVolume: (Boolean) -> Unit,
+    onToggleOnlineMedia: (Boolean) -> Unit = {},
+    onToggleAutoFetchCovers: (Boolean) -> Unit = {},
+    onToggleAutoFetchLyrics: (Boolean) -> Unit = {},
+    onToggleOnlineWifiOnly: (Boolean) -> Unit = {},
+    onToggleExpFillMissingInfo: (Boolean) -> Unit = {},
+    onToggleExpOfferHiResCovers: (Boolean) -> Unit = {},
+    onToggleExpFilenameGuesser: (Boolean) -> Unit = {},
     onUpdateDspProfile: (DspRouteKey, DspConfig, String) -> Unit,
     onSetReplayGainMode: (ReplayGainMode) -> Unit,
     onSetReplayGainPreampDb: (Float) -> Unit,
@@ -221,6 +234,31 @@ fun SettingsScreen(
                 onShowMessage = onDspMessage,
             )
 
+            SettingsPage.COVERS_LYRICS -> OnlineMediaSettingsPage(
+                settings = appSettings,
+                showBack = showBack,
+                onBack = { activePage = null },
+                onToggleOnlineEnabled = onToggleOnlineMedia,
+                onToggleAutoCovers = onToggleAutoFetchCovers,
+                onToggleAutoLyrics = onToggleAutoFetchLyrics,
+                onToggleWifiOnly = onToggleOnlineWifiOnly,
+            )
+
+            SettingsPage.STORAGE -> StorageSettingsPage(
+                showBack = showBack,
+                onBack = { activePage = null },
+                onMessage = onDspMessage,
+            )
+
+            SettingsPage.EXPERIMENTAL -> ExperimentalSettingsPage(
+                settings = appSettings,
+                showBack = showBack,
+                onBack = { activePage = null },
+                onToggleFillMissingInfo = onToggleExpFillMissingInfo,
+                onToggleOfferHiResCovers = onToggleExpOfferHiResCovers,
+                onToggleFilenameGuesser = onToggleExpFilenameGuesser,
+            )
+
             SettingsPage.APPEARANCE -> AppearanceSettingsPage(
                 appearance = appearance,
                 albumGridColumns = appSettings.albumGridColumns,
@@ -295,6 +333,14 @@ fun SettingsScreen(
                     selected = isExpanded && activePage == SettingsPage.AUDIO,
                     onClick = { activePage = SettingsPage.AUDIO },
                 )
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                SettingsIndexRow(
+                    icon = Icons.Rounded.Image,
+                    title = "Covers & Lyrics",
+                    value = if (appSettings.onlineMediaEnabled) "Online" else "Offline",
+                    selected = isExpanded && activePage == SettingsPage.COVERS_LYRICS,
+                    onClick = { activePage = SettingsPage.COVERS_LYRICS },
+                )
             }
 
             SettingsGroupLabel("Look")
@@ -310,6 +356,22 @@ fun SettingsScreen(
 
             SettingsGroupLabel("App")
             SettingsGroupCard {
+                SettingsIndexRow(
+                    icon = Icons.Rounded.Storage,
+                    title = "Storage",
+                    value = "Sizes, cache & backup",
+                    selected = isExpanded && activePage == SettingsPage.STORAGE,
+                    onClick = { activePage = SettingsPage.STORAGE },
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                SettingsIndexRow(
+                    icon = Icons.Rounded.Science,
+                    title = "Experimental",
+                    value = if (appSettings.expFillMissingInfo || appSettings.expOfferHiResCovers || appSettings.expFilenameTagGuesser) "Active" else "Off",
+                    selected = isExpanded && activePage == SettingsPage.EXPERIMENTAL,
+                    onClick = { activePage = SettingsPage.EXPERIMENTAL },
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                 SettingsIndexRow(
                     icon = Icons.Rounded.Download,
                     title = "Updates",

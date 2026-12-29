@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
@@ -57,6 +58,7 @@ internal fun PlayerMenu(
     onOpenAudioOutput: () -> Unit,
     onOpenSignalPath: () -> Unit,
     onCustomizePlayer: (() -> Unit)? = null,
+    onOpenCoverAndLyrics: (() -> Unit)? = null,
     onOpenTrackOptions: () -> Unit,
 ) {
     AnimatedOverlayPresence(visible = visible) {
@@ -104,6 +106,16 @@ internal fun PlayerMenu(
                     onClick = {
                         onDismiss()
                         onToggleLyrics()
+                    },
+                )
+            }
+            if (onOpenCoverAndLyrics != null) {
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.Image,
+                    label = "Cover & lyrics",
+                    onClick = {
+                        onDismiss()
+                        onOpenCoverAndLyrics()
                     },
                 )
             }

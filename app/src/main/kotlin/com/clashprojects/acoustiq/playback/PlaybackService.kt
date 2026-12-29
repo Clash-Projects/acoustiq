@@ -24,6 +24,7 @@ import androidx.media.session.MediaButtonReceiver
 import com.clashprojects.acoustiq.MainActivity
 import com.clashprojects.acoustiq.NativeAudioEngine
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import com.clashprojects.acoustiq.widget.PlayerWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private var noisyRegistered = false
     private var inForeground = false
     private var lastMetadataTrackId: Long = Long.MIN_VALUE
+    private var lastMetadataCoverRev: Int = -1
     private var currentArtwork: Bitmap? = null
     private var lastNotificationKey: NotificationKey? = null
     private var lastMediaSessionKey: MediaSessionKey? = null
@@ -163,11 +165,44 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
     private fun observeWidget() {
         serviceScope.launch {
-            combine(controller.currentTrack, controller.snapshot) { track, snap -> track to snap.isPlaying }
-                .distinctUntilChangedBy { (track, playing) -> Triple(track?.id, track?.title, playing) }
-                .collect { (track, playing) ->
+            combine(
+                controller.currentTrack,
+                controller.snapshot,
+                MediaOverrideStore.coverRevisions,
+            ) { track, snap, revs ->
+                Triple(track, snap.isPlaying, track?.let { revs[it.id] ?: 0 } ?: 0)
+            }
+                .distinctUntilChangedBy { (track, playing, rev) -> listOf(track?.id, track?.title, playing, rev) }
+                .collect { (track, playing, _) ->
                     PlayerWidget.show(this@PlaybackService, track, notificationManager.loadArtwork(track), playing)
                 }
+        }
+        serviceScope.launch {
+            MediaOverrideStore.coverRevisions.drop(1).collect { revs ->
+                val active = controller.currentTrack.value ?: return@collect
+                val rev = revs[active.id] ?: 0
+                if (active.id == lastMetadataTrackId && rev != lastMetadataCoverRev) {
+                    lastMetadataCoverRev = rev
+                    val loaded = notificationManager.loadArtwork(active)
+                    if (controller.currentTrack.value?.id == active.id) {
+                        currentArtwork = loaded
+                        val latestSnap = controller.snapshot.value
+                        publishMetadata(active, loaded, latestSnap.durationMs)
+                        val badge = formatSignalBadge(controller.signalPath.value)
+                        val rep = controller.queueState.value.repeatMode
+                        val notification = notificationManager.buildNotification(
+                            sessionToken = mediaSession.sessionToken,
+                            track = active,
+                            artwork = loaded,
+                            isPlaying = latestSnap.isPlaying,
+                            signalBadge = badge,
+                            repeatMode = rep,
+                        )
+                        if (latestSnap.isPlaying) promoteToForeground(notification)
+                        else if (latestSnap.isPaused) notificationManager.updateNotification(notification)
+                    }
+                }
+            }
         }
     }
 
@@ -342,8 +377,9 @@ class PlaybackService : MediaBrowserServiceCompat() {
         }
         mediaSession.isActive = snap.isPlaying || snap.isPaused
 
-        if (track != null && track.id != lastMetadataTrackId) {
+        if (track != null && (track.id != lastMetadataTrackId || MediaOverrideStore.coverRevision(track.id) != lastMetadataCoverRev)) {
             lastMetadataTrackId = track.id
+            lastMetadataCoverRev = MediaOverrideStore.coverRevision(track.id)
             currentArtwork = null
             publishMetadata(track, null, snap.durationMs)
             serviceScope.launch {

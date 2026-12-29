@@ -8,8 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.Build
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -18,11 +16,12 @@ import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.session.MediaButtonReceiver
 import com.clashprojects.acoustiq.MainActivity
 import com.clashprojects.acoustiq.R
-import com.clashprojects.acoustiq.forensics.FlacParser
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.online.MediaOverrideStore
+import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
+import com.clashprojects.acoustiq.ui.components.toArtworkModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Builds MediaStyle playback notifications backed by [MediaSessionCompat] tokens
@@ -44,6 +43,9 @@ class PlaybackNotificationManager(context: Context) {
 
     @Volatile
     private var cachedTrackId: Long = Long.MIN_VALUE
+
+    @Volatile
+    private var cachedRevision: Int = -1
 
     @Volatile
     private var cachedArtwork: Bitmap? = null
@@ -210,35 +212,17 @@ class PlaybackNotificationManager(context: Context) {
 
     suspend fun loadArtwork(track: AudioTrack?): Bitmap? {
         if (track == null) return null
-        if (track.id == cachedTrackId) return cachedArtwork
+        val rev = MediaOverrideStore.coverRevision(track.id)
+        if (track.id == cachedTrackId && rev == cachedRevision) return cachedArtwork
 
         val loaded = withContext(Dispatchers.IO) {
-            decodeFromEmbeddedFlac(track.filePath)
-                ?: decodeWithMediaMetadataRetriever(track)
+            val bytes = TrackArtworkLoader.extractBytes(appContext, track.toArtworkModel())
+            bytes?.let(::decodeSampledBitmap)
         }
         cachedTrackId = track.id
+        cachedRevision = rev
         cachedArtwork = loaded
         return loaded
-    }
-
-    private fun decodeWithMediaMetadataRetriever(track: AudioTrack): Bitmap? {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            val hasContentUri = track.uri.startsWith("content://")
-            if (hasContentUri) {
-                retriever.setDataSource(appContext, Uri.parse(track.uri))
-            } else if (track.filePath.isNotBlank() && File(track.filePath).exists()) {
-                retriever.setDataSource(track.filePath)
-            } else {
-                return null
-            }
-            val embedded = retriever.embeddedPicture ?: return null
-            decodeSampledBitmap(embedded)
-        } catch (_: Exception) {
-            null
-        } finally {
-            runCatching { retriever.release() }
-        }
     }
 
     private fun decodeSampledBitmap(bytes: ByteArray): Bitmap? = runCatching {
@@ -250,33 +234,6 @@ class PlaybackNotificationManager(context: Context) {
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }.getOrNull()
-
-    private fun decodeFromContentUri(uriString: String?): Bitmap? {
-        if (uriString.isNullOrBlank()) return null
-        return runCatching {
-            val uri = Uri.parse(uriString)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            }
-            val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_ARTWORK_DIM_PX)
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, opts)
-            }
-        }.getOrNull()
-    }
-
-    private suspend fun decodeFromEmbeddedFlac(filePath: String): Bitmap? {
-        if (filePath.isBlank() || filePath.startsWith("content://")) return null
-        val file = File(filePath)
-        if (!file.exists()) return null
-        val bytes = FlacParser.extractCoverBytes(filePath) ?: return null
-        return decodeSampledBitmap(bytes)
-    }
 
     private fun computeInSampleSize(width: Int, height: Int, maxDim: Int): Int {
         if (width <= 0 || height <= 0) return 1

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.ParcelFileDescriptor
 import com.clashprojects.acoustiq.library.LibraryRepository
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
@@ -29,7 +30,10 @@ class ArtworkProvider : ContentProvider() {
         if (!context.isTrustedMediaClient(caller, Binder.getCallingUid())) throw SecurityException("Covers are not shared with $caller")
         val folder = File(context.cacheDir, "browser_covers").apply { mkdirs() }
         val file = File(folder, "$trackId.jpg")
-        if (!file.exists()) {
+        val revFile = File(folder, "$trackId.rev")
+        val currentRev = MediaOverrideStore.coverRevision(trackId).toString()
+        val cachedRev = if (revFile.isFile) runCatching { revFile.readText().trim() }.getOrNull() else null
+        if (!file.exists() || cachedRev != currentRev) {
             // Binder thread, so waiting here blocks nobody but the caller.
             val cover = runBlocking {
                 val track = LibraryRepository.getInstance(context).findTrack(trackId)
@@ -39,6 +43,7 @@ class ArtworkProvider : ContentProvider() {
             val partial = File.createTempFile("cover", null, folder)
             partial.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 88, it) }
             if (!partial.renameTo(file)) partial.delete()
+            runCatching { revFile.writeText(currentRev) }
         }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }

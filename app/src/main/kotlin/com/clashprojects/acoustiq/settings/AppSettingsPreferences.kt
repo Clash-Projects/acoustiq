@@ -19,6 +19,13 @@ data class AppSettingsState(
     val recentSearches: List<String> = emptyList(),
     val startupTab: String = "HOME",
     val albumGridColumns: Int = 0,
+    val onlineMediaEnabled: Boolean = false,
+    val autoFetchCovers: Boolean = true,
+    val autoFetchLyrics: Boolean = true,
+    val onlineWifiOnly: Boolean = true,
+    val expFillMissingInfo: Boolean = false,
+    val expOfferHiResCovers: Boolean = false,
+    val expFilenameTagGuesser: Boolean = false,
 )
 
 /**
@@ -50,6 +57,13 @@ class AppSettingsPreferences(context: Context) {
             recentSearches = prefs.getString(KEY_RECENT_SEARCHES, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
             startupTab = prefs.getString(KEY_STARTUP_TAB, "HOME") ?: "HOME",
             albumGridColumns = prefs.getInt(KEY_ALBUM_GRID_COLUMNS, 0),
+            onlineMediaEnabled = prefs.getBoolean(KEY_ONLINE_MEDIA, false),
+            autoFetchCovers = prefs.getBoolean(KEY_AUTO_FETCH_COVERS, true),
+            autoFetchLyrics = prefs.getBoolean(KEY_AUTO_FETCH_LYRICS, true),
+            onlineWifiOnly = prefs.getBoolean(KEY_ONLINE_WIFI_ONLY, true),
+            expFillMissingInfo = prefs.getBoolean(KEY_EXP_FILL_INFO, false),
+            expOfferHiResCovers = prefs.getBoolean(KEY_EXP_HIRES_COVERS, false),
+            expFilenameTagGuesser = prefs.getBoolean(KEY_EXP_FILENAME_GUESSER, false),
         )
     }
 
@@ -136,6 +150,41 @@ class AppSettingsPreferences(context: Context) {
         save = { prefs.edit().putInt(KEY_ALBUM_GRID_COLUMNS, columns).apply() },
     )
 
+    fun setOnlineMediaEnabled(enabled: Boolean) = update(
+        transform = { it.copy(onlineMediaEnabled = enabled) },
+        save = { prefs.edit().putBoolean(KEY_ONLINE_MEDIA, enabled).apply() },
+    )
+
+    fun setAutoFetchCovers(enabled: Boolean) = update(
+        transform = { it.copy(autoFetchCovers = enabled) },
+        save = { prefs.edit().putBoolean(KEY_AUTO_FETCH_COVERS, enabled).apply() },
+    )
+
+    fun setAutoFetchLyrics(enabled: Boolean) = update(
+        transform = { it.copy(autoFetchLyrics = enabled) },
+        save = { prefs.edit().putBoolean(KEY_AUTO_FETCH_LYRICS, enabled).apply() },
+    )
+
+    fun setOnlineWifiOnly(enabled: Boolean) = update(
+        transform = { it.copy(onlineWifiOnly = enabled) },
+        save = { prefs.edit().putBoolean(KEY_ONLINE_WIFI_ONLY, enabled).apply() },
+    )
+
+    fun setExpFillMissingInfo(enabled: Boolean) = update(
+        transform = { it.copy(expFillMissingInfo = enabled) },
+        save = { prefs.edit().putBoolean(KEY_EXP_FILL_INFO, enabled).apply() },
+    )
+
+    fun setExpOfferHiResCovers(enabled: Boolean) = update(
+        transform = { it.copy(expOfferHiResCovers = enabled) },
+        save = { prefs.edit().putBoolean(KEY_EXP_HIRES_COVERS, enabled).apply() },
+    )
+
+    fun setExpFilenameTagGuesser(enabled: Boolean) = update(
+        transform = { it.copy(expFilenameTagGuesser = enabled) },
+        save = { prefs.edit().putBoolean(KEY_EXP_FILENAME_GUESSER, enabled).apply() },
+    )
+
     fun clearRecentSearches() = update(
         transform = { it.copy(recentSearches = emptyList()) },
         save = { prefs.edit().remove(KEY_RECENT_SEARCHES).apply() },
@@ -155,6 +204,13 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_RECENT_SEARCHES = "recent_searches"
         private const val KEY_STARTUP_TAB = "startup_tab"
         private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
+        private const val KEY_ONLINE_MEDIA = "online_media_enabled"
+        private const val KEY_AUTO_FETCH_COVERS = "online_auto_fetch_covers"
+        private const val KEY_AUTO_FETCH_LYRICS = "online_auto_fetch_lyrics"
+        private const val KEY_ONLINE_WIFI_ONLY = "online_wifi_only"
+        private const val KEY_EXP_FILL_INFO = "exp_fill_missing_info"
+        private const val KEY_EXP_HIRES_COVERS = "exp_offer_hires_covers"
+        private const val KEY_EXP_FILENAME_GUESSER = "exp_filename_tag_guesser"
         private const val MAX_RECENT_SEARCHES = 8
 
         fun withRecentSearch(current: List<String>, query: String): List<String> {

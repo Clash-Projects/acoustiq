@@ -17,6 +17,7 @@ import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.LibraryRepository
 import com.clashprojects.acoustiq.library.LibraryWatcher
+import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -166,6 +169,22 @@ class PlaybackController private constructor(context: Context) {
         observeDspSettings()
         observeQueueRestore()
         observePlaybackPersistence()
+        observeOnlineAutoFetch()
+    }
+
+    private fun observeOnlineAutoFetch() {
+        scope.launch {
+            currentTrack
+                .filterNotNull()
+                .distinctUntilChangedBy { it.id }
+                .collect { track ->
+                    OnlineMediaCoordinator.autoFetchForTrackIfAllowed(
+                        context = appContext,
+                        track = track,
+                        settings = appSettings.state.value,
+                    )
+                }
+        }
     }
 
     private fun observeDspSettings() {

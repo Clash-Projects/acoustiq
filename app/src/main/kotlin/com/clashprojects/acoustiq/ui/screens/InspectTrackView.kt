@@ -81,6 +81,7 @@ fun InspectTrackView(
     onVerifyIntegrity: () -> Unit,
     onPreviewCover: (AudioTrack) -> Unit,
     onPreviewLyrics: (AudioTrack) -> Unit,
+    onOpenCoverAndLyrics: ((AudioTrack) -> Unit)? = null,
     onOpenGuide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -118,6 +119,7 @@ fun InspectTrackView(
                 onVerifyIntegrity = onVerifyIntegrity,
                 onPreviewCover = { onPreviewCover(state.track) },
                 onPreviewLyrics = { onPreviewLyrics(state.track) },
+                onOpenCoverAndLyrics = onOpenCoverAndLyrics?.let { cb -> { cb(state.track) } },
                 onOpenGuide = onOpenGuide,
             )
         }
@@ -134,6 +136,7 @@ private fun FinishedReportLayout(
     onVerifyIntegrity: () -> Unit,
     onPreviewCover: () -> Unit,
     onPreviewLyrics: () -> Unit,
+    onOpenCoverAndLyrics: (() -> Unit)?,
     onOpenGuide: () -> Unit,
 ) {
     val isWide = LocalWindowWidthClass.current == AcoustiQWidthClass.EXPANDED
@@ -171,6 +174,7 @@ private fun FinishedReportLayout(
                     onVerifyIntegrity = onVerifyIntegrity,
                     onPreviewCover = onPreviewCover,
                     onPreviewLyrics = onPreviewLyrics,
+                    onOpenCoverAndLyrics = onOpenCoverAndLyrics,
                 )
             }
         }
@@ -193,6 +197,7 @@ private fun FinishedReportLayout(
             onVerifyIntegrity = onVerifyIntegrity,
             onPreviewCover = onPreviewCover,
             onPreviewLyrics = onPreviewLyrics,
+            onOpenCoverAndLyrics = onOpenCoverAndLyrics,
         )
     }
 }
@@ -657,6 +662,7 @@ private fun IntegrityAndExportCard(
     onVerifyIntegrity: () -> Unit,
     onPreviewCover: () -> Unit,
     onPreviewLyrics: () -> Unit,
+    onOpenCoverAndLyrics: (() -> Unit)? = null,
 ) {
     val colors = LocalAcoustiQColors.current
     Column(
@@ -707,6 +713,15 @@ private fun IntegrityAndExportCard(
                 subLabel = if (report.hasLyrics) null else "None found",
                 onClick = onPreviewLyrics,
                 modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (onOpenCoverAndLyrics != null) {
+            ExportButtonTile(
+                label = "Cover & lyrics",
+                subLabel = null,
+                onClick = onOpenCoverAndLyrics,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

@@ -69,6 +69,8 @@ import com.clashprojects.acoustiq.ui.chrome.computeBottomChromeInsetDp
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.AudioOutputSheet
+import com.clashprojects.acoustiq.ui.components.CoverAndLyricsSheet
+import com.clashprojects.acoustiq.ui.components.CoverAndLyricsTarget
 import com.clashprojects.acoustiq.ui.components.DirectoryPickerSheet
 import com.clashprojects.acoustiq.ui.components.ProvideOverArtPolarity
 import com.clashprojects.acoustiq.ui.components.QueueSheet
@@ -359,6 +361,7 @@ fun AcoustiQAppShell(
                         },
                         onOpenQueueSheet = { showQueueSheet = true },
                         onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
+                        onOpenCoverAndLyrics = { track -> coverAndLyricsTarget = CoverAndLyricsTarget(track) },
                         onOpenAlbum = { track ->
                             library.lookup.albumByTrackId[track.id]?.let { album ->
                                 showNowPlaying = false
@@ -442,6 +445,16 @@ fun AcoustiQAppShell(
                         onTogglePauseUnplugged = { controller.appSettings.setPauseWhenUnplugged(it) },
                         onToggleUsbDirect = { controller.appSettings.setUsbDirectEnabled(it) },
                         onToggleHardwareVolume = { controller.appSettings.setHardwareVolumeKeysEnabled(it) },
+                        onToggleOnlineMedia = { enabled ->
+                            controller.appSettings.setOnlineMediaEnabled(enabled)
+                            settingsToast = if (enabled) "Online lookup enabled" else "Back in offline mode"
+                        },
+                        onToggleAutoFetchCovers = { controller.appSettings.setAutoFetchCovers(it) },
+                        onToggleAutoFetchLyrics = { controller.appSettings.setAutoFetchLyrics(it) },
+                        onToggleOnlineWifiOnly = { controller.appSettings.setOnlineWifiOnly(it) },
+                        onToggleExpFillMissingInfo = { controller.appSettings.setExpFillMissingInfo(it) },
+                        onToggleExpOfferHiResCovers = { controller.appSettings.setExpOfferHiResCovers(it) },
+                        onToggleExpFilenameGuesser = { controller.appSettings.setExpFilenameTagGuesser(it) },
                         onUpdateDspProfile = { route, cfg, presetName ->
                             controller.dspPreferences.updateProfile(route, cfg, presetName)
                         },
@@ -661,6 +674,18 @@ fun AcoustiQAppShell(
                 accentPreset = appearance.accentPreset,
                 onPlayTracks = onPlayTracks,
             )
+            com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(value = coverAndLyricsTarget) { target ->
+                CoverAndLyricsSheet(
+                    target = target,
+                    settings = appSettings,
+                    onEnableOnlineMedia = {
+                        controller.appSettings.setOnlineMediaEnabled(true)
+                        settingsToast = "Online lookup enabled"
+                    },
+                    onMessage = { settingsToast = it },
+                    onDismiss = { coverAndLyricsTarget = null },
+                )
+            }
             InspectOverlays(
                 controller = controller,
                 tracks = tracks,

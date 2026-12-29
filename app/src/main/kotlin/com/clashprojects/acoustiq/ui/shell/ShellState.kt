@@ -22,6 +22,7 @@ import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.library.SmartCollection
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.DockScrollState
+import com.clashprojects.acoustiq.ui.components.CoverAndLyricsTarget
 import com.clashprojects.acoustiq.ui.screens.AlbumSort
 import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
 import com.clashprojects.acoustiq.ui.screens.SettingsPage
@@ -141,6 +142,7 @@ internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
     var pendingTrackForNewPlaylist by mutableStateOf<AudioTrack?>(null)
     var editingPlaylist by mutableStateOf<Playlist?>(null)
     var pickTracksPlaylist by mutableStateOf<Playlist?>(null)
+    var coverAndLyricsTarget by mutableStateOf<CoverAndLyricsTarget?>(null)
     var settingsToast by mutableStateOf<String?>(null)
 
     val page: ShellPage

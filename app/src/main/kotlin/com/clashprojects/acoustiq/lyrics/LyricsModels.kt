@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq.lyrics
 
 enum class LyricsSource(val label: String) {
+    CUSTOM_LOCAL("Custom Lyrics"),
     SIDECAR_LRC("LRC Sidecar"),
     SIDECAR_SRT("SRT Subtitles"),
     SIDECAR_TTML("TTML Timed Text"),
@@ -9,6 +10,7 @@ enum class LyricsSource(val label: String) {
     EMBEDDED_MP4("Embedded M4A"),
     EMBEDDED_OGG("Embedded Ogg"),
     EMBEDDED_MKV("Embedded Matroska"),
+    ONLINE_FETCHED("Saved Online"),
     NONE("No Lyrics"),
 }
 

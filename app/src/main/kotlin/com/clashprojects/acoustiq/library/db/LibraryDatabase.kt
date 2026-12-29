@@ -13,14 +13,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         ArtistProfileEntity::class,
+        TrackTagOverrideEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun audioTrackDao(): AudioTrackDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun artistProfileDao(): ArtistProfileDao
+    abstract fun trackTagOverrideDao(): TrackTagOverrideDao
 
     companion object {
         private const val DB_NAME = "acoustiq_library.db"
@@ -49,6 +51,26 @@ abstract class LibraryDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS track_tag_overrides (
+                        track_id INTEGER NOT NULL PRIMARY KEY,
+                        title TEXT,
+                        artist TEXT,
+                        album TEXT,
+                        album_artist TEXT,
+                        genre TEXT,
+                        year INTEGER NOT NULL DEFAULT 0,
+                        track_number INTEGER NOT NULL DEFAULT 0,
+                        updated_at_ms INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var instance: LibraryDatabase? = null
 
@@ -59,7 +81,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                     LibraryDatabase::class.java,
                     DB_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

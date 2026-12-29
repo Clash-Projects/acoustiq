@@ -47,6 +47,7 @@ internal fun InspectTabContent(
     onOpenSearchPicker: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenSystemFiles: () -> Unit,
+    onOpenCoverAndLyrics: (AudioTrack) -> Unit = {},
     onOpenGuide: () -> Unit,
     onOpenStartAudit: () -> Unit,
     onSelectAuditRecord: (TrackAuditRecord) -> Unit,
@@ -181,6 +182,7 @@ internal fun InspectTabContent(
                     onVerifyIntegrity = { controller.inspectRepository.verifyActiveIntegrity() },
                     onPreviewCover = { track -> controller.inspectRepository.prepareCoverPreview(track) },
                     onPreviewLyrics = { track -> controller.inspectRepository.prepareLyricsPreview(track) },
+                    onOpenCoverAndLyrics = onOpenCoverAndLyrics,
                     onOpenGuide = onOpenGuide,
                 )
                 if (trackState is TrackInspectState.Idle && suggestions.isNotEmpty()) {

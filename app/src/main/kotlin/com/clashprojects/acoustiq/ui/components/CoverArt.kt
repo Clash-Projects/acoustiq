@@ -51,9 +51,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import com.clashprojects.acoustiq.ui.theme.AcoustiQPaletteResolver
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
@@ -86,6 +88,13 @@ fun CoverArt(
 ) {
     val colors = LocalAcoustiQColors.current
     val context = LocalContext.current
+    val coverRevs by MediaOverrideStore.coverRevisions.collectAsStateWithLifecycle()
+    val effectiveModel = if (model is TrackArtworkModel) {
+        val rev = coverRevs[model.trackId] ?: model.revision
+        if (rev != model.revision) model.copy(revision = rev) else model
+    } else {
+        model
+    }
     Box(
         modifier = modifier
             .clip(shape)
@@ -98,9 +107,9 @@ fun CoverArt(
             tint = colors.textSecondary.copy(alpha = 0.6f),
             modifier = Modifier.fillMaxSize(0.38f),
         )
-        if (model != null) {
+        if (effectiveModel != null) {
             AsyncImage(
-                model = model,
+                model = effectiveModel,
                 imageLoader = remember(context) { TrackArtworkLoader.get(context) },
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,

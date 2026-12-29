@@ -3,6 +3,7 @@ package com.clashprojects.acoustiq.lyrics
 import android.content.Context
 import android.net.Uri
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -32,6 +33,16 @@ object ContainerLyricsReader {
         context: Context,
         track: AudioTrack,
     ): LyricsDocument = withContext(Dispatchers.IO) {
+        MediaOverrideStore.readCustomLyrics(context, track.id)?.let { text ->
+            val parsed = LyricsParser.parse(
+                rawText = text,
+                formatHint = LyricsFormatHint.AUTO,
+                source = LyricsSource.CUSTOM_LOCAL,
+                sourceLabel = LyricsSource.CUSTOM_LOCAL.label,
+            )
+            if (parsed !is LyricsDocument.Empty) return@withContext parsed
+        }
+
         readSidecar(track)?.let { payload ->
             val parsed = LyricsParser.parse(
                 rawText = payload.text,
@@ -49,6 +60,16 @@ object ContainerLyricsReader {
                 formatHint = payload.hint,
                 source = payload.source,
                 sourceLabel = payload.source.label,
+            )
+            if (parsed !is LyricsDocument.Empty) return@withContext parsed
+        }
+
+        MediaOverrideStore.readOnlineLyrics(context, track.id)?.let { text ->
+            val parsed = LyricsParser.parse(
+                rawText = text,
+                formatHint = LyricsFormatHint.AUTO,
+                source = LyricsSource.ONLINE_FETCHED,
+                sourceLabel = LyricsSource.ONLINE_FETCHED.label,
             )
             if (parsed !is LyricsDocument.Empty) return@withContext parsed
         }

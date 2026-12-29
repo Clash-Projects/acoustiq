@@ -132,6 +132,9 @@ internal fun ShellState.ShellContent(
                     onOpenSearchPicker = { showInspectSearchSheet = true },
                     onOpenFolderPicker = { showInspectFolderSheet = true },
                     onOpenSystemFiles = actions.onOpenInspectSystemFiles,
+                    onOpenCoverAndLyrics = { track ->
+                        coverAndLyricsTarget = com.clashprojects.acoustiq.ui.components.CoverAndLyricsTarget(track)
+                    },
                     onOpenGuide = { showInspectGuideModal = true },
                     onOpenStartAudit = { showStartAuditSheet = true },
                     onSelectAuditRecord = { record -> selectedAuditRecord = record },

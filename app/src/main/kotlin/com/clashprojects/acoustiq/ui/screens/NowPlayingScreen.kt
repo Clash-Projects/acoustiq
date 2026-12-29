@@ -90,6 +90,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.lyrics.ContainerLyricsReader
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import com.clashprojects.acoustiq.lyrics.LyricsDocument
 import com.clashprojects.acoustiq.playback.OutputRoute
 import com.clashprojects.acoustiq.playback.PlaybackController
@@ -144,6 +145,7 @@ fun NowPlayingScreen(
     onOpenAudioOutput: () -> Unit,
     onOpenQueueSheet: () -> Unit,
     onOpenTrackOptions: (AudioTrack, Rect?) -> Unit,
+    onOpenCoverAndLyrics: (AudioTrack) -> Unit = {},
     onOpenAlbum: (AudioTrack) -> Unit,
     onOpenArtist: (AudioTrack) -> Unit,
     onClose: () -> Unit,
@@ -318,8 +320,14 @@ fun NowPlayingScreen(
         }
     }
 
-    LaunchedEffect(current.id) {
+    val coverRevs by MediaOverrideStore.coverRevisions.collectAsStateWithLifecycle()
+    val lyricsRevs by MediaOverrideStore.lyricsRevisions.collectAsStateWithLifecycle()
+    val currentCoverRev = coverRevs[current.id] ?: 0
+    val currentLyricsRev = lyricsRevs[current.id] ?: 0
+    LaunchedEffect(current.id, currentLyricsRev) {
         lyricsDoc = ContainerLyricsReader.loadForTrack(context, current)
+    }
+    LaunchedEffect(current.id, currentCoverRev) {
         coverSeed = withContext(Dispatchers.IO) {
             val bytes = TrackArtworkLoader.extractBytes(context, current.toArtworkModel()) ?: return@withContext null
             val bmp = runCatching {
@@ -936,6 +944,7 @@ fun NowPlayingScreen(
                 customizeMode = true
             },
             onOpenTrackOptions = onOpenTrackOptions,
+            onOpenCoverAndLyrics = onOpenCoverAndLyrics,
             onDismissSleepTimer = { showSleepTimerSheet = false },
             onChangeLyricsFontScale = onChangeLyricsFontScale,
             onChangeLyricsCentered = onChangeLyricsCentered,

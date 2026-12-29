@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -89,6 +90,7 @@ fun TrackOptionsSheet(
     onAddToPlaylist: (() -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
+    onCoverAndLyrics: (() -> Unit)? = null,
     onInspectDetails: () -> Unit,
     onDeleteTrack: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -179,6 +181,15 @@ fun TrackOptionsSheet(
                 ),
             )
         }
+        if (onCoverAndLyrics != null) {
+            add(
+                ContextMenuAction(
+                    icon = Icons.Rounded.Image,
+                    label = "Cover & lyrics",
+                    onClick = onCoverAndLyrics,
+                ),
+            )
+        }
         add(
             ContextMenuAction(
                 icon = Icons.Rounded.GraphicEq,
@@ -252,6 +263,7 @@ fun CollectionContextMenu(
     onShuffle: () -> Unit,
     onAddToQueue: () -> Unit,
     onOpen: () -> Unit,
+    onCoverAndLyrics: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -276,6 +288,15 @@ fun CollectionContextMenu(
                 onClick = onOpen,
             ),
         )
+        if (onCoverAndLyrics != null) {
+            add(
+                ContextMenuAction(
+                    icon = Icons.Rounded.Image,
+                    label = "Cover & lyrics",
+                    onClick = onCoverAndLyrics,
+                ),
+            )
+        }
         if (onEdit != null) {
             add(
                 ContextMenuAction(

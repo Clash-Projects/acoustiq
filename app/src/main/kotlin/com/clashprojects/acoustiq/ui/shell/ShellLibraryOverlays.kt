@@ -24,6 +24,7 @@ import com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay
 import com.clashprojects.acoustiq.ui.components.AnimatedOverlayPresence
 import com.clashprojects.acoustiq.ui.components.CollectionContextMenu
 import com.clashprojects.acoustiq.ui.components.ConfirmActionDialog
+import com.clashprojects.acoustiq.ui.components.CoverAndLyricsTarget
 import com.clashprojects.acoustiq.ui.components.CreateOrRenamePlaylistDialog
 import com.clashprojects.acoustiq.ui.components.EditPlaylistMetadataDialog
 import com.clashprojects.acoustiq.ui.components.PickTrackForPlaylistSheet
@@ -118,6 +119,10 @@ internal fun ShellState.LibraryOverlays(
                         openDetail(LibraryDetailRoute.Artist(artist.key))
                     }
                 },
+                onCoverAndLyrics = {
+                    selectedTrackForOptions = null
+                    coverAndLyricsTarget = CoverAndLyricsTarget(liveTrack)
+                },
                 onInspectDetails = {
                     controller.inspectRepository.inspectTrack(liveTrack)
                     selectedTrackForOptions = null
@@ -158,6 +163,16 @@ internal fun ShellState.LibraryOverlays(
             onAddToQueue = { album.tracks.forEach { controller.enqueueEnd(it) } },
             onOpen = {
                 openDetail(LibraryDetailRoute.Album(album.key))
+            },
+            onCoverAndLyrics = album.tracks.firstOrNull()?.let { leadTrack ->
+                {
+                    heldAlbum = null
+                    coverAndLyricsTarget = CoverAndLyricsTarget(
+                        track = leadTrack,
+                        albumTracks = album.tracks,
+                        titleOverride = album.title,
+                    )
+                }
             },
             onDismiss = { heldAlbum = null },
         )

@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq.ui.components
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import coil.ImageLoader
@@ -15,6 +16,8 @@ import coil.memory.MemoryCache
 import coil.request.Options
 import com.clashprojects.acoustiq.forensics.FlacParser
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.online.CoverOrigin
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Buffer
@@ -25,6 +28,7 @@ data class TrackArtworkModel(
     val contentUri: String,
     val filePath: String,
     val mediaStoreArtUri: String?,
+    val revision: Int = 0,
 )
 
 fun AudioTrack.toArtworkModel(): TrackArtworkModel = TrackArtworkModel(
@@ -32,11 +36,12 @@ fun AudioTrack.toArtworkModel(): TrackArtworkModel = TrackArtworkModel(
     contentUri = uri,
     filePath = filePath,
     mediaStoreArtUri = artworkUri,
+    revision = MediaOverrideStore.coverRevision(id),
 )
 
 private class TrackArtworkKeyer : Keyer<TrackArtworkModel> {
     override fun key(data: TrackArtworkModel, options: Options): String =
-        "track_art_${data.trackId}_${data.filePath.hashCode()}"
+        "track_art_${data.trackId}_${data.filePath.hashCode()}_r${data.revision}"
 }
 
 private class TrackArtworkFetcher(
@@ -134,13 +139,54 @@ object TrackArtworkLoader {
         }
     }
 
+    data class CoverInspection(
+        val origin: CoverOrigin,
+        val bytes: ByteArray?,
+        val widthPx: Int,
+        val heightPx: Int,
+    )
+
+    /** Resolves cover bytes in priority order: Custom -> Embedded -> Folder -> Online-fetched. */
     suspend fun extractBytes(
         context: Context,
         data: TrackArtworkModel,
     ): ByteArray? = withContext(Dispatchers.IO) {
-        extractEmbeddedFlac(data.filePath)
+        MediaOverrideStore.readCustomCoverBytes(context, data.trackId)
+            ?: extractEmbeddedFlac(data.filePath)
             ?: extractEmbeddedWithRetriever(context, data)
             ?: extractLocalFolderCover(data.filePath)
+            ?: MediaOverrideStore.readOnlineCoverBytes(context, data.trackId)
+    }
+
+    /** Reads current cover source and pixel dimensions for the Cover & lyrics sheet. */
+    suspend fun inspectCover(
+        context: Context,
+        track: AudioTrack,
+    ): CoverInspection = withContext(Dispatchers.IO) {
+        val model = track.toArtworkModel()
+        val (origin, bytes) = MediaOverrideStore.readCustomCoverBytes(context, track.id)?.let { CoverOrigin.CUSTOM to it }
+            ?: extractEmbeddedFlac(model.filePath)?.let { CoverOrigin.EMBEDDED to it }
+            ?: extractEmbeddedWithRetriever(context, model)?.let { CoverOrigin.EMBEDDED to it }
+            ?: extractLocalFolderCover(model.filePath)?.let { CoverOrigin.FOLDER to it }
+            ?: MediaOverrideStore.readOnlineCoverBytes(context, track.id)?.let { CoverOrigin.ONLINE_FETCHED to it }
+            ?: (CoverOrigin.NONE to null)
+        val (w, h) = if (bytes != null) decodeDimensions(bytes) else (0 to 0)
+        CoverInspection(origin = origin, bytes = bytes, widthPx = w, heightPx = h)
+    }
+
+    /** Clears Coil thumbnail memory/disk cache without touching permanent covers or playlists. */
+    fun clearThumbnailCache(context: Context) {
+        val appContext = context.applicationContext
+        loader?.memoryCache?.clear()
+        runCatching { loader?.diskCache?.clear() }
+        runCatching { File(appContext.cacheDir, "track_artwork_cache_v2").deleteRecursively() }
+        runCatching { File(appContext.cacheDir, "browser_covers").deleteRecursively() }
+    }
+
+    fun decodeDimensions(bytes: ByteArray): Pair<Int, Int> {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }
+        return opts.outWidth.coerceAtLeast(0) to opts.outHeight.coerceAtLeast(0)
     }
 
     private suspend fun extractEmbeddedFlac(filePath: String): ByteArray? {

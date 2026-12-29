@@ -347,6 +347,7 @@ internal fun NowPlayingOverlays(
     onOpenAudioOutput: () -> Unit,
     onOpenSignalPath: () -> Unit,
     onEnterCustomize: () -> Unit,
+    onOpenCoverAndLyrics: (AudioTrack) -> Unit = {},
     onOpenTrackOptions: (AudioTrack, Rect?) -> Unit,
     onDismissSleepTimer: () -> Unit,
     onChangeLyricsFontScale: (Float) -> Unit,
@@ -427,6 +428,7 @@ CompositionLocalProvider(
             onOpenAudioOutput = onOpenAudioOutput,
             onOpenSignalPath = onOpenSignalPath,
             onCustomizePlayer = onEnterCustomize,
+            onOpenCoverAndLyrics = { onOpenCoverAndLyrics(current) },
             onOpenTrackOptions = { onOpenTrackOptions(current, moreAnchorBounds) },
         )
 
@@ -463,6 +465,7 @@ CompositionLocalProvider(
                     val msg = if (savedName != null) "Saved to Downloads/$savedName" else "Nothing to export"
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 },
+                onChangeLyrics = { onOpenCoverAndLyrics(current) },
                 onDismiss = onDismissLyricsOptions,
             )
         }

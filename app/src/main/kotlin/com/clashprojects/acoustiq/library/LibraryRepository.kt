@@ -4,11 +4,14 @@ import android.content.Context
 import android.net.Uri
 import com.clashprojects.acoustiq.library.db.ArtistProfileEntity
 import com.clashprojects.acoustiq.library.db.LibraryDatabase
+import com.clashprojects.acoustiq.library.db.TagOverrideMerger
+import com.clashprojects.acoustiq.library.db.TrackTagOverrideEntity
 import com.clashprojects.acoustiq.ui.theme.ThemePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -31,6 +34,7 @@ class LibraryRepository private constructor(context: Context) {
     private val trackDao = database.audioTrackDao()
     private val playlistDao = database.playlistDao()
     private val artistProfileDao = database.artistProfileDao()
+    private val tagOverrideDao = database.trackTagOverrideDao()
 
     private val indexer = MediaStoreIndexer(appContext, trackDao)
     private val playlistRepo = PlaylistRepository(playlistDao, trackDao)
@@ -38,8 +42,18 @@ class LibraryRepository private constructor(context: Context) {
         triggerScan()
     }
 
-    val tracks: Flow<List<AudioTrack>> =
-        trackDao.observeAllTracks().map { entities -> entities.map { it.toDomain() } }
+    val tagOverrides: Flow<Map<Long, TrackTagOverrideEntity>> =
+        tagOverrideDao.observeAll().map { rows -> rows.associateBy { it.trackId } }
+
+    val tracks: Flow<List<AudioTrack>> = combine(
+        trackDao.observeAllTracks(),
+        tagOverrides,
+    ) { entities, overrides ->
+        entities.map { entity ->
+            val domain = entity.toDomain()
+            TagOverrideMerger.mergeBlankFieldsOnly(domain, overrides[domain.id])
+        }
+    }
 
     val likedTracks: Flow<List<AudioTrack>> =
         trackDao.observeLikedTracks().map { entities -> entities.map { it.toDomain() } }
@@ -65,7 +79,49 @@ class LibraryRepository private constructor(context: Context) {
 
     val safTreeUris: StateFlow<List<Uri>> = stagingRepo.treeUris
 
-    suspend fun findTrack(id: Long): AudioTrack? = withContext(Dispatchers.IO) { trackDao.findById(id)?.toDomain() }
+    suspend fun findTrack(id: Long): AudioTrack? = withContext(Dispatchers.IO) {
+        val raw = trackDao.findById(id)?.toDomain() ?: return@withContext null
+        TagOverrideMerger.mergeBlankFieldsOnly(raw, tagOverrideDao.findByTrackId(id))
+    }
+
+    suspend fun findRawTrack(id: Long): AudioTrack? = withContext(Dispatchers.IO) {
+        trackDao.findById(id)?.toDomain()
+    }
+
+    suspend fun hasTagOverride(trackId: Long): Boolean = withContext(Dispatchers.IO) {
+        tagOverrideDao.findByTrackId(trackId)?.isEmpty == false
+    }
+
+    suspend fun saveBlankTagOverrides(
+        trackId: Long,
+        title: String? = null,
+        artist: String? = null,
+        album: String? = null,
+        albumArtist: String? = null,
+        genre: String? = null,
+        year: Int = 0,
+        trackNumber: Int = 0,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val raw = trackDao.findById(trackId)?.toDomain() ?: return@withContext false
+        val existing = tagOverrideDao.findByTrackId(trackId)
+        val merged = TagOverrideMerger.buildBlankOnlyUpdate(
+            track = raw,
+            existing = existing,
+            newTitle = title,
+            newArtist = artist,
+            newAlbum = album,
+            newAlbumArtist = albumArtist,
+            newGenre = genre,
+            newYear = year,
+            newTrackNumber = trackNumber,
+        ) ?: return@withContext false
+        tagOverrideDao.upsert(merged)
+        true
+    }
+
+    suspend fun clearTagOverrides(trackId: Long) = withContext(Dispatchers.IO) {
+        tagOverrideDao.deleteForTrack(trackId)
+    }
 
     fun hasAudioPermission(): Boolean = indexer.hasAudioPermission()
 
