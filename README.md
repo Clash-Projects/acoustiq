@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="screenshots/hero_banner.png" width="100%" alt="AcoustiQ: Lossless Audio Inspector and Player for Android" />
+<img src="assets/readme/hero_banner.png" width="100%" alt="AcoustiQ: Lossless Audio Inspector and Player for Android" />
 
 <br />
 

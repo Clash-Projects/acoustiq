@@ -2,7 +2,7 @@
 
 ## 1. UI & Engineering Constitution
 - Always read and obey `docs/ui-invariants.md` (under `mobile_app/`) before designing or editing any UI.
-- **Stack:** Native Android (**Kotlin + Jetpack Compose + Material 3 + C++/Oboe 1.11.2**) on `remaster-native` branch (keep `main` Flutter baseline untouched until parity).
+- **Stack:** Native Android (**Kotlin + Jetpack Compose + Material 3 + C++/Oboe 1.11.2**) on `main` (use feature branches for work in progress).
 - **Zero Emojis, Zero AI-Copy, Zero Redundant Icons, Zero Rival Names:** Never put emojis, marketing copy, redundant icons, or external/rival app names anywhere in app UI, code, comments, assets, or commit messages.
 - **Two Looks Only:** AGSL Liquid Glass on floating chrome only (API 33+); flat, zero-blur lists (`BackdropFilter` banned in scrollable lists) and pure solid canvas when `Liquid Glass = OFF`.
 - **Navigation:** Slim 3-tab dock (`Home · Library · Inspect`) + top-right `Settings`. `Inspect` holds `Track | Audit | Duplicates`.
@@ -28,3 +28,4 @@
   2. **Cloud CI Builds (Blacksmith):** This repo runs on Blacksmith runners (`.github/workflows/build.yml`). Prefer Blacksmith CI for building test and release APKs instead of slow local builds (use Debug builds for quick test APKs, and Release/`R8` only for `nightly` or `v*` releases).
   3. Real-device testing on **at least one real Android device (tablet + phone when possible)** — explicitly note anything not yet verified on a device.
   4. Explicit **User Review & Approval** before `git commit` & `git push`.
+- **Human Commit Messages:** Use short prefixes only (`fix:`, `feat:`, `ci:`, `docs:`, `chore:`, `test:`, `refactor:`) with no `(scope)` or `Phase X` tags. Write lowercase plain English after the colon, under ~65 characters, describing the main change in one simple phrase. Don't stuff comma-separated lists into the title—put extra details in the commit body (or split unrelated changes into separate commits).

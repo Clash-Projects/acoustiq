@@ -1,9 +1,11 @@
 #!/bin/bash
 # AcoustiQ Native Local Deploy
 # Builds Android APK locally via Gradle and installs to connected USB/wireless ADB device(s).
-# Usage: ./deploy.sh [--fast | --debug]
+# Usage: ./scripts/deploy.sh [--fast | --debug]
 
 set -euo pipefail
+
+cd "$(dirname "$0")/.."
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
