@@ -107,7 +107,12 @@ fun StorageSettingsPage(
             ) {
                 Text(
                     text = StorageUsageScanner.formatBytes(snapshot.totalAppBytes),
-                    style = AcoustiQTypography.NumericHero.copy(fontSize = 28.sp, lineHeight = 32.sp),
+                    style = AcoustiQTypography.ScreenTitle.copy(
+                        fontSize = 28.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
                     color = colors.textPrimary,
                 )
                 Text(
