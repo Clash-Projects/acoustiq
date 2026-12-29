@@ -449,8 +449,8 @@ fun NowPlayingScreen(
     // so neither Now Playing buttons nor outer popups ever recurse on their own backdrop.
     val meshBackdrop = rememberLayerBackdrop()
     val overlayBackdrop = playerBackdrop ?: rememberLayerBackdrop()
-    val artworkModel = remember(current.id, current.filePath, current.artworkUri) {
-        current.toArtworkModel()
+    val artworkModel = remember(current.id, current.filePath, current.artworkUri, currentCoverRev) {
+        current.toArtworkModel().copy(revision = currentCoverRev)
     }
     val maxCornerPx = remember(density) { with(density) { 28.dp.toPx() } }
     val currentIsDismissing by rememberUpdatedState(isDismissing)
