@@ -34,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,11 +62,17 @@ import com.clashprojects.acoustiq.network.NetworkSharePaths
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.storage.StorageUsageScanner
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQMiniPlayer
+import com.clashprojects.acoustiq.ui.chrome.LocalAppBackdrop
+import com.clashprojects.acoustiq.ui.chrome.LocalGlassMode
+import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.ActivePlayingBars
 import com.clashprojects.acoustiq.ui.components.LocalOverlayActive
 import com.clashprojects.acoustiq.ui.components.rememberOverlayProgress
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
+import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -109,6 +116,8 @@ fun NetworkBrowserSheet(
 
     val currentPath = stack.lastOrNull().orEmpty()
     val hasMiniPlayer = currentTrackPath != null
+    val glassActive = LocalGlassMode.current != GlassMode.OFF && isLiquidGlassSupported()
+    val browserBackdrop = rememberLayerBackdrop()
 
     BackHandler(enabled = overlayActive) {
         if (stack.size > 1) {
@@ -208,7 +217,11 @@ fun NetworkBrowserSheet(
             )
             .statusBarsPadding(),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (glassActive) Modifier.layerBackdrop(browserBackdrop) else Modifier),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -376,19 +389,23 @@ fun NetworkBrowserSheet(
         }
 
         if (hasMiniPlayer) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
+            CompositionLocalProvider(
+                LocalAppBackdrop provides if (glassActive) browserBackdrop else null,
             ) {
-                AcoustiQMiniPlayer(
-                    controller = controller,
-                    isCompactInline = false,
-                    onOpenNowPlaying = onOpenNowPlaying,
-                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AcoustiQMiniPlayer(
+                        controller = controller,
+                        isCompactInline = false,
+                        onOpenNowPlaying = onOpenNowPlaying,
+                    )
+                }
             }
         }
     }

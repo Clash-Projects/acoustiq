@@ -232,8 +232,8 @@ fun AcoustiQAppShell(
             LocalBottomChromeInset provides bottomInsetDp,
             LocalAppBackdrop provides when {
                 !glassActive -> null
-                showSettingsSheet -> settingsBackdrop
                 showNowPlaying && currentTrack != null -> playerBackdrop
+                showSettingsSheet -> settingsBackdrop
                 else -> backdrop
             },
             LocalGlassMode provides appearance.glassMode,
@@ -347,49 +347,6 @@ fun AcoustiQAppShell(
                             bottom = navBottomDp + BottomChromeMetrics.CHROME_GAP,
                         ),
                 )
-
-                if (showNowPlaying && currentTrack != null) {
-                    NowPlayingScreen(
-                        controller = controller,
-                        appearance = appearance,
-                        playerBackdrop = if (glassActive) playerBackdrop else null,
-                        startInCustomize = openNowPlayingInCustomize,
-                        onCustomizeEntered = { openNowPlayingInCustomize = false },
-                        onChangeLyricsFontScale = onChangeLyricsFontScale,
-                        onChangeLyricsCentered = onChangeLyricsCentered,
-                        onChangeLyricsStyle = onChangeLyricsStyle,
-                        onOpenSignalPath = { showSignalPathModal = true },
-                        onOpenAudioOutput = {
-                            onRequestBluetoothPermission()
-                            controller.refreshAudioOutputs()
-                            showAudioOutputSheet = true
-                        },
-                        onOpenQueueSheet = { showQueueSheet = true },
-                        onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
-                        onOpenCoverAndLyrics = { track -> coverAndLyricsTarget = CoverAndLyricsTarget(track) },
-                        onSearchLyricsOnline = { track ->
-                            coverAndLyricsTarget = CoverAndLyricsTarget(track, autoSearchLyrics = true)
-                        },
-                        onlineMediaEnabled = appSettings.onlineMediaEnabled,
-                        onEnableOnlineMedia = {
-                            controller.appSettings.setOnlineMediaEnabled(true)
-                            settingsToast = "Online lookup enabled"
-                        },
-                        onOpenAlbum = { track ->
-                            library.lookup.albumByTrackId[track.id]?.let { album ->
-                                showNowPlaying = false
-                                openDetail(LibraryDetailRoute.Album(album.key))
-                            }
-                        },
-                        onOpenArtist = { track ->
-                            library.lookup.artistByTrackId[track.id]?.let { artist ->
-                                showNowPlaying = false
-                                openDetail(LibraryDetailRoute.Artist(artist.key))
-                            }
-                        },
-                        onClose = { showNowPlaying = false },
-                    )
-                }
             }
 
             AnimatedOverlayPresence(visible = showSettingsSheet) {
@@ -570,6 +527,85 @@ fun AcoustiQAppShell(
 
             val overNowPlaying = showNowPlaying && currentTrack != null
 
+            // Keep NetworkBrowserSheet above Settings and NowPlayingScreen above both so
+            // opening Now Playing from the browser keeps the user's folder stack intact.
+            com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(
+                value = networkSharesList.firstOrNull { it.id == browsingNetworkShareId },
+            ) { share ->
+                NetworkBrowserSheet(
+                    share = share,
+                    controller = controller,
+                    currentTrackPath = currentTrack?.filePath,
+                    isPlaying = isPlaying,
+                    allowOnlineCovers = appSettings.onlineMediaEnabled && appSettings.autoFetchCovers,
+                    wifiOnlyCovers = appSettings.onlineWifiOnly,
+                    onPlayEntry = { entry, onProgress ->
+                        controller.playNetworkTrack(share, entry, onProgress).map { Unit }
+                    },
+                    onInspectEntry = { entry, onProgress ->
+                        controller.cacheNetworkTrackForInspect(share, entry, onProgress).map { track ->
+                            controller.inspectRepository.inspectTrack(track)
+                            browsingNetworkShareId = null
+                            showSettingsSheet = false
+                            settingsInitialPage = null
+                            openInspectTrack()
+                        }
+                    },
+                    onOpenNowPlaying = {
+                        showNowPlaying = true
+                    },
+                    onMessage = { msg -> settingsToast = msg },
+                    onDismiss = { browsingNetworkShareId = null },
+                )
+            }
+
+            if (showNowPlaying && currentTrack != null) {
+                NowPlayingScreen(
+                    controller = controller,
+                    appearance = appearance,
+                    playerBackdrop = if (glassActive) playerBackdrop else null,
+                    startInCustomize = openNowPlayingInCustomize,
+                    onCustomizeEntered = { openNowPlayingInCustomize = false },
+                    onChangeLyricsFontScale = onChangeLyricsFontScale,
+                    onChangeLyricsCentered = onChangeLyricsCentered,
+                    onChangeLyricsStyle = onChangeLyricsStyle,
+                    onOpenSignalPath = { showSignalPathModal = true },
+                    onOpenAudioOutput = {
+                        onRequestBluetoothPermission()
+                        controller.refreshAudioOutputs()
+                        showAudioOutputSheet = true
+                    },
+                    onOpenQueueSheet = { showQueueSheet = true },
+                    onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
+                    onOpenCoverAndLyrics = { track -> coverAndLyricsTarget = CoverAndLyricsTarget(track) },
+                    onSearchLyricsOnline = { track ->
+                        coverAndLyricsTarget = CoverAndLyricsTarget(track, autoSearchLyrics = true)
+                    },
+                    onlineMediaEnabled = appSettings.onlineMediaEnabled,
+                    onEnableOnlineMedia = {
+                        controller.appSettings.setOnlineMediaEnabled(true)
+                        settingsToast = "Online lookup enabled"
+                    },
+                    onOpenAlbum = { track ->
+                        library.lookup.albumByTrackId[track.id]?.let { album ->
+                            showNowPlaying = false
+                            browsingNetworkShareId = null
+                            showSettingsSheet = false
+                            openDetail(LibraryDetailRoute.Album(album.key))
+                        }
+                    },
+                    onOpenArtist = { track ->
+                        library.lookup.artistByTrackId[track.id]?.let { artist ->
+                            showNowPlaying = false
+                            browsingNetworkShareId = null
+                            showSettingsSheet = false
+                            openDetail(LibraryDetailRoute.Artist(artist.key))
+                        }
+                    },
+                    onClose = { showNowPlaying = false },
+                )
+            }
+
             ProvideOverArtPolarity(
                 overNowPlaying = overNowPlaying,
                 accentPreset = appearance.accentPreset,
@@ -697,35 +733,6 @@ fun AcoustiQAppShell(
                 accentPreset = appearance.accentPreset,
                 onPlayTracks = onPlayTracks,
             )
-            com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(
-                value = networkSharesList.firstOrNull { it.id == browsingNetworkShareId },
-            ) { share ->
-                NetworkBrowserSheet(
-                    share = share,
-                    controller = controller,
-                    currentTrackPath = currentTrack?.filePath,
-                    isPlaying = isPlaying,
-                    allowOnlineCovers = appSettings.onlineMediaEnabled && appSettings.autoFetchCovers,
-                    wifiOnlyCovers = appSettings.onlineWifiOnly,
-                    onPlayEntry = { entry, onProgress ->
-                        controller.playNetworkTrack(share, entry, onProgress).map { Unit }
-                    },
-                    onInspectEntry = { entry, onProgress ->
-                        controller.cacheNetworkTrackForInspect(share, entry, onProgress).map { track ->
-                            controller.inspectRepository.inspectTrack(track)
-                            browsingNetworkShareId = null
-                            showSettingsSheet = false
-                            settingsInitialPage = null
-                            openInspectTrack()
-                        }
-                    },
-                    onOpenNowPlaying = {
-                        showNowPlaying = true
-                    },
-                    onMessage = { msg -> settingsToast = msg },
-                    onDismiss = { browsingNetworkShareId = null },
-                )
-            }
 
             com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(value = coverAndLyricsTarget) { target ->
                 CoverAndLyricsSheet(
@@ -776,6 +783,7 @@ fun AcoustiQAppShell(
             }
 
             val bottomChromeHidden = showSettingsSheet ||
+                browsingNetworkShareId != null ||
                 (showNowPlaying && currentTrack != null) ||
                 selectedDuplicateGroupKey != null ||
                 auditSpectrogramRecord != null
