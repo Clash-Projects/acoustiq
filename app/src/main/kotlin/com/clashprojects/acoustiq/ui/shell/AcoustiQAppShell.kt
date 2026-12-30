@@ -682,7 +682,7 @@ fun AcoustiQAppShell(
                         signalPath = signalPath,
                         isPlaying = snapshot.isPlaying,
                         xRayMetrics = xRayMetrics,
-                        onInspectTrack = if (showSettingsSheet) null else {
+                        onInspectTrack = if (showSettingsSheet && !showNowPlaying) null else {
                             {
                                 currentTrack?.let { controller.inspectRepository.inspectTrack(it) }
                                 showSignalPathModal = false

@@ -184,6 +184,9 @@ internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
 
     fun openDetail(route: LibraryDetailRoute) {
         if (detailStack.lastOrNull() == route) return
+        browsingNetworkShareId = null
+        showSettingsSheet = false
+        settingsInitialPage = null
         detailStack = detailStack + route
         dockScrollState.expand()
     }
@@ -225,6 +228,9 @@ internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
 
     fun openInspectTrack() {
         showNowPlaying = false
+        browsingNetworkShareId = null
+        showSettingsSheet = false
+        settingsInitialPage = null
         inspectSubTab = InspectSubTab.TRACK
         selectTab(AcoustiQTab.INSPECT)
     }
