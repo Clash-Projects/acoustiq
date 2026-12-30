@@ -101,9 +101,9 @@ class ArtistOnlineParsersTest {
         val json = """
             {
               "type": "standard",
-              "title": "KR\$NA",
+              "title": "KR${'$'}NA",
               "description": "Indian rapper",
-              "extract": "Krishna Kaul, known professionally as KR\$NA, is an Indian rapper and songwriter. He is one of the earliest rappers to emerge in the Indian hip hop scene. He has released multiple acclaimed albums over the last decade."
+              "extract": "Krishna Kaul, known professionally as KR${'$'}NA, is an Indian rapper and songwriter. He is one of the earliest rappers to emerge in the Indian hip hop scene. He has released multiple acclaimed albums over the last decade."
             }
         """.trimIndent()
 
