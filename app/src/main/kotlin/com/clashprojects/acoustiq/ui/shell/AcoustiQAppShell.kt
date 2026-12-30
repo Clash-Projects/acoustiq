@@ -266,6 +266,8 @@ fun AcoustiQAppShell(
                             onOpenInspectSystemFiles = onOpenInspectSystemFiles,
                             onImportM3u = { m3uPickerLauncher.launch(M3U_MIME_TYPES) },
                             onPlayTracks = onPlayTracks,
+                            networkShares = networkSharesList,
+                            onOpenNetworkShare = { share -> browsingNetworkShareId = share.id },
                         ),
                     )
                 }
@@ -700,14 +702,13 @@ fun AcoustiQAppShell(
             ) { share ->
                 NetworkBrowserSheet(
                     share = share,
-                    manager = controller.networkShares,
+                    controller = controller,
+                    currentTrackPath = currentTrack?.filePath,
+                    isPlaying = isPlaying,
+                    allowOnlineCovers = appSettings.onlineMediaEnabled && appSettings.autoFetchCovers,
+                    wifiOnlyCovers = appSettings.onlineWifiOnly,
                     onPlayEntry = { entry, onProgress ->
-                        controller.playNetworkTrack(share, entry, onProgress).map {
-                            browsingNetworkShareId = null
-                            showSettingsSheet = false
-                            settingsInitialPage = null
-                            showNowPlaying = true
-                        }
+                        controller.playNetworkTrack(share, entry, onProgress).map { Unit }
                     },
                     onInspectEntry = { entry, onProgress ->
                         controller.cacheNetworkTrackForInspect(share, entry, onProgress).map { track ->
@@ -717,6 +718,9 @@ fun AcoustiQAppShell(
                             settingsInitialPage = null
                             openInspectTrack()
                         }
+                    },
+                    onOpenNowPlaying = {
+                        showNowPlaying = true
                     },
                     onMessage = { msg -> settingsToast = msg },
                     onDismiss = { browsingNetworkShareId = null },

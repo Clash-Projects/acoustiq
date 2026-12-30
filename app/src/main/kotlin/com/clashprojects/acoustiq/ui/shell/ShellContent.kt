@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
@@ -60,6 +61,8 @@ internal class ShellActions(
     val onOpenInspectSystemFiles: () -> Unit,
     val onImportM3u: () -> Unit,
     val onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
+    val networkShares: List<NetworkShareConfig> = emptyList(),
+    val onOpenNetworkShare: (NetworkShareConfig) -> Unit = {},
 )
 
 /** The current tab, search, or detail page. Deeper pages slide in from the right, going back reverses it. */
@@ -249,6 +252,8 @@ private fun ShellState.LibraryPage(
                 folders = library.folders,
                 listState = listState,
                 padding = padding,
+                networkShares = actions.networkShares,
+                onOpenNetworkShare = actions.onOpenNetworkShare,
                 onBrowse = { showDirectoryPicker = true },
                 onOpenSystemFiles = actions.onOpenSystemFiles,
                 onRescan = actions.onScanOrGrantAudio,

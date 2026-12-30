@@ -13,6 +13,7 @@ class NetworkShareManager(context: Context) {
     private val appContext = context.applicationContext
     val store = NetworkShareStore(appContext)
     val cache = NetworkTrackCache.fromCacheDir(appContext.cacheDir)
+    val coverLoader = NetworkCoverLoader(appContext, this)
     val shares: StateFlow<List<NetworkShareConfig>> = store.shares
 
     private val webDavProvider = WebDavProvider()
@@ -40,5 +41,6 @@ class NetworkShareManager(context: Context) {
         return providerFor(config.type).downloadToCache(config, password, entry, cache, protectPath, onProgress)
     }
 
-    fun clearCache(protectPath: String? = null): Long = cache.clearAll(protectPath)
+    fun clearCache(protectPath: String? = null): Long =
+        cache.clearAll(protectPath) + coverLoader.clearCache()
 }

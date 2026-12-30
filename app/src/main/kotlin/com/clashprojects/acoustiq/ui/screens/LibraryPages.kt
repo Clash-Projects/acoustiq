@@ -58,6 +58,7 @@ import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.library.SmartCollection
+import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
 import com.clashprojects.acoustiq.ui.components.CollectionArtTile
 import com.clashprojects.acoustiq.ui.components.CoverTile
@@ -365,6 +366,8 @@ fun FoldersPage(
     folders: List<AudioFolder>,
     listState: LazyListState,
     padding: PaddingValues,
+    networkShares: List<NetworkShareConfig> = emptyList(),
+    onOpenNetworkShare: (NetworkShareConfig) -> Unit = {},
     onBrowse: () -> Unit,
     onOpenSystemFiles: () -> Unit,
     onRescan: () -> Unit,
@@ -377,6 +380,16 @@ fun FoldersPage(
                 PillButton("System Files", onOpenSystemFiles, icon = Icons.Rounded.FileOpen)
                 PillButton("Rescan", onRescan, icon = Icons.Rounded.Refresh)
             }
+        }
+        itemsIndexed(networkShares, key = { _, share -> "net_${share.id}" }) { idx, share ->
+            LibraryEntryRow(
+                title = share.name,
+                subtitle = "${share.type.label} · ${share.endpoint.removePrefix("https://").removePrefix("http://")}",
+                model = null,
+                fallbackIcon = Icons.Rounded.FolderOpen,
+                onClick = { onOpenNetworkShare(share) },
+                showDivider = idx < networkShares.lastIndex || folders.isNotEmpty(),
+            )
         }
         itemsIndexed(folders, key = { _, f -> f.path }) { idx, folder ->
             FolderRow(folder = folder, onClick = { onOpenFolder(folder) }, showDivider = idx < folders.lastIndex)

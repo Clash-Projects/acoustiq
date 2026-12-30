@@ -84,10 +84,11 @@ class WebDavProvider(
                 WebDavXmlParser.parseMultistatusOrThrow(xml, targetUrl)
             }
 
+            val folderCover = entries.firstOrNull { !it.isFolder && NetworkSharePaths.isFolderCoverName(it.displayName) }
             val visible = entries
                 .filter { it.isFolder || it.isAudio }
                 .sortedWith(compareBy<NetworkEntry>({ !it.isFolder }, { it.displayName.lowercase(Locale.ROOT) }))
-            NetworkListing(currentPath = targetUrl, entries = visible)
+            NetworkListing(currentPath = targetUrl, entries = visible, folderCover = folderCover)
         }
     }
 
@@ -167,6 +168,46 @@ class WebDavProvider(
         }
     }
 
+    override suspend fun readByteRange(
+        config: NetworkShareConfig,
+        password: String,
+        entry: NetworkEntry,
+        offset: Long,
+        length: Int,
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (length <= 0 || offset < 0L) return@runCatching ByteArray(0)
+            validateUrl(entry.path)
+            val auth = NetworkShareAuth.basicAuthHeader(config.username, password)
+            val end = offset + length - 1L
+            executeWithSafeRedirects(
+                initialUrl = entry.path,
+                originHost = config.endpoint.toHttpUrlOrNull()?.host ?: entry.path.toHttpUrlOrNull()?.host,
+                authHeader = auth,
+                method = "GET",
+                extraHeaders = mapOf("Range" to "bytes=$offset-$end"),
+            ).use { response ->
+                if (response.code != 206 && response.code != 200) {
+                    throw IOException(friendlyHttpError(response.code))
+                }
+                if (response.code == 200 && offset > 0L) return@runCatching ByteArray(0)
+                val body = response.body ?: return@runCatching ByteArray(0)
+                val out = ByteArrayOutputStream(length.coerceAtMost(64 * 1024))
+                val buf = ByteArray(16 * 1024)
+                var remaining = length
+                body.byteStream().use { input ->
+                    while (remaining > 0) {
+                        val read = input.read(buf, 0, minOf(buf.size, remaining))
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                        remaining -= read
+                    }
+                }
+                out.toByteArray()
+            }
+        }
+    }
+
     private fun executeWithSafeRedirects(
         initialUrl: String,
         originHost: String?,
@@ -174,6 +215,7 @@ class WebDavProvider(
         method: String,
         depth: String? = null,
         body: okhttp3.RequestBody? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): Response {
         var currentUrl = initialUrl.toHttpUrlOrNull() ?: throw IOException("Enter a valid http:// or https:// URL")
         var keepAuth = NetworkShareAuth.shouldAuthorize(originHost, currentUrl.host, authHeader)
@@ -181,6 +223,7 @@ class WebDavProvider(
             NetworkCleartextPolicy.checkUrl(currentUrl.toString())?.let { throw IOException(it) }
             val builder = Request.Builder().url(currentUrl)
             if (depth != null) builder.header("Depth", depth)
+            extraHeaders.forEach { (k, v) -> builder.header(k, v) }
             if (keepAuth && authHeader != null && NetworkShareAuth.shouldAuthorize(originHost, currentUrl.host, authHeader)) {
                 builder.header("Authorization", authHeader)
             }

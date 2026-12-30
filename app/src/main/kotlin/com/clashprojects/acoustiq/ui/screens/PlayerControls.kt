@@ -756,7 +756,10 @@ internal fun BalancedPlayerFooter(
 internal fun resolvePlayerQualityBadge(
     track: AudioTrack,
     isUpscaledSuspect: Boolean,
+    sourceOriginLabel: String? = null,
 ): PlayerQualityBadge {
+    val originTag = com.clashprojects.acoustiq.network.NetworkSharePaths.shortOriginTag(sourceOriginLabel)
+    fun withOrigin(base: String): String = if (originTag != null) "$originTag · $base" else base
     val rateStr = if (track.sampleRate > 0) {
         val khz = track.sampleRate / 1000.0
         if (khz % 1.0 == 0.0) "${khz.toInt()}" else String.format(Locale.US, "%.1f", khz)
@@ -772,16 +775,16 @@ internal fun resolvePlayerQualityBadge(
     return when {
         track.format.isLossless && isUpscaledSuspect -> PlayerQualityBadge(
             glyph = AcoustiQIcons.QualityStandard,
-            label = "${track.format.label} · Upscaled",
+            label = withOrigin("${track.format.label} · Upscaled"),
             warningTint = true,
         )
         track.format.isLossless && (track.sampleRate > 48_000 || track.bitDepth > 16) -> PlayerQualityBadge(
             glyph = AcoustiQIcons.QualityHiRes,
-            label = "Hi-Res Lossless · $specStr",
+            label = withOrigin("Hi-Res Lossless · $specStr"),
         )
         track.format.isLossless -> PlayerQualityBadge(
             glyph = AcoustiQIcons.QualityLossless,
-            label = "Lossless · $specStr",
+            label = withOrigin("Lossless · $specStr"),
         )
         else -> {
             val lossySpec = if (track.bitrateKbps > 0) {
@@ -794,7 +797,7 @@ internal fun resolvePlayerQualityBadge(
             val label = if (lossySpec.isNotEmpty()) "${track.format.label} · $lossySpec" else track.format.label
             PlayerQualityBadge(
                 glyph = AcoustiQIcons.QualityStandard,
-                label = label,
+                label = withOrigin(label),
             )
         }
     }

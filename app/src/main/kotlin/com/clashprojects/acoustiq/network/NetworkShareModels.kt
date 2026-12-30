@@ -39,10 +39,16 @@ data class NetworkEntry(
 data class NetworkListing(
     val currentPath: String,
     val entries: List<NetworkEntry>,
+    val folderCover: NetworkEntry? = null,
 )
 
 object NetworkSharePaths {
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
+    private val FOLDER_COVER_NAMES = setOf(
+        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+        "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
+        "front.jpg", "front.jpeg", "front.png", "front.webp",
+    )
 
     fun isSupportedAudio(nameOrPath: String): Boolean {
         val ext = extensionOf(nameOrPath)
@@ -52,6 +58,26 @@ object NetworkSharePaths {
     fun isImageFile(nameOrPath: String): Boolean {
         val ext = extensionOf(nameOrPath)
         return ext.isNotEmpty() && ext in IMAGE_EXTENSIONS
+    }
+
+    fun isFolderCoverName(name: String): Boolean =
+        name.trim().lowercase(Locale.ROOT) in FOLDER_COVER_NAMES
+
+    /** Strips only a known audio extension so track titles stay readable in lists. */
+    fun displayTitleWithoutExtension(name: String): String {
+        val ext = extensionOf(name)
+        return if (ext.isNotEmpty() && ext in AudioFormat.SUPPORTED_EXTENSIONS) {
+            name.substringBeforeLast('.').ifBlank { name }
+        } else {
+            name
+        }
+    }
+
+    /** Turns "Network (WebDAV)" into a short badge tag like "WebDAV". */
+    fun shortOriginTag(originLabel: String?): String? {
+        val clean = originLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val inside = clean.substringAfter('(', "").substringBefore(')', "").trim()
+        return inside.ifBlank { clean }
     }
 
     fun extensionOf(nameOrPath: String): String {

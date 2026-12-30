@@ -33,7 +33,16 @@ interface NetworkShareProvider {
         maxBytes: Long = DEFAULT_SMALL_READ_CAP_BYTES,
     ): Result<ByteArray>
 
+    suspend fun readByteRange(
+        config: NetworkShareConfig,
+        password: String,
+        entry: NetworkEntry,
+        offset: Long = 0L,
+        length: Int = DEFAULT_COVER_RANGE_BYTES,
+    ): Result<ByteArray> = Result.success(ByteArray(0))
+
     companion object {
         const val DEFAULT_SMALL_READ_CAP_BYTES: Long = 16L * 1024L * 1024L
+        const val DEFAULT_COVER_RANGE_BYTES: Int = 1024 * 1024
     }
 }

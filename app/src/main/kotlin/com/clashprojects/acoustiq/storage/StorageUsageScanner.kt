@@ -46,7 +46,8 @@ object StorageUsageScanner {
         val fetched = directoryBytes(MediaOverrideStore.onlineRoot(appContext))
         val cache = directoryBytes(File(appContext.cacheDir, "track_artwork_cache_v2")) +
             directoryBytes(File(appContext.cacheDir, "browser_covers"))
-        val networkCache = directoryBytes(File(appContext.cacheDir, "network_cache"))
+        val networkCache = directoryBytes(File(appContext.cacheDir, "network_cache")) +
+            directoryBytes(File(appContext.cacheDir, "network_cover_cache"))
         val customTrack = directoryBytes(MediaOverrideStore.customRoot(appContext))
         val legacyCrops = directoryBytes(MediaOverrideStore.legacyCropsDir(appContext))
         val updates = directoryBytes(File(appContext.cacheDir, "updates"))

@@ -20,6 +20,7 @@ import com.clashprojects.acoustiq.library.LibraryWatcher
 import com.clashprojects.acoustiq.network.NetworkEntry
 import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.network.NetworkShareManager
+import com.clashprojects.acoustiq.network.NetworkSharePaths
 import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -330,7 +331,7 @@ class PlaybackController private constructor(context: Context) {
                     id = syntheticId,
                     filePath = cachedFile.absolutePath,
                     uri = fileUri.toString(),
-                    title = base.title.ifBlank { entry.displayName.substringBeforeLast('.') },
+                    title = base.title.ifBlank { NetworkSharePaths.displayTitleWithoutExtension(entry.displayName) },
                 )
             }
         }

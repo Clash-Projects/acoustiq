@@ -364,8 +364,16 @@ fun NowPlayingScreen(
             else -> activeOutput.label
         }
     }
-    val qualityBadge = remember(current.id, current.format, current.sampleRate, current.bitDepth, current.bitrateKbps, signalPath.isUpscaledSuspect) {
-        resolvePlayerQualityBadge(current, signalPath.isUpscaledSuspect)
+    val qualityBadge = remember(
+        current.id,
+        current.format,
+        current.sampleRate,
+        current.bitDepth,
+        current.bitrateKbps,
+        signalPath.isUpscaledSuspect,
+        signalPath.sourceOriginLabel,
+    ) {
+        resolvePlayerQualityBadge(current, signalPath.isUpscaledSuspect, signalPath.sourceOriginLabel)
     }
 
     // Continuous spring morph values so artwork + controls glide smoothly with zero teleportation

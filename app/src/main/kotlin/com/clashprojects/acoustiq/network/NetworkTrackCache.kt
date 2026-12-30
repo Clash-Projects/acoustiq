@@ -23,6 +23,11 @@ class NetworkTrackCache(
         return File(rootDir, fileName)
     }
 
+    fun isCached(shareId: String, remotePath: String, fileNameHint: String = remotePath): Boolean {
+        val file = cacheFileFor(shareId, remotePath, fileNameHint)
+        return file.isFile && file.length() > 0L
+    }
+
     fun getCachedIfReady(shareId: String, remotePath: String, fileNameHint: String = remotePath): File? {
         val file = cacheFileFor(shareId, remotePath, fileNameHint)
         if (!file.isFile || file.length() <= 0L) return null
