@@ -251,6 +251,18 @@ class QueueManager(
         }
     }
 
+    /** Swaps a temporary network entry in place for its real indexed library track without interrupting playback. */
+    fun replaceTrack(oldId: Long, replacement: AudioTrack) {
+        synchronized(lock) {
+            val current = _state.value
+            if (current.items.none { it.id == oldId }) return
+            val updated = current.items.map { item ->
+                if (item.id == oldId) replacement else item
+            }
+            _state.value = current.copy(items = updated)
+        }
+    }
+
     private fun buildShuffleOrder(size: Int, anchorIndex: Int): List<Int> {
         if (size <= 0) return emptyList()
         val safeAnchor = anchorIndex.coerceIn(0, size - 1)

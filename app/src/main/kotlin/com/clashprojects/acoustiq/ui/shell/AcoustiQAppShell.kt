@@ -545,7 +545,7 @@ fun AcoustiQAppShell(
                         controller.playNetworkTrack(share, entry, onProgress).map { }
                     },
                     onSaveEntry = { entry, onProgress ->
-                        controller.saveNetworkTrackOffline(share, entry, onProgress).map { res ->
+                        controller.saveNetworkTrackOffline(share, entry, onProgress = onProgress).map { res ->
                             settingsToast = when (res) {
                                 is com.clashprojects.acoustiq.network.OfflineSaver.SaveResult.Saved ->
                                     "Saved to ${res.location}"

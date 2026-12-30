@@ -3,6 +3,12 @@ package com.clashprojects.acoustiq.ui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -30,9 +38,11 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -85,9 +95,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+private data class BatchSaveProgress(
+    val done: Int,
+    val total: Int,
+    val currentFileFraction: Float,
+)
+
 /**
  * Shared flat, zero-blur folder browser for local network shares.
- * Step 1 drives it with WebDAV; Step 2 (SMB2/3) reuses the exact same view.
+ * Supports WebDAV and SMB2/3 with smooth page glides, batch Save all, and frosted Mini-Player.
  */
 @Composable
 fun NetworkBrowserSheet(
@@ -121,6 +137,8 @@ fun NetworkBrowserSheet(
     var activeDownloadPath by remember(share.id) { mutableStateOf<String?>(null) }
     var downloadLabel by remember(share.id) { mutableStateOf("") }
     var downloadJob by remember(share.id) { mutableStateOf<Job?>(null) }
+    var batchProgress by remember(share.id) { mutableStateOf<BatchSaveProgress?>(null) }
+    var batchJob by remember(share.id) { mutableStateOf<Job?>(null) }
     var refreshTick by remember(share.id) { mutableIntStateOf(0) }
     var cacheTick by remember(share.id) { mutableIntStateOf(0) }
     var savedNames by remember(share.id) { mutableStateOf<Set<String>>(emptySet()) }
@@ -132,14 +150,34 @@ fun NetworkBrowserSheet(
     val currentPath = stack.lastOrNull().orEmpty()
     val currentListing = folderListings[currentPath]
     val entries = currentListing?.entries.orEmpty()
+    val unsavedAudio = remember(entries, savedNames) {
+        entries.filter {
+            !it.isFolder && OfflineSaver.sanitizeFileName(it.displayName).lowercase(Locale.ROOT) !in savedNames
+        }
+    }
     val hasMiniPlayer = currentTrackPath != null
     val glassActive = LocalGlassMode.current != GlassMode.OFF && isLiquidGlassSupported() && browserBackdrop != null
+
+    val refreshRotation = if (loading) {
+        rememberInfiniteTransition(label = "netRefreshSpin").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "refreshDeg",
+        )
+    } else {
+        null
+    }
 
     BackHandler(enabled = overlayActive) {
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
         } else {
             downloadJob?.cancel()
+            batchJob?.cancel()
             onDismiss()
         }
     }
@@ -171,10 +209,19 @@ fun NetworkBrowserSheet(
         downloadLabel = ""
     }
 
+    fun cancelBatchSave() {
+        batchJob?.cancel()
+        batchJob = null
+        batchProgress = null
+        activeDownloadPath = null
+        downloadLabel = ""
+    }
+
     fun startFetch(
         entry: NetworkEntry,
         action: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
     ) {
+        if (batchJob != null) return
         if (activeDownloadPath == entry.path) {
             cancelActiveDownload()
             return
@@ -205,6 +252,48 @@ fun NetworkBrowserSheet(
                     activeDownloadPath = null
                     downloadLabel = ""
                     downloadJob = null
+                }
+            }
+        }
+    }
+
+    fun startBatchSave(targets: List<NetworkEntry>) {
+        if (targets.isEmpty() || batchJob != null) return
+        cancelActiveDownload()
+        batchProgress = BatchSaveProgress(done = 0, total = targets.size, currentFileFraction = 0f)
+        batchJob = scope.launch {
+            var savedCount = 0
+            try {
+                targets.forEachIndexed { idx, entry ->
+                    activeDownloadPath = entry.path
+                    downloadLabel = "0%"
+                    batchProgress = BatchSaveProgress(done = idx, total = targets.size, currentFileFraction = 0f)
+                    val result = controller.saveNetworkTrackOffline(
+                        config = share,
+                        entry = entry,
+                        rescanAfter = false,
+                    ) { read, total ->
+                        val frac = if (total > 0L) (read.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                        downloadLabel = if (total > 0L) "${(frac * 100f).toInt()}%" else StorageUsageScanner.formatBytes(read)
+                        batchProgress = BatchSaveProgress(done = idx, total = targets.size, currentFileFraction = frac)
+                    }
+                    result.onSuccess { res ->
+                        if (res is OfflineSaver.SaveResult.Saved) savedCount++
+                        val key = OfflineSaver.sanitizeFileName(entry.displayName).lowercase(Locale.ROOT)
+                        savedNames = savedNames + key
+                    }
+                }
+            } catch (_: CancellationException) {
+                // Keep all songs saved so far; rescan runs in finally.
+            } finally {
+                activeDownloadPath = null
+                downloadLabel = ""
+                batchProgress = null
+                batchJob = null
+                if (savedCount > 0) {
+                    controller.libraryRepository.scanNow()
+                    cacheTick++
+                    onMessage("Saved $savedCount ${if (savedCount == 1) "track" else "tracks"} to Music/${OfflineSaver.SUBFOLDER_NAME}")
                 }
             }
         }
@@ -251,189 +340,213 @@ fun NetworkBrowserSheet(
                     .fillMaxSize()
                     .statusBarsPadding(),
             ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
-                        .clickable {
-                            if (stack.size > 1) {
-                                stack.removeAt(stack.lastIndex)
-                            } else {
-                                downloadJob?.cancel()
-                                onDismiss()
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Text(
-                        text = share.name,
-                        style = AcoustiQTypography.ScreenTitle.copy(fontSize = 21.sp, lineHeight = 25.sp),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitleText,
-                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
-                        .clickable(enabled = !loading) { refreshTick++ },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-
-            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-
-            AnimatedContent(
-                targetState = stack.size to currentPath,
-                transitionSpec = { acoustiQPageTransition(forward = targetState.first >= initialState.first) },
-                label = "networkFolderPage",
-            ) { (_, pagePath) ->
-                val pageListing = folderListings[pagePath]
-                val pageEntries = pageListing?.entries.orEmpty()
-                val pageCover = pageListing?.folderCover
-                val showPageLoading = loading && pageListing == null
-                when {
-                    showPageLoading -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                strokeWidth = 2.5.dp,
-                                color = colors.accent,
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
+                            .clickable {
+                                if (stack.size > 1) {
+                                    stack.removeAt(stack.lastIndex)
+                                } else {
+                                    downloadJob?.cancel()
+                                    batchJob?.cancel()
+                                    onDismiss()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-
-                    errorText != null && pageListing == null -> {
-                        Column(
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = share.name,
+                            style = AcoustiQTypography.ScreenTitle.copy(fontSize = 21.sp, lineHeight = 25.sp),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = subtitleText,
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
+                            .clickable(enabled = !loading && batchJob == null) { refreshTick++ },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            tint = colors.textPrimary,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = errorText.orEmpty(),
-                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
-                                color = colors.textSecondary,
-                            )
-                            Text(
-                                text = "Retry",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accent,
-                                modifier = Modifier
-                                    .padding(top = 14.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { refreshTick++ }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            )
-                        }
+                                .size(19.dp)
+                                .graphicsLayer {
+                                    rotationZ = refreshRotation?.value ?: 0f
+                                },
+                        )
                     }
+                }
 
-                    pageEntries.isEmpty() -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "No folders or audio files here",
-                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
-                                color = colors.textSecondary,
-                            )
-                        }
-                    }
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
 
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = if (hasMiniPlayer) 96.dp else 28.dp),
-                        ) {
-                            itemsIndexed(pageEntries, key = { _, item -> item.path }) { idx, entry ->
-                                if (idx > 0) {
-                                    HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        color = colors.hairline,
-                                        modifier = Modifier.padding(start = 70.dp),
-                                    )
-                                }
-                                val cachedFile = remember(share.id, entry.path, cacheTick) {
-                                    if (entry.isFolder) null
-                                    else manager.cache.cacheFileFor(share.id, entry.path, entry.displayName)
-                                }
-                                val isCached = cachedFile != null && manager.cache.isCached(share.id, entry.path, entry.displayName)
-                                val isCurrent = cachedFile != null && currentTrackPath == cachedFile.absolutePath
-                                val isSaved = !entry.isFolder && OfflineSaver.sanitizeFileName(entry.displayName)
-                                    .lowercase(Locale.ROOT) in savedNames
-                                NetworkEntryRow(
-                                    share = share,
-                                    entry = entry,
-                                    folderCover = pageCover,
-                                    manager = manager,
-                                    allowOnlineCovers = allowOnlineCovers,
-                                    wifiOnlyCovers = wifiOnlyCovers,
-                                    isCached = isCached,
-                                    isSaved = isSaved,
-                                    isCurrent = isCurrent,
-                                    isPlaying = isCurrent && isPlaying,
-                                    isDownloading = activeDownloadPath == entry.path,
-                                    downloadLabel = if (activeDownloadPath == entry.path) downloadLabel else "",
-                                    onClick = {
-                                        if (entry.isFolder) {
-                                            stack.add(entry.path)
-                                        } else {
-                                            startFetch(entry, onPlayEntry)
-                                        }
-                                    },
-                                    onSave = if (!entry.isFolder) {
-                                        { startFetch(entry, onSaveEntry) }
-                                    } else {
-                                        null
-                                    },
-                                    onCancel = { cancelActiveDownload() },
-                                    onInspect = if (!entry.isFolder) {
-                                        { startFetch(entry, onInspectEntry) }
-                                    } else {
-                                        null
-                                    },
+                val activeBatch = batchProgress
+                if (activeBatch != null || (!loading && unsavedAudio.isNotEmpty())) {
+                    BatchSaveStrip(
+                        unsavedCount = unsavedAudio.size,
+                        progress = activeBatch,
+                        onSaveAll = { startBatchSave(unsavedAudio) },
+                        onCancel = { cancelBatchSave() },
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                }
+
+                AnimatedContent(
+                    targetState = stack.size to currentPath,
+                    transitionSpec = { acoustiQPageTransition(forward = targetState.first >= initialState.first) },
+                    label = "networkFolderPage",
+                ) { (_, pagePath) ->
+                    val pageListing = folderListings[pagePath]
+                    val pageEntries = pageListing?.entries.orEmpty()
+                    val pageCover = pageListing?.folderCover
+                    val showPageLoading = loading && pageListing == null
+                    when {
+                        showPageLoading -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = colors.accent,
                                 )
                             }
                         }
+
+                        errorText != null && pageListing == null -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = errorText.orEmpty(),
+                                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
+                                    color = colors.textSecondary,
+                                )
+                                Text(
+                                    text = "Retry",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accent,
+                                    modifier = Modifier
+                                        .padding(top = 14.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { refreshTick++ }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+
+                        pageEntries.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "No folders or audio files here",
+                                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
+                                    color = colors.textSecondary,
+                                )
+                            }
+                        }
+
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = if (hasMiniPlayer) 96.dp else 28.dp),
+                            ) {
+                                itemsIndexed(pageEntries, key = { _, item -> item.path }) { idx, entry ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = colors.hairline,
+                                            modifier = Modifier.padding(start = 70.dp),
+                                        )
+                                    }
+                                    val cachedFile = remember(share.id, entry.path, cacheTick) {
+                                        if (entry.isFolder) null
+                                        else manager.cache.cacheFileFor(share.id, entry.path, entry.displayName)
+                                    }
+                                    val safeFileName = remember(entry.displayName) {
+                                        OfflineSaver.sanitizeFileName(entry.displayName).lowercase(Locale.ROOT)
+                                    }
+                                    val isSaved = !entry.isFolder && safeFileName in savedNames
+                                    val isCached = cachedFile != null && manager.cache.isCached(share.id, entry.path, entry.displayName)
+                                    val playingSavedMatch = !entry.isFolder && currentTrackPath != null &&
+                                        currentTrackPath.replace('\\', '/').lowercase(Locale.ROOT)
+                                            .endsWith("/${OfflineSaver.SUBFOLDER_NAME.lowercase(Locale.ROOT)}/$safeFileName")
+                                    val isCurrent = playingSavedMatch ||
+                                        (cachedFile != null && currentTrackPath == cachedFile.absolutePath)
+                                    NetworkEntryRow(
+                                        share = share,
+                                        entry = entry,
+                                        folderCover = pageCover,
+                                        manager = manager,
+                                        allowOnlineCovers = allowOnlineCovers,
+                                        wifiOnlyCovers = wifiOnlyCovers,
+                                        isCached = isCached,
+                                        isSaved = isSaved,
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && isPlaying,
+                                        isDownloading = activeDownloadPath == entry.path,
+                                        downloadLabel = if (activeDownloadPath == entry.path) downloadLabel else "",
+                                        onClick = {
+                                            if (entry.isFolder) {
+                                                stack.add(entry.path)
+                                            } else {
+                                                startFetch(entry, onPlayEntry)
+                                            }
+                                        },
+                                        onSave = if (!entry.isFolder) {
+                                            { startFetch(entry, onSaveEntry) }
+                                        } else {
+                                            null
+                                        },
+                                        onCancel = {
+                                            if (batchJob != null) cancelBatchSave() else cancelActiveDownload()
+                                        },
+                                        onInspect = if (!entry.isFolder) {
+                                            { startFetch(entry, onInspectEntry) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
         }
 
         if (hasMiniPlayer) {
@@ -460,6 +573,79 @@ fun NetworkBrowserSheet(
 }
 
 @Composable
+private fun BatchSaveStrip(
+    unsavedCount: Int,
+    progress: BatchSaveProgress?,
+    onSaveAll: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val label = if (progress != null) {
+                val pct = (((progress.done + progress.currentFileFraction) / progress.total.coerceAtLeast(1)) * 100f)
+                    .toInt().coerceIn(0, 100)
+                "Saving ${progress.done + 1} of ${progress.total} · $pct%"
+            } else {
+                "$unsavedCount unsaved ${if (unsavedCount == 1) "track" else "tracks"}"
+            }
+            Text(
+                text = label,
+                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (progress != null) colors.fakeCoral.copy(alpha = if (colors.isDark) 0.16f else 0.11f)
+                        else colors.textPrimary.copy(alpha = if (colors.isDark) 0.09f else 0.06f),
+                    )
+                    .clickable(onClick = if (progress != null) onCancel else onSaveAll)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = if (progress != null) "Cancel" else "Save all",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (progress != null) colors.fakeCoral else colors.textPrimary,
+                )
+            }
+        }
+        if (progress != null) {
+            val overall = ((progress.done + progress.currentFileFraction) / progress.total.coerceAtLeast(1))
+                .coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.08f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(overall)
+                        .fillMaxHeight()
+                        .background(colors.accent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NetworkEntryRow(
     share: NetworkShareConfig,
     entry: NetworkEntry,
@@ -479,6 +665,8 @@ private fun NetworkEntryRow(
     onInspect: (() -> Unit)?,
 ) {
     val colors = LocalAcoustiQColors.current
+    var menuOpen by remember(entry.path) { mutableStateOf(false) }
+
     val displayTitle = remember(entry.displayName, entry.isFolder) {
         if (entry.isFolder) entry.displayName else NetworkSharePaths.displayTitleWithoutExtension(entry.displayName)
     }
@@ -514,7 +702,7 @@ private fun NetworkEntryRow(
         else -> "Audio file"
     }
 
-    // Flat zero-blur row with uniform height and max 4 visual elements.
+    // Flat zero-blur row with uniform height and calm Option A trailing controls.
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -595,7 +783,7 @@ private fun NetworkEntryRow(
             )
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(32.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onCancel),
                 contentAlignment = Alignment.Center,
@@ -630,20 +818,56 @@ private fun NetworkEntryRow(
                     )
                 }
             }
-            if (onInspect != null) {
+            Box {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onInspect),
+                        .clickable { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "Inspect",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(17.dp),
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Track options",
+                        tint = colors.textSecondary.copy(alpha = 0.78f),
+                        modifier = Modifier.size(18.dp),
                     )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    containerColor = colors.surface,
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isSaved) "Play saved copy" else "Play",
+                                color = colors.textPrimary,
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onClick()
+                        },
+                    )
+                    if (!isSaved && onSave != null) {
+                        DropdownMenuItem(
+                            text = { Text("Save to device", color = colors.textPrimary) },
+                            onClick = {
+                                menuOpen = false
+                                onSave()
+                            },
+                        )
+                    }
+                    if (onInspect != null) {
+                        DropdownMenuItem(
+                            text = { Text("Inspect track", color = colors.textPrimary) },
+                            onClick = {
+                                menuOpen = false
+                                onInspect()
+                            },
+                        )
+                    }
                 }
             }
         }

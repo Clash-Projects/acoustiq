@@ -296,21 +296,28 @@ class PlaybackController private constructor(context: Context) {
         }
     }
 
-    /** Downloads a network track into the bounded local cache and plays it through the native engine. */
+    /** Downloads a network track (or plays the saved library copy if already in Music/AcoustiQ). */
     suspend fun playNetworkTrack(
         config: NetworkShareConfig,
         entry: NetworkEntry,
         onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
-    ): Result<AudioTrack> = fetchNetworkTrack(config, entry, onProgress).onSuccess { track ->
-        networkOriginByTrackId[track.id] = config.type.signalOriginLabel
-        networkDisplayNameByTrackId[track.id] = entry.displayName
-        playAll(listOf(track))
+    ): Result<AudioTrack> {
+        findSavedLibraryTrack(entry.displayName)?.let { saved ->
+            playAll(listOf(saved))
+            return Result.success(saved)
+        }
+        return fetchNetworkTrack(config, entry, onProgress).onSuccess { track ->
+            networkOriginByTrackId[track.id] = config.type.signalOriginLabel
+            networkDisplayNameByTrackId[track.id] = entry.displayName
+            playAll(listOf(track))
+        }
     }
 
-    /** Saves a network track permanently into Music/AcoustiQ and rescans the library if new. */
+    /** Saves a network track permanently into Music/AcoustiQ and promotes any matching playing track. */
     suspend fun saveNetworkTrackOffline(
         config: NetworkShareConfig,
         entry: NetworkEntry,
+        rescanAfter: Boolean = true,
         onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
     ): Result<OfflineSaver.SaveResult> {
         val currentPath = _currentTrack.value?.filePath
@@ -328,8 +335,12 @@ class PlaybackController private constructor(context: Context) {
                     displayName = entry.displayName,
                     expectedSizeBytes = entry.sizeBytes,
                 ).onSuccess { result ->
-                    if (result is OfflineSaver.SaveResult.Saved) {
+                    if (rescanAfter) {
                         libraryRepository.scanNow()
+                        promoteMatchingTempTrack(
+                            expectedTempFilePath = file.absolutePath,
+                            savedFileName = result.fileName,
+                        )
                     }
                 }
             },
@@ -337,7 +348,7 @@ class PlaybackController private constructor(context: Context) {
         )
     }
 
-    /** Saves an already-cached playing network track straight to Music/AcoustiQ. */
+    /** Saves an already-cached playing network track straight to Music/AcoustiQ and unlocks library actions. */
     suspend fun saveCachedTrackOffline(track: AudioTrack): Result<OfflineSaver.SaveResult> {
         val localFile = java.io.File(track.filePath)
         val fallbackName = networkDisplayNameByTrackId[track.id]
@@ -348,9 +359,46 @@ class PlaybackController private constructor(context: Context) {
             displayName = fallbackName,
             expectedSizeBytes = track.fileSizeBytes,
         ).onSuccess { result ->
-            if (result is OfflineSaver.SaveResult.Saved) {
-                libraryRepository.scanNow()
-            }
+            libraryRepository.scanNow()
+            promoteMatchingTempTrack(
+                expectedTempFilePath = localFile.absolutePath,
+                savedFileName = result.fileName,
+                explicitOldId = track.id,
+            )
+        }
+    }
+
+    /** Looks up a real indexed track inside Music/AcoustiQ matching [rawDisplayName]. */
+    suspend fun findSavedLibraryTrack(rawDisplayName: String): AudioTrack? {
+        val safeName = OfflineSaver.sanitizeFileName(rawDisplayName).lowercase(java.util.Locale.ROOT)
+        val suffix = "/${OfflineSaver.SUBFOLDER_NAME.lowercase(java.util.Locale.ROOT)}/$safeName"
+        return libraryRepository.tracks.first().firstOrNull { track ->
+            track.filePath.replace('\\', '/').lowercase(java.util.Locale.ROOT).endsWith(suffix)
+        }
+    }
+
+    suspend fun promoteMatchingTempTrack(
+        expectedTempFilePath: String? = null,
+        savedFileName: String,
+        explicitOldId: Long? = null,
+    ) {
+        val saved = findSavedLibraryTrack(savedFileName) ?: return
+        val current = _currentTrack.value
+        val oldId = explicitOldId
+            ?: current?.takeIf {
+                isTemporaryNetworkTrack(it) &&
+                    (expectedTempFilePath == null || it.filePath == expectedTempFilePath)
+            }?.id
+            ?: queueManager.state.value.items.firstOrNull {
+                isTemporaryNetworkTrack(it) &&
+                    (expectedTempFilePath == null || it.filePath == expectedTempFilePath)
+            }?.id
+            ?: return
+        networkOriginByTrackId.remove(oldId)
+        networkDisplayNameByTrackId.remove(oldId)
+        queueManager.replaceTrack(oldId, saved)
+        if (current?.id == oldId) {
+            _currentTrack.value = saved
         }
     }
 
