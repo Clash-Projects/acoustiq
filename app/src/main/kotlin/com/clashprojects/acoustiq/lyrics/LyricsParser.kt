@@ -315,7 +315,9 @@ object LyricsParser {
             if (prev != null &&
                 prev.startMs == line.startMs &&
                 prev.translation == null &&
-                prev.text != line.text
+                prev.text != line.text &&
+                line.speaker != LyricSpeakerRole.BACKGROUND &&
+                prev.speaker != LyricSpeakerRole.BACKGROUND
             ) {
                 coalesced[coalesced.lastIndex] = prev.copy(translation = line.text)
             } else {

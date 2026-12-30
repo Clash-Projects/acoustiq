@@ -66,13 +66,16 @@ sealed interface LyricsDocument {
                 if (first.startMs >= 3_200L) {
                     add(LyricsInterlude(afterLineIndex = -1, startMs = 0L, endMs = first.startMs))
                 }
+                var maxEndSoFar = 0L
                 for (i in 0 until lines.lastIndex) {
                     val line = lines[i]
+                    val thisEnd = line.endMs.coerceAtLeast(line.startMs)
+                    if (thisEnd > maxEndSoFar) maxEndSoFar = thisEnd
                     // Only insert mid-track interlude dots when the line knows when singing stopped
                     // (word timing, TTML/SRT end, or explicit blank LRC marker). Line-synced LRC slots
                     // must hold the active line rather than guessing mid-phrase instrumental breaks.
                     if (!line.hasKnownEnd) continue
-                    val gapStart = line.endMs.coerceAtLeast(line.startMs)
+                    val gapStart = maxEndSoFar
                     val gapEnd = lines[i + 1].startMs
                     if (gapEnd - gapStart >= 4_000L) {
                         add(LyricsInterlude(afterLineIndex = i, startMs = gapStart, endMs = gapEnd))
