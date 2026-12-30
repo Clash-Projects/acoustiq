@@ -1,13 +1,11 @@
 package com.clashprojects.acoustiq.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -71,40 +68,7 @@ fun OnlineMediaSettingsPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (showBack) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.06f))
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            Text(
-                text = "Covers & Lyrics",
-                style = AcoustiQTypography.ScreenTitle.copy(fontSize = 23.sp, lineHeight = 28.sp),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            OnlineStatusPill(online = settings.onlineMediaEnabled)
-        }
+        SettingsHeaderBar(title = "Covers & Lyrics", showBack = showBack, onBack = onBack)
 
         SettingsGroupLabel("Online lookup")
         SettingsGroupCard {
@@ -267,36 +231,6 @@ fun OnlineMediaSettingsPage(
                     Text("Enable", color = colors.accent, fontWeight = FontWeight.SemiBold)
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun OnlineStatusPill(online: Boolean) {
-    val colors = LocalAcoustiQColors.current
-    val dotColor = if (online) colors.accent else colors.genuineEmerald
-    val labelColor = if (online) colors.accent else colors.textSecondary
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.08f else 0.05f))
-            .border(0.5.dp, colors.hairline, CircleShape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = if (online) "Online" else "Offline",
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = labelColor,
-            maxLines = 1,
         )
     }
 }
