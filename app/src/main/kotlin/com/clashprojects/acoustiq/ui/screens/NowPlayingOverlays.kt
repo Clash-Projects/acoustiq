@@ -106,6 +106,7 @@ internal fun NowPlayingTabletSplit(
     onOpenAlbum: (AudioTrack) -> Unit,
     onOpenArtist: (AudioTrack) -> Unit,
     onOpenLyricsOptions: () -> Unit,
+    onSearchLyricsOnline: () -> Unit = {},
     onOpenQueueSheet: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSignalPath: () -> Unit,
@@ -299,6 +300,7 @@ internal fun NowPlayingTabletSplit(
                 overArtColors = overArtColors,
                 isPlaying = isPlaying,
                 onOpenLyricsOptions = onOpenLyricsOptions,
+                onSearchLyricsOnline = onSearchLyricsOnline,
                 onOpenSignalPath = onOpenSignalPath,
                 modifier = Modifier
                     .weight(0.54f)

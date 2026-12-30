@@ -160,6 +160,37 @@ object OnlineLookupClient {
         OnlineLookupParsers.rankAndDedupeLyrics(collected, targetTitle = candidates.first().title)
     }
 
+    suspend fun findArtistPhoto(artistName: String): String? = withContext(Dispatchers.IO) {
+        val queries = listOf(artistName.trim(), ArtistOnlineParsers.primaryArtistQuery(artistName))
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            .distinct()
+        for (query in queries) {
+            val url = "https://api.deezer.com/search/artist?limit=10&q=${encode(query)}"
+            val body = httpGetText(url) ?: continue
+            ArtistOnlineParsers.parseDeezerArtistPhoto(body, query)?.let { return@withContext it }
+        }
+        null
+    }
+
+    suspend fun findArtistBio(artistName: String): String? = withContext(Dispatchers.IO) {
+        val base = ArtistOnlineParsers.primaryArtistQuery(artistName)
+        if (base.isBlank() || base.equals("Unknown Artist", ignoreCase = true)) return@withContext null
+        val slug = base.replace(' ', '_')
+        val candidates = listOf(
+            slug,
+            "${slug}_(musician)",
+            "${slug}_(singer)",
+            "${slug}_(rapper)",
+            "${slug}_(band)",
+        )
+        for (page in candidates) {
+            val encodedPath = encode(page).replace("+", "%20").replace("%28", "(").replace("%29", ")")
+            val body = httpGetText("https://en.wikipedia.org/api/rest_v1/page/summary/$encodedPath") ?: continue
+            ArtistOnlineParsers.parseWikipediaArtistBio(body, base)?.let { return@withContext it }
+        }
+        null
+    }
+
     private fun fetchYouLyPlus(
         candidate: OnlineQueryCleaner.SearchQuery,
         album: String,

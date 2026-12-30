@@ -362,6 +362,14 @@ fun AcoustiQAppShell(
                         onOpenQueueSheet = { showQueueSheet = true },
                         onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                         onOpenCoverAndLyrics = { track -> coverAndLyricsTarget = CoverAndLyricsTarget(track) },
+                        onSearchLyricsOnline = { track ->
+                            coverAndLyricsTarget = CoverAndLyricsTarget(track, autoSearchLyrics = true)
+                        },
+                        onlineMediaEnabled = appSettings.onlineMediaEnabled,
+                        onEnableOnlineMedia = {
+                            controller.appSettings.setOnlineMediaEnabled(true)
+                            settingsToast = "Online lookup enabled"
+                        },
                         onOpenAlbum = { track ->
                             library.lookup.albumByTrackId[track.id]?.let { album ->
                                 showNowPlaying = false

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,14 +24,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.library.AlbumSummary
 import com.clashprojects.acoustiq.library.ArtistProfile
 import com.clashprojects.acoustiq.library.ArtistSummary
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.isHiRes
+import com.clashprojects.acoustiq.online.MediaOverrideStore
+import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
+import com.clashprojects.acoustiq.settings.AppSettingsState
 import com.clashprojects.acoustiq.ui.chrome.formatTotalTime
+import com.clashprojects.acoustiq.ui.components.ArtistArtworkModel
 import com.clashprojects.acoustiq.ui.components.BarIconButton
 import com.clashprojects.acoustiq.ui.components.CoverTile
 import com.clashprojects.acoustiq.ui.components.DetailHero
@@ -120,14 +128,42 @@ fun ArtistDetailView(
     topInset: Dp,
     onBack: () -> Unit,
     onSaveProfile: (customImageUri: String?, bio: String) -> Unit = { _, _ -> },
+    settings: AppSettingsState = AppSettingsState(),
+    onEnableOnlineMedia: () -> Unit = {},
     onOpenAlbum: (AlbumSummary) -> Unit,
     onAlbumHold: (AlbumSummary) -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
     onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
+    val context = LocalContext.current
     val colors = LocalAcoustiQColors.current
     var showEditArtistDialog by remember { mutableStateOf(false) }
-    val image: Any? = remember(artist, profile) { artistImage(artist, profile) }
+    val artistRevs by MediaOverrideStore.artistRevisions.collectAsStateWithLifecycle()
+    val artistRev = artistRevs[artist.key] ?: 0
+    val image: Any? = rememberArtistImage(artist, profile)
+    val userBio = profile?.bio.orEmpty().trim()
+    val onlineBio = remember(artist.key, artistRev) {
+        MediaOverrideStore.readOnlineArtistBio(context, artist.key).orEmpty()
+    }
+    val hasOnlinePhoto = remember(artist.key, artistRev) {
+        MediaOverrideStore.existingOnlineArtistPhoto(context, artist.key) != null
+    }
+    val displayBio = userBio.ifBlank { onlineBio }
+    val usingOnlineDetails = (profile?.customImageUri.isNullOrBlank() && hasOnlinePhoto) ||
+        (userBio.isBlank() && onlineBio.isNotBlank())
+
+    LaunchedEffect(artist.key, settings.onlineMediaEnabled, settings.autoFetchCovers, settings.onlineWifiOnly) {
+        if (settings.onlineMediaEnabled && settings.autoFetchCovers) {
+            OnlineMediaCoordinator.fetchArtistExtrasIfAllowed(
+                context = context,
+                artistKey = artist.key,
+                artistName = artist.name,
+                hasUserPhoto = !profile?.customImageUri.isNullOrBlank(),
+                hasUserBio = userBio.isNotBlank(),
+                settings = settings,
+            )
+        }
+    }
 
     DetailScaffold(
         title = artist.name,
@@ -153,20 +189,30 @@ fun ArtistDetailView(
                 onShuffle = { onPlayTracks(artist.tracks, -1, true) },
             )
         }
-        val bio = profile?.bio.orEmpty()
-        if (bio.isNotBlank()) {
+        if (displayBio.isNotBlank()) {
             item(key = "bio") {
-                Text(
-                    text = bio,
-                    style = AcoustiQTypography.RowSubtitle,
-                    color = colors.textPrimary,
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.surface)
                         .padding(16.dp),
-                )
+                ) {
+                    Text(
+                        text = displayBio,
+                        style = AcoustiQTypography.RowSubtitle,
+                        color = colors.textPrimary,
+                    )
+                    if (usingOnlineDetails) {
+                        Text(
+                            text = "Not what you expected? It can happen. Choose or upload your own.",
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
             }
         }
         if (artist.albums.isNotEmpty()) {
@@ -206,16 +252,41 @@ fun ArtistDetailView(
 
     if (showEditArtistDialog) {
         EditArtistProfileDialog(
+            artistKey = artist.key,
             artistName = artist.name,
             initialImageUri = profile?.customImageUri,
+            onlinePhotoFile = if (hasOnlinePhoto) MediaOverrideStore.existingOnlineArtistPhoto(context, artist.key) else null,
             initialBio = profile?.bio.orEmpty(),
+            onlineBio = onlineBio,
+            onlineMediaEnabled = settings.onlineMediaEnabled,
+            wifiOnly = settings.onlineWifiOnly,
+            onEnableOnlineMedia = onEnableOnlineMedia,
             onSave = onSaveProfile,
             onDismiss = { showEditArtistDialog = false },
         )
     }
 }
 
-/** The photo the user picked, or else a cover of the artist. */
+/** User-picked photo, then online-fetched artist photo, else an album cover of the artist. */
 internal fun artistImage(artist: ArtistSummary, profile: ArtistProfile?): Any? =
     profile?.customImageUri?.takeIf { it.isNotBlank() }
         ?: artist.tracks.firstOrNull { it.hasCover }?.toArtworkModel()
+
+/** Reactive version of [artistImage] that picks up online-fetched artist photos live. */
+@Composable
+internal fun rememberArtistImage(artist: ArtistSummary, profile: ArtistProfile?): Any? {
+    val context = LocalContext.current
+    val artistRevs by MediaOverrideStore.artistRevisions.collectAsStateWithLifecycle()
+    val rev = artistRevs[artist.key] ?: 0
+    val fallbackTrackId = artist.tracks.firstOrNull { it.hasCover }?.id
+    return remember(artist.key, profile?.customImageUri, fallbackTrackId, rev) {
+        val custom = profile?.customImageUri?.takeIf { it.isNotBlank() }
+        if (custom != null) return@remember custom
+        val onlineFile = MediaOverrideStore.existingOnlineArtistPhoto(context, artist.key)
+        if (onlineFile != null) {
+            ArtistArtworkModel(file = onlineFile, artistKey = artist.key, revision = rev)
+        } else {
+            artist.tracks.firstOrNull { it.hasCover }?.toArtworkModel()
+        }
+    }
+}

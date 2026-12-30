@@ -36,6 +36,7 @@ data class BatchCoverState(
 object OnlineMediaCoordinator {
     private val inFlightCovers = Collections.synchronizedSet(mutableSetOf<Long>())
     private val inFlightLyrics = Collections.synchronizedSet(mutableSetOf<Long>())
+    private val inFlightArtists = Collections.synchronizedSet(mutableSetOf<String>())
     private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var batchJob: Job? = null
 
@@ -256,5 +257,79 @@ object OnlineMediaCoordinator {
     ): List<OnlineLyricsMatch> = withContext(Dispatchers.IO) {
         if (!OnlineLookupClient.canUseNetwork(context, wifiOnly)) return@withContext emptyList()
         OnlineLookupClient.findAllLyrics(track)
+    }
+
+    data class ArtistFetchResult(
+        val foundPhoto: Boolean = false,
+        val foundBio: Boolean = false,
+        val networkBlocked: Boolean = false,
+    )
+
+    /** Lazy fetch when opening an artist detail page; respects opt-in, Wi-Fi, and 7-day miss cache. */
+    suspend fun fetchArtistExtrasIfAllowed(
+        context: Context,
+        artistKey: String,
+        artistName: String,
+        hasUserPhoto: Boolean,
+        hasUserBio: Boolean,
+        settings: AppSettingsState,
+    ) = withContext(Dispatchers.IO) {
+        if (!settings.onlineMediaEnabled || !settings.autoFetchCovers) return@withContext
+        if (!OnlineLookupClient.canUseNetwork(context, settings.onlineWifiOnly)) return@withContext
+        if (!inFlightArtists.add(artistKey)) return@withContext
+        try {
+            val missCache = MediaOverrideStore.missCache(context)
+            if (!hasUserPhoto && MediaOverrideStore.existingOnlineArtistPhoto(context, artistKey) == null) {
+                val photoMissKey = MediaOverrideStore.artistPhotoMissKey(artistKey)
+                if (!missCache.shouldSkip(photoMissKey)) {
+                    val url = OnlineLookupClient.findArtistPhoto(artistName)
+                    val bytes = url?.let { OnlineLookupClient.downloadBytes(it) }
+                    if (bytes != null) {
+                        MediaOverrideStore.saveOnlineArtistPhoto(context, artistKey, bytes)
+                    } else {
+                        missCache.recordMiss(photoMissKey)
+                    }
+                }
+            }
+            if (!hasUserBio && MediaOverrideStore.readOnlineArtistBio(context, artistKey) == null) {
+                val bioMissKey = MediaOverrideStore.artistBioMissKey(artistKey)
+                if (!missCache.shouldSkip(bioMissKey)) {
+                    val bio = OnlineLookupClient.findArtistBio(artistName)
+                    if (!bio.isNullOrBlank()) {
+                        MediaOverrideStore.saveOnlineArtistBio(context, artistKey, bio)
+                    } else {
+                        missCache.recordMiss(bioMissKey)
+                    }
+                }
+            }
+        } finally {
+            inFlightArtists.remove(artistKey)
+        }
+    }
+
+    /** Manual artist photo + bio fetch from Edit Artist Profile (bypasses miss cooldown). */
+    suspend fun searchArtistExtrasInteractive(
+        context: Context,
+        artistKey: String,
+        artistName: String,
+        wifiOnly: Boolean,
+    ): ArtistFetchResult = withContext(Dispatchers.IO) {
+        if (!OnlineLookupClient.canUseNetwork(context, wifiOnly)) {
+            return@withContext ArtistFetchResult(networkBlocked = true)
+        }
+        val photoUrl = OnlineLookupClient.findArtistPhoto(artistName)
+        val photoBytes = photoUrl?.let { OnlineLookupClient.downloadBytes(it) }
+        val savedPhoto = if (photoBytes != null) {
+            MediaOverrideStore.saveOnlineArtistPhoto(context, artistKey, photoBytes)
+        } else {
+            false
+        }
+        val bio = OnlineLookupClient.findArtistBio(artistName)
+        val savedBio = if (!bio.isNullOrBlank()) {
+            MediaOverrideStore.saveOnlineArtistBio(context, artistKey, bio)
+        } else {
+            false
+        }
+        ArtistFetchResult(foundPhoto = savedPhoto, foundBio = savedBio)
     }
 }

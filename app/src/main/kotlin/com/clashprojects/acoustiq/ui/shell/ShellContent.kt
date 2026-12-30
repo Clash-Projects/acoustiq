@@ -400,6 +400,7 @@ private fun ShellState.DetailPage(
 
         is LibraryDetailRoute.Artist -> {
             val artist = library.lookup.artistsByKey[route.key] ?: return MissingDetail(route)
+            val settings by controller.appSettings.state.collectAsStateWithLifecycle()
             ArtistDetailView(
                 artist = artist,
                 profile = library.artistProfiles[artist.key],
@@ -408,6 +409,8 @@ private fun ShellState.DetailPage(
                 isPlaying = isPlaying,
                 topInset = topInset,
                 onBack = { goBack() },
+                settings = settings,
+                onEnableOnlineMedia = { controller.appSettings.setOnlineMediaEnabled(true) },
                 onSaveProfile = { customImageUri, bio ->
                     scope.launch {
                         controller.libraryRepository.saveArtistProfile(

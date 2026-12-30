@@ -314,7 +314,7 @@ fun ArtistsPage(
                 LibraryEntryRow(
                     title = artist.name,
                     subtitle = "${countLabel(artist.albumCount, "album")} · ${countLabel(artist.trackCount, "track")}",
-                    model = artistImage(artist, artistProfiles[artist.key]),
+                    model = rememberArtistImage(artist, artistProfiles[artist.key]),
                     fallbackIcon = Icons.Rounded.Person,
                     shape = CircleShape,
                     onClick = { onOpenArtist(artist) },

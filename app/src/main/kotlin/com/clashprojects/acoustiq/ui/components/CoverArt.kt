@@ -77,6 +77,13 @@ fun Modifier.pressScale(interactionSource: InteractionSource, pressedScale: Floa
     }
 }
 
+/** File-backed artist photo paired with a revision so Coil busts stale cache on refresh. */
+data class ArtistArtworkModel(
+    val file: java.io.File,
+    val artistKey: String,
+    val revision: Int = 0,
+)
+
 /** Cover, playlist, or artist image over a neutral placeholder. [model] is anything the artwork loader takes. */
 @Composable
 fun CoverArt(
@@ -108,8 +115,17 @@ fun CoverArt(
             modifier = Modifier.fillMaxSize(0.38f),
         )
         if (effectiveModel != null) {
+            val request = if (effectiveModel is ArtistArtworkModel) {
+                ImageRequest.Builder(context)
+                    .data(effectiveModel.file)
+                    .memoryCacheKey("artist_${effectiveModel.artistKey}_${effectiveModel.revision}")
+                    .diskCacheKey("artist_${effectiveModel.artistKey}_${effectiveModel.revision}")
+                    .build()
+            } else {
+                effectiveModel
+            }
             AsyncImage(
-                model = effectiveModel,
+                model = request,
                 imageLoader = remember(context) { TrackArtworkLoader.get(context) },
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
@@ -125,8 +141,9 @@ fun rememberCoverTint(model: Any?): State<Color> {
     val context = LocalContext.current
     val seed by produceState<Color?>(initialValue = null, model) {
         value = if (model == null) null else {
+            val requestData = if (model is ArtistArtworkModel) model.file else model
             val request = ImageRequest.Builder(context)
-                .data(model)
+                .data(requestData)
                 .size(96)
                 .allowHardware(false)
                 // A thumbnail this small must not replace the full cover in memory.

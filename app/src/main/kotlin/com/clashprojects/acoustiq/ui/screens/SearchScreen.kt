@@ -164,7 +164,7 @@ fun SearchScreen(
                             CoverTile(
                                 title = artist.name,
                                 subtitle = "",
-                                model = artistImage(artist, artistProfiles[artist.key]),
+                                model = rememberArtistImage(artist, artistProfiles[artist.key]),
                                 onClick = { opening(onOpenArtist)(artist) },
                                 onHold = { onArtistHold(artist) },
                                 modifier = Modifier.width(108.dp),

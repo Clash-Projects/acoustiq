@@ -110,7 +110,7 @@ fun StatsScreen(
                     onClick = { onOpenArtist(artist) },
                 ) {
                     CoverArt(
-                        model = artistImage(artist, artistProfiles[artist.key]),
+                        model = rememberArtistImage(artist, artistProfiles[artist.key]),
                         contentDescription = null,
                         shape = CircleShape,
                         fallbackIcon = Icons.Rounded.Person,

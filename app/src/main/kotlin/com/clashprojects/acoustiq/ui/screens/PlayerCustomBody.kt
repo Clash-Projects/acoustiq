@@ -123,6 +123,7 @@ internal fun CustomNowPlayingPortraitBody(
     onExitFullscreen: () -> Unit,
     onTapLyricsStage: () -> Unit,
     onOpenLyricsOptions: () -> Unit,
+    onSearchLyricsOnline: () -> Unit = {},
     onOpenQueueSheet: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSignalPath: () -> Unit,
@@ -748,6 +749,7 @@ internal fun CustomNowPlayingPortraitBody(
                                     lyricsStyle = appearance.lyricsStyle,
                                     onSeek = { controller.seekTo(it) },
                                     onTapStage = onTapLyricsStage,
+                                    onSearchLyricsOnline = onSearchLyricsOnline,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

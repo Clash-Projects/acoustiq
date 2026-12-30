@@ -239,39 +239,12 @@ fun OnlineMediaSettingsPage(
     }
 
     if (showEnableNotice) {
-        AlertDialog(
-            onDismissRequest = { showEnableNotice = false },
-            containerColor = colors.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = {
-                Text(
-                    text = "Turn on online lookup?",
-                    style = AcoustiQTypography.RowTitle.copy(fontSize = 17.sp),
-                    color = colors.textPrimary,
-                )
+        com.clashprojects.acoustiq.ui.components.EnableOnlineLookupDialog(
+            onConfirm = {
+                showEnableNotice = false
+                onToggleOnlineEnabled(true)
             },
-            text = {
-                Text(
-                    text = "Fetching artwork and lyrics uses the internet and temporarily steps outside offline mode.",
-                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
-                    color = colors.textSecondary,
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showEnableNotice = false }) {
-                    Text("Stay offline", color = colors.textSecondary)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showEnableNotice = false
-                        onToggleOnlineEnabled(true)
-                    },
-                ) {
-                    Text("Enable", color = colors.accent, fontWeight = FontWeight.SemiBold)
-                }
-            },
+            onDismiss = { showEnableNotice = false },
         )
     }
 }

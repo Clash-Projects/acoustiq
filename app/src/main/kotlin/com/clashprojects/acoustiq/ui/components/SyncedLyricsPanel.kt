@@ -121,6 +121,7 @@ fun SyncedLyricsPanel(
     lyricsStyle: String = "flow",
     onSeek: (Long) -> Unit,
     onTapStage: (() -> Unit)? = null,
+    onSearchLyricsOnline: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAcoustiQColors.current
@@ -228,17 +229,36 @@ fun SyncedLyricsPanel(
                             )
                         }
                         Text(
-                            text = "No Embedded Lyrics",
+                            text = "No Lyrics",
                             style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
                             color = colors.textPrimary,
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            text = "No Vorbis/ID3/M4A lyrics tags or matching local .lrc/.ttml file found.",
+                            text = "No lyrics tags, local .lrc/.ttml file, or saved online lyrics found.",
                             style = AcoustiQTypography.RowSubtitle,
                             color = colors.textSecondary,
                             textAlign = TextAlign.Center,
                         )
+                        if (onSearchLyricsOnline != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                    .clickable(onClick = onSearchLyricsOnline)
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Search lyrics online",
+                                    style = AcoustiQTypography.RowTitle.copy(fontSize = 13.5.sp),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

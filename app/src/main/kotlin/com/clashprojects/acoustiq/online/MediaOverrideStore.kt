@@ -95,6 +95,7 @@ object MediaOverrideStore {
     const val CUSTOM_ROOT_DIR = "custom_media"
     const val COVERS_SUBDIR = "covers"
     const val LYRICS_SUBDIR = "lyrics"
+    const val ARTISTS_SUBDIR = "artists"
     const val LEGACY_CROPS_DIR = "covers"
     private const val ORIGIN_MARKER_ONLINE = "online"
 
@@ -103,6 +104,9 @@ object MediaOverrideStore {
 
     private val _lyricsRevisions = MutableStateFlow<Map<Long, Int>>(emptyMap())
     val lyricsRevisions: StateFlow<Map<Long, Int>> = _lyricsRevisions.asStateFlow()
+
+    private val _artistRevisions = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val artistRevisions: StateFlow<Map<String, Int>> = _artistRevisions.asStateFlow()
 
     @Volatile
     private var missCacheRef: MediaMissCache? = null
@@ -148,6 +152,51 @@ object MediaOverrideStore {
 
     fun coverRevision(trackId: Long): Int = _coverRevisions.value[trackId] ?: 0
     fun lyricsRevision(trackId: Long): Int = _lyricsRevisions.value[trackId] ?: 0
+    fun artistRevision(artistKey: String): Int = _artistRevisions.value[artistKey] ?: 0
+
+    fun bumpArtistRevision(artistKey: String) {
+        val current = _artistRevisions.value
+        _artistRevisions.value = current + (artistKey to ((current[artistKey] ?: 0) + 1))
+    }
+
+    fun onlineArtistPhotoFile(context: Context, artistKey: String): File =
+        File(File(onlineRoot(context), ARTISTS_SUBDIR), "${ArtistOnlineParsers.artistStorageKey(artistKey)}.jpg")
+
+    fun onlineArtistBioFile(context: Context, artistKey: String): File =
+        File(File(onlineRoot(context), ARTISTS_SUBDIR), "${ArtistOnlineParsers.artistStorageKey(artistKey)}.bio.txt")
+
+    fun existingOnlineArtistPhoto(context: Context, artistKey: String): File? =
+        onlineArtistPhotoFile(context, artistKey).takeIf { it.isFile && it.length() > 0L }
+
+    fun readOnlineArtistBio(context: Context, artistKey: String): String? =
+        readTextIfValid(onlineArtistBioFile(context, artistKey))
+
+    fun saveOnlineArtistPhoto(context: Context, artistKey: String, bytes: ByteArray): Boolean {
+        if (bytes.size < 256) return false
+        val ok = writeAtomically(onlineArtistPhotoFile(context, artistKey), bytes)
+        if (ok) {
+            missCache(context).clearKey(artistPhotoMissKey(artistKey))
+            bumpArtistRevision(artistKey)
+        }
+        return ok
+    }
+
+    fun saveOnlineArtistBio(context: Context, artistKey: String, bio: String): Boolean {
+        val cleaned = bio.trim()
+        if (cleaned.isEmpty()) return false
+        val ok = writeAtomically(onlineArtistBioFile(context, artistKey), cleaned.toByteArray(Charsets.UTF_8))
+        if (ok) {
+            missCache(context).clearKey(artistBioMissKey(artistKey))
+            bumpArtistRevision(artistKey)
+        }
+        return ok
+    }
+
+    fun clearOnlineArtistMedia(context: Context, artistKey: String) {
+        val deletedPhoto = onlineArtistPhotoFile(context, artistKey).delete()
+        val deletedBio = onlineArtistBioFile(context, artistKey).delete()
+        if (deletedPhoto || deletedBio) bumpArtistRevision(artistKey)
+    }
 
     fun bumpCoverRevision(trackId: Long) {
         val current = _coverRevisions.value
@@ -273,6 +322,9 @@ object MediaOverrideStore {
             changedLyricsIds.forEach { id -> map[id] = (map[id] ?: 0) + 1 }
             _lyricsRevisions.value = map
         }
+        if (_artistRevisions.value.isNotEmpty()) {
+            _artistRevisions.value = _artistRevisions.value.mapValues { it.value + 1 }
+        }
         return freed
     }
 
@@ -301,6 +353,8 @@ object MediaOverrideStore {
 
     fun coverMissKey(trackId: Long): String = "cover_$trackId"
     fun lyricsMissKey(trackId: Long): String = "lyrics_$trackId"
+    fun artistPhotoMissKey(artistKey: String): String = "artist_photo_${ArtistOnlineParsers.artistStorageKey(artistKey)}"
+    fun artistBioMissKey(artistKey: String): String = "artist_bio_${ArtistOnlineParsers.artistStorageKey(artistKey)}"
 
     fun directorySizeBytes(dir: File): Long {
         if (!dir.exists()) return 0L

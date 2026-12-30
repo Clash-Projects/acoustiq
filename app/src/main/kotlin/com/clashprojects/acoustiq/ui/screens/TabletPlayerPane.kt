@@ -62,6 +62,7 @@ internal fun TabletPlayerPane(
     overArtColors: AcoustiQColors,
     isPlaying: Boolean,
     onOpenLyricsOptions: () -> Unit,
+    onSearchLyricsOnline: () -> Unit = {},
     onOpenSignalPath: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -148,6 +149,7 @@ internal fun TabletPlayerPane(
                     centered = appearance.lyricsCentered,
                     lyricsStyle = appearance.lyricsStyle,
                     onSeek = { controller.seekTo(it) },
+                    onSearchLyricsOnline = onSearchLyricsOnline,
                     modifier = Modifier.weight(1f),
                 )
             }

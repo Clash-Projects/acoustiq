@@ -146,6 +146,9 @@ fun NowPlayingScreen(
     onOpenQueueSheet: () -> Unit,
     onOpenTrackOptions: (AudioTrack, Rect?) -> Unit,
     onOpenCoverAndLyrics: (AudioTrack) -> Unit = {},
+    onSearchLyricsOnline: (AudioTrack) -> Unit = onOpenCoverAndLyrics,
+    onlineMediaEnabled: Boolean = false,
+    onEnableOnlineMedia: () -> Unit = {},
     onOpenAlbum: (AudioTrack) -> Unit,
     onOpenArtist: (AudioTrack) -> Unit,
     onClose: () -> Unit,
@@ -187,6 +190,7 @@ fun NowPlayingScreen(
     var showLyricsOptions by remember { mutableStateOf(false) }
     var showPlayerMenu by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showOnlineLyricsNotice by remember { mutableStateOf(false) }
     var moreAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var layoutConfig by remember { mutableStateOf(PlayerLayoutPreferences.load(context)) }
     var savedPresets by remember { mutableStateOf(PlayerLayoutPreferences.loadSavedPresets(context)) }
@@ -775,6 +779,9 @@ fun NowPlayingScreen(
                             onOpenAlbum = onOpenAlbum,
                             onOpenArtist = onOpenArtist,
                             onOpenLyricsOptions = { showLyricsOptions = true },
+                            onSearchLyricsOnline = {
+                                if (onlineMediaEnabled) onSearchLyricsOnline(current) else showOnlineLyricsNotice = true
+                            },
                             onOpenQueueSheet = onOpenQueueSheet,
                             onOpenAudioOutput = onOpenAudioOutput,
                             onOpenSignalPath = onOpenSignalPath,
@@ -865,6 +872,9 @@ fun NowPlayingScreen(
                                 }
                             },
                             onOpenLyricsOptions = { showLyricsOptions = true },
+                            onSearchLyricsOnline = {
+                                if (onlineMediaEnabled) onSearchLyricsOnline(current) else showOnlineLyricsNotice = true
+                            },
                             onOpenQueueSheet = onOpenQueueSheet,
                             onOpenAudioOutput = onOpenAudioOutput,
                             onOpenSignalPath = onOpenSignalPath,
@@ -959,6 +969,16 @@ fun NowPlayingScreen(
                 selectedZone = null
             },
         )
+        if (showOnlineLyricsNotice) {
+            com.clashprojects.acoustiq.ui.components.EnableOnlineLookupDialog(
+                onConfirm = {
+                    showOnlineLyricsNotice = false
+                    onEnableOnlineMedia()
+                    onSearchLyricsOnline(current)
+                },
+                onDismiss = { showOnlineLyricsNotice = false },
+            )
+        }
     }
 }
 }

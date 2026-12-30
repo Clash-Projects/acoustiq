@@ -70,6 +70,7 @@ data class CoverAndLyricsTarget(
     val track: AudioTrack,
     val albumTracks: List<AudioTrack> = emptyList(),
     val titleOverride: String? = null,
+    val autoSearchLyrics: Boolean = false,
 ) {
     val applyTracks: List<AudioTrack>
         get() = if (albumTracks.isNotEmpty()) albumTracks else listOf(track)
@@ -162,6 +163,8 @@ fun CoverAndLyricsSheet(
             if (results.isEmpty()) lyricsSearchNote = "No lyrics found"
         }
     }
+
+    var hasAutoSearchedLyrics by remember(target.track.id, target.autoSearchLyrics) { mutableStateOf(false) }
 
     fun saveSelectedLyrics(match: OnlineLyricsMatch) {
         scope.launch {
@@ -732,38 +735,22 @@ fun CoverAndLyricsSheet(
         )
     }
 
+    LaunchedEffect(target.track.id, target.autoSearchLyrics, settings.onlineMediaEnabled) {
+        if (target.autoSearchLyrics && settings.onlineMediaEnabled && !hasAutoSearchedLyrics) {
+            hasAutoSearchedLyrics = true
+            runLyricsSearch()
+        }
+    }
+
     pendingOnlineNoticeFor?.let { kind ->
-        AlertDialog(
-            onDismissRequest = { pendingOnlineNoticeFor = null },
-            containerColor = colors.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = {
-                Text("Turn on online lookup?", style = AcoustiQTypography.RowTitle.copy(fontSize = 17.sp), color = colors.textPrimary)
+        EnableOnlineLookupDialog(
+            onConfirm = {
+                val next = kind
+                pendingOnlineNoticeFor = null
+                onEnableOnlineMedia()
+                if (next == PendingSearchKind.COVER) runCoverSearch() else runLyricsSearch()
             },
-            text = {
-                Text(
-                    "Fetching artwork and lyrics uses the internet and temporarily steps outside offline mode.",
-                    style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
-                    color = colors.textSecondary,
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingOnlineNoticeFor = null }) {
-                    Text("Stay offline", color = colors.textSecondary)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val next = kind
-                        pendingOnlineNoticeFor = null
-                        onEnableOnlineMedia()
-                        if (next == PendingSearchKind.COVER) runCoverSearch() else runLyricsSearch()
-                    },
-                ) {
-                    Text("Enable", color = colors.accent, fontWeight = FontWeight.SemiBold)
-                }
-            },
+            onDismiss = { pendingOnlineNoticeFor = null },
         )
     }
 
