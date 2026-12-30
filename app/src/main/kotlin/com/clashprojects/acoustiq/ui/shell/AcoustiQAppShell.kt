@@ -544,6 +544,11 @@ fun AcoustiQAppShell(
                     onPlayEntry = { entry, onProgress ->
                         controller.playNetworkTrack(share, entry, onProgress).map { }
                     },
+                    onQueueEntry = { entry, playNext, onProgress ->
+                        controller.enqueueNetworkTrack(share, entry, playNext, onProgress).map { track ->
+                            settingsToast = if (playNext) "Playing next: ${track.title}" else "Added to queue: ${track.title}"
+                        }
+                    },
                     onSaveEntry = { entry, onProgress ->
                         controller.saveNetworkTrackOffline(share, entry, onProgress = onProgress).map { res ->
                             settingsToast = when (res) {

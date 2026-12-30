@@ -164,6 +164,12 @@ class PlaybackController private constructor(context: Context) {
     // Tracks active network origin labels (e.g. "Network (WebDAV)") by synthetic track id so Signal Path stays honest.
     private val networkOriginByTrackId = ConcurrentHashMap<Long, String>()
     private val networkDisplayNameByTrackId = ConcurrentHashMap<Long, String>()
+    private val _savedFilesRevision = MutableStateFlow(0)
+    val savedFilesRevision: StateFlow<Int> = _savedFilesRevision.asStateFlow()
+
+    fun notifySavedFilesChanged() {
+        _savedFilesRevision.value += 1
+    }
 
     init {
         audioEngine.startMonitoring()
@@ -313,6 +319,27 @@ class PlaybackController private constructor(context: Context) {
         }
     }
 
+    /** Caches (or reuses saved library copy of) a network track and adds it to the queue. */
+    suspend fun enqueueNetworkTrack(
+        config: NetworkShareConfig,
+        entry: NetworkEntry,
+        playNext: Boolean,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): Result<AudioTrack> {
+        val existing = findSavedLibraryTrack(entry.displayName)
+        val result = if (existing != null) {
+            Result.success(existing)
+        } else {
+            fetchNetworkTrack(config, entry, onProgress).onSuccess { track ->
+                networkOriginByTrackId[track.id] = config.type.signalOriginLabel
+                networkDisplayNameByTrackId[track.id] = entry.displayName
+            }
+        }
+        return result.onSuccess { track ->
+            if (playNext) enqueueNext(track) else enqueueEnd(track)
+        }
+    }
+
     /** Saves a network track permanently into Music/AcoustiQ and promotes any matching playing track. */
     suspend fun saveNetworkTrackOffline(
         config: NetworkShareConfig,
@@ -337,6 +364,7 @@ class PlaybackController private constructor(context: Context) {
                 ).onSuccess { result ->
                     if (rescanAfter) {
                         libraryRepository.scanNow()
+                        notifySavedFilesChanged()
                         promoteMatchingTempTrack(
                             expectedTempFilePath = file.absolutePath,
                             savedFileName = result.fileName,
@@ -360,6 +388,7 @@ class PlaybackController private constructor(context: Context) {
             expectedSizeBytes = track.fileSizeBytes,
         ).onSuccess { result ->
             libraryRepository.scanNow()
+            notifySavedFilesChanged()
             promoteMatchingTempTrack(
                 expectedTempFilePath = localFile.absolutePath,
                 savedFileName = result.fileName,
@@ -399,6 +428,7 @@ class PlaybackController private constructor(context: Context) {
         queueManager.replaceTrack(oldId, saved)
         if (current?.id == oldId) {
             _currentTrack.value = saved
+            audioEngine.clearSourceOrigin()
         }
     }
 

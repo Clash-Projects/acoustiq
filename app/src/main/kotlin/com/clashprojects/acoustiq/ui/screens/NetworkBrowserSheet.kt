@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.network.NetworkEntry
 import com.clashprojects.acoustiq.network.NetworkListing
 import com.clashprojects.acoustiq.network.NetworkShareConfig
@@ -115,6 +116,7 @@ fun NetworkBrowserSheet(
     allowOnlineCovers: Boolean,
     wifiOnlyCovers: Boolean,
     onPlayEntry: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
+    onQueueEntry: suspend (NetworkEntry, Boolean, (Long, Long) -> Unit) -> Result<Unit>,
     onSaveEntry: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
     onInspectEntry: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
     onOpenNowPlaying: () -> Unit,
@@ -142,8 +144,9 @@ fun NetworkBrowserSheet(
     var refreshTick by remember(share.id) { mutableIntStateOf(0) }
     var cacheTick by remember(share.id) { mutableIntStateOf(0) }
     var savedNames by remember(share.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val savedFilesRevision by controller.savedFilesRevision.collectAsStateWithLifecycle()
 
-    LaunchedEffect(share.id, cacheTick) {
+    LaunchedEffect(share.id, cacheTick, savedFilesRevision) {
         savedNames = OfflineSaver.listSavedFileNames(context)
     }
 
@@ -292,6 +295,7 @@ fun NetworkBrowserSheet(
                 batchJob = null
                 if (savedCount > 0) {
                     controller.libraryRepository.scanNow()
+                    controller.notifySavedFilesChanged()
                     cacheTick++
                     onMessage("Saved $savedCount ${if (savedCount == 1) "track" else "tracks"} to Music/${OfflineSaver.SUBFOLDER_NAME}")
                 }
@@ -527,6 +531,12 @@ fun NetworkBrowserSheet(
                                                 startFetch(entry, onPlayEntry)
                                             }
                                         },
+                                        onPlayNext = if (!entry.isFolder) {
+                                            { startFetch(entry) { e, p -> onQueueEntry(e, true, p) } }
+                                        } else null,
+                                        onAddToQueue = if (!entry.isFolder) {
+                                            { startFetch(entry) { e, p -> onQueueEntry(e, false, p) } }
+                                        } else null,
                                         onSave = if (!entry.isFolder) {
                                             { startFetch(entry, onSaveEntry) }
                                         } else {
@@ -660,6 +670,8 @@ private fun NetworkEntryRow(
     isDownloading: Boolean,
     downloadLabel: String,
     onClick: () -> Unit,
+    onPlayNext: (() -> Unit)?,
+    onAddToQueue: (() -> Unit)?,
     onSave: (() -> Unit)?,
     onCancel: () -> Unit,
     onInspect: (() -> Unit)?,
@@ -850,6 +862,18 @@ private fun NetworkEntryRow(
                             onClick()
                         },
                     )
+                    if (onPlayNext != null) {
+                        DropdownMenuItem(
+                            text = { Text("Play next", color = colors.textPrimary) },
+                            onClick = { menuOpen = false; onPlayNext() },
+                        )
+                    }
+                    if (onAddToQueue != null) {
+                        DropdownMenuItem(
+                            text = { Text("Add to queue", color = colors.textPrimary) },
+                            onClick = { menuOpen = false; onAddToQueue() },
+                        )
+                    }
                     if (!isSaved && onSave != null) {
                         DropdownMenuItem(
                             text = { Text("Save to device", color = colors.textPrimary) },

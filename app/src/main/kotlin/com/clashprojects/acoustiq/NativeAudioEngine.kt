@@ -795,6 +795,14 @@ class NativeAudioEngine(
         _snapshotFlow.value = getPlaybackSnapshot()
     }
 
+    /** Clears a temporary network origin label after promotion to a saved library track. */
+    fun clearSourceOrigin() {
+        val src = currentSource ?: return
+        if (src.sourceOriginLabel == null) return
+        currentSource = src.copy(sourceOriginLabel = null)
+        updateSignalPath()
+    }
+
     private fun updateSignalPath() {
         val src = currentSource
         val usb = usbOutput
