@@ -1,6 +1,7 @@
 package com.clashprojects.acoustiq.network
 
 import android.content.Context
+import com.clashprojects.acoustiq.network.smb.SmbProvider
 import com.clashprojects.acoustiq.network.webdav.WebDavProvider
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -17,10 +18,15 @@ class NetworkShareManager(context: Context) {
     val shares: StateFlow<List<NetworkShareConfig>> = store.shares
 
     private val webDavProvider = WebDavProvider()
+    private val smbProvider = SmbProvider()
 
     fun providerFor(type: NetworkShareType): NetworkShareProvider = when (type) {
         NetworkShareType.WEBDAV -> webDavProvider
-        NetworkShareType.SMB -> error("SMB shares are planned for the next step")
+        NetworkShareType.SMB -> smbProvider
+    }
+
+    fun invalidateShare(shareId: String) {
+        smbProvider.invalidate(shareId)
     }
 
     suspend fun testConnection(config: NetworkShareConfig, password: String): Result<Unit> =

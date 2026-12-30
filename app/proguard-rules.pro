@@ -3,3 +3,10 @@
 -keepclassmembers class com.clashprojects.acoustiq.** { *; }
 -keep class com.decent.usbaudio.** { *; }
 -keepclassmembers class com.decent.usbaudio.** { *; }
+
+# Keep smbj runtime protocol handlers and silence unused optional JCA/logging warnings.
+-keep class com.hierynomus.** { *; }
+-dontwarn org.bouncycastle.pqc.**
+-dontwarn org.bouncycastle.jsse.**
+-dontwarn javax.naming.**
+-dontwarn org.slf4j.**

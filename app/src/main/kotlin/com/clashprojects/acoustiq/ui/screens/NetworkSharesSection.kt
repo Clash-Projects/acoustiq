@@ -57,13 +57,14 @@ import com.clashprojects.acoustiq.network.NetworkCleartextPolicy
 import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.network.NetworkShareManager
 import com.clashprojects.acoustiq.network.NetworkShareType
+import com.clashprojects.acoustiq.network.smb.SmbPaths
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
 import kotlinx.coroutines.launch
 
 /**
  * Flat Network Shares group inside Settings -> Library & Folders.
- * Never scans the LAN automatically; connects only to servers the user adds.
+ * Supports WebDAV and SMB2/3 with zero background LAN scanning on launch.
  */
 @Composable
 internal fun NetworkSharesSection(
@@ -104,6 +105,11 @@ internal fun NetworkSharesSection(
     SettingsGroupCard {
         shares.forEachIndexed { idx, share ->
             if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            val subtitleHost = if (share.type == NetworkShareType.SMB) {
+                "${share.endpoint}/${share.shareName}"
+            } else {
+                share.endpoint.removePrefix("https://").removePrefix("http://")
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -121,11 +127,7 @@ internal fun NetworkSharesSection(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = buildString {
-                            append(share.type.label)
-                            append(" · ")
-                            append(share.endpoint.removePrefix("https://").removePrefix("http://"))
-                        },
+                        text = "${share.type.label} · $subtitleHost",
                         style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -158,16 +160,29 @@ internal fun NetworkSharesSection(
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
         }
         SettingsLinkRow(
-            title = "Add WebDAV server",
-            subtitle = "Connect to a home PC, NAS, or HTTPS server",
+            title = "Add SMB share",
+            subtitle = "Windows, macOS, Linux, or NAS shared folder",
             titleColor = colors.accent,
-            onClick = { editorTarget = EditorState.New },
+            onClick = { editorTarget = EditorState.New(NetworkShareType.SMB) },
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+        SettingsLinkRow(
+            title = "Add WebDAV server",
+            subtitle = "Home server, NAS, or HTTPS WebDAV address",
+            titleColor = colors.accent,
+            onClick = { editorTarget = EditorState.New(NetworkShareType.WEBDAV) },
         )
     }
 
     editorTarget?.let { state ->
-        WebDavServerDialog(
-            existing = (state as? EditorState.Edit)?.config,
+        val shareType = when (state) {
+            is EditorState.New -> state.type
+            is EditorState.Edit -> state.config.type
+        }
+        val existing = (state as? EditorState.Edit)?.config
+        NetworkShareEditorDialog(
+            type = shareType,
+            existing = existing,
             manager = manager,
             onDismiss = { editorTarget = null },
             onOpenGuide = { showSetupGuide = true },
@@ -213,6 +228,7 @@ internal fun NetworkSharesSection(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        manager.invalidateShare(cfg.id)
                         manager.store.removeShare(cfg.id)
                         pendingDelete = null
                         onMessage("Removed ${cfg.name}")
@@ -226,12 +242,13 @@ internal fun NetworkSharesSection(
 }
 
 private sealed interface EditorState {
-    data object New : EditorState
+    data class New(val type: NetworkShareType) : EditorState
     data class Edit(val config: NetworkShareConfig) : EditorState
 }
 
 @Composable
-private fun WebDavServerDialog(
+private fun NetworkShareEditorDialog(
+    type: NetworkShareType,
     existing: NetworkShareConfig?,
     manager: NetworkShareManager,
     onDismiss: () -> Unit,
@@ -239,35 +256,60 @@ private fun WebDavServerDialog(
     onSaved: (String) -> Unit,
     onRequestRemove: (NetworkShareConfig) -> Unit,
 ) {
+    val isSmb = type == NetworkShareType.SMB
     val colors = LocalAcoustiQColors.current
     val scope = rememberCoroutineScope()
 
-    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
-    var serverUrl by remember(existing?.id) { mutableStateOf(existing?.endpoint.orEmpty()) }
-    var folderPath by remember(existing?.id) { mutableStateOf(existing?.basePath.orEmpty()) }
-    var username by remember(existing?.id) { mutableStateOf(existing?.username.orEmpty()) }
+    var name by remember(existing?.id, type) { mutableStateOf(existing?.name.orEmpty()) }
+    var endpoint by remember(existing?.id, type) { mutableStateOf(existing?.endpoint.orEmpty()) }
+    var shareName by remember(existing?.id, type) { mutableStateOf(existing?.shareName.orEmpty()) }
+    var folderPath by remember(existing?.id, type) { mutableStateOf(existing?.basePath.orEmpty()) }
+    var username by remember(existing?.id, type) { mutableStateOf(existing?.username.orEmpty()) }
     // Pre-fill saved password masked in memory so Edit reflects what is stored.
-    var password by remember(existing?.id) {
+    var password by remember(existing?.id, type) {
         mutableStateOf(if (existing != null && existing.hasPassword) manager.store.getPassword(existing.id) else "")
     }
-    var showPassword by remember(existing?.id) { mutableStateOf(false) }
+    var showPassword by remember(existing?.id, type) { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var statusOk by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
 
-    DisposableEffect(existing?.id) {
+    DisposableEffect(existing?.id, type) {
         onDispose { password = "" }
     }
 
-    fun candidateConfig(): NetworkShareConfig = NetworkShareConfig(
-        id = existing?.id ?: "preview",
-        name = name.trim().ifBlank { serverUrl.trim() },
-        type = NetworkShareType.WEBDAV,
-        endpoint = serverUrl.trim().trimEnd('/'),
-        basePath = folderPath.trim(),
-        username = username.trim(),
-        hasPassword = password.isNotEmpty(),
-    )
+    fun validateInput(): String? = if (isSmb) {
+        SmbPaths.checkServer(endpoint, shareName)
+    } else {
+        NetworkCleartextPolicy.checkUrl(endpoint)
+    }
+
+    fun candidateConfig(): NetworkShareConfig {
+        val cleanEndpoint = if (isSmb) SmbPaths.endpointLabel(endpoint) else endpoint.trim().trimEnd('/')
+        val cleanShare = if (isSmb) SmbPaths.cleanShareName(shareName) else ""
+        return NetworkShareConfig(
+            id = existing?.id ?: "preview",
+            name = name.trim().ifBlank { if (isSmb) "$cleanEndpoint/$cleanShare" else cleanEndpoint },
+            type = type,
+            endpoint = cleanEndpoint,
+            basePath = folderPath.trim(),
+            username = username.trim(),
+            shareName = cleanShare,
+            hasPassword = password.isNotEmpty(),
+        )
+    }
+
+    val titleText = when {
+        existing == null && isSmb -> "Add SMB share"
+        existing == null -> "Add WebDAV server"
+        isSmb -> "Edit SMB share"
+        else -> "Edit WebDAV server"
+    }
+    val noticeText = if (isSmb) {
+        "Connects via SMB2/3 only to servers on your local network or private VPN."
+    } else {
+        "Connects only to servers you add on your local network or HTTPS."
+    }
 
     // Fixed-width solid Dialog keeps typing smooth with zero AlertDialog resize jitter.
     Dialog(
@@ -294,7 +336,7 @@ private fun WebDavServerDialog(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .heightIn(max = 650.dp)
+                    .heightIn(max = 670.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(colors.surface)
                     .border(0.5.dp, colors.hairline, RoundedCornerShape(22.dp))
@@ -312,7 +354,7 @@ private fun WebDavServerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (existing == null) "Add WebDAV server" else "Edit WebDAV server",
+                        text = titleText,
                         style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
                         color = colors.textPrimary,
                     )
@@ -329,7 +371,7 @@ private fun WebDavServerDialog(
                 }
 
                 Text(
-                    text = "Connects only to servers you add on your local network or HTTPS.",
+                    text = noticeText,
                     style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                     color = colors.textSecondary,
                 )
@@ -342,12 +384,20 @@ private fun WebDavServerDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MinimalField(
-                        label = "Server URL",
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        placeholder = "http://192.168.1.10:8080/music",
+                        label = if (isSmb) "Server address" else "Server URL",
+                        value = endpoint,
+                        onValueChange = { endpoint = it },
+                        placeholder = if (isSmb) "192.168.1.10 or nas.local" else "http://192.168.1.10:8080/music",
                         keyboardType = KeyboardType.Uri,
                     )
+                    if (isSmb) {
+                        MinimalField(
+                            label = "Share name",
+                            value = shareName,
+                            onValueChange = { shareName = it },
+                            placeholder = "Music",
+                        )
+                    }
                     MinimalField(
                         label = "Label",
                         value = name,
@@ -358,7 +408,7 @@ private fun WebDavServerDialog(
                         label = "Username",
                         value = username,
                         onValueChange = { username = it },
-                        placeholder = "Optional",
+                        placeholder = if (isSmb) "Optional (guest if blank)" else "Optional",
                     )
                     MinimalField(
                         label = "Password",
@@ -389,7 +439,7 @@ private fun WebDavServerDialog(
                     )
                 }
 
-                // Full-width tonal test button; optional so offline servers can still be saved.
+                // Full-width tonal test button; optional so asleep servers can still be saved.
                 val testBg = when {
                     statusOk -> colors.genuineEmerald.copy(alpha = if (colors.isDark) 0.16f else 0.12f)
                     statusText != null -> colors.fakeCoral.copy(alpha = if (colors.isDark) 0.15f else 0.10f)
@@ -406,10 +456,10 @@ private fun WebDavServerDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .background(testBg)
                         .clickable(enabled = !testing) {
-                            val urlError = NetworkCleartextPolicy.checkUrl(serverUrl)
-                            if (urlError != null) {
+                            val validationError = validateInput()
+                            if (validationError != null) {
                                 statusOk = false
-                                statusText = urlError
+                                statusText = validationError
                                 return@clickable
                             }
                             testing = true
@@ -500,22 +550,25 @@ private fun WebDavServerDialog(
                         }
                         TextButton(
                             onClick = {
-                                val urlError = NetworkCleartextPolicy.checkUrl(serverUrl)
-                                if (urlError != null) {
+                                val validationError = validateInput()
+                                if (validationError != null) {
                                     statusOk = false
-                                    statusText = urlError
+                                    statusText = validationError
                                     return@TextButton
                                 }
+                                val candidate = candidateConfig()
                                 val saved = manager.store.saveShare(
                                     existingId = existing?.id,
-                                    name = name,
-                                    type = NetworkShareType.WEBDAV,
-                                    endpoint = serverUrl,
+                                    name = candidate.name,
+                                    type = type,
+                                    endpoint = candidate.endpoint,
                                     basePath = folderPath,
                                     username = username,
                                     password = password.takeIf { it.isNotEmpty() },
                                     keepExistingPassword = false,
+                                    shareName = candidate.shareName,
                                 )
+                                manager.invalidateShare(saved.id)
                                 onSaved(if (existing == null) "Saved ${saved.name}" else "Updated ${saved.name}")
                             },
                         ) {
@@ -602,7 +655,7 @@ private fun NetworkSetupGuideDialog(onDismiss: () -> Unit) {
         shape = RoundedCornerShape(22.dp),
         title = {
             Text(
-                text = "How to set up WebDAV",
+                text = "How to set up network shares",
                 style = AcoustiQTypography.RowTitle.copy(fontSize = 17.sp),
                 color = colors.textPrimary,
             )
@@ -610,20 +663,20 @@ private fun NetworkSetupGuideDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GuidePoint(
-                    title = "1. Same Wi-Fi or HTTPS",
-                    body = "Put your computer or NAS and this device on the same Wi-Fi. Remote servers require HTTPS.",
+                    title = "1. Same Wi-Fi or private VPN",
+                    body = "Put your computer or NAS and this device on the same home Wi-Fi. Remote WebDAV servers require HTTPS.",
                 )
                 GuidePoint(
-                    title = "2. Turn on WebDAV",
-                    body = "Enable WebDAV on your NAS, Nextcloud, or a WebDAV server app on Windows, macOS, or Linux, then copy its address and port.",
+                    title = "2. Turn on SMB or WebDAV",
+                    body = "For SMB, turn on file sharing on Windows, macOS, Linux, or your NAS and note its IP address and share name. For WebDAV, enable it on your NAS, Nextcloud, or server app.",
                 )
                 GuidePoint(
                     title = "3. Sign-in stays private",
                     body = "Username and password are optional. Saved logins are encrypted on this device and left out of backups.",
                 )
                 GuidePoint(
-                    title = "4. Temporary cache",
-                    body = "Songs download briefly while playing and never change your server files. Clear them anytime in Settings > Storage.",
+                    title = "4. Cache or save offline",
+                    body = "Tapping a song caches it temporarily and never edits server files. Clear the cache in Settings > Storage, or save songs to Music/AcoustiQ for permanent offline play.",
                 )
             }
         },

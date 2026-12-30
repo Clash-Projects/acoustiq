@@ -138,6 +138,23 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            // Strip unused post-quantum BouncyCastle data and duplicate license files brought in by smbj.
+            excludes += setOf(
+                "org/bouncycastle/pqc/**",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/LICENSE.md",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+                "META-INF/NOTICE.md",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            )
+        }
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
@@ -179,6 +196,7 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
+    implementation(libs.smbj)
     implementation(libs.androidx.media)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.exoplayer)
