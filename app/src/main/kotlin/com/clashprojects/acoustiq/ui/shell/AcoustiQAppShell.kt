@@ -218,6 +218,7 @@ fun AcoustiQAppShell(
         val backdrop = rememberLayerBackdrop()
         val playerBackdrop = rememberLayerBackdrop()
         val settingsBackdrop = rememberLayerBackdrop()
+        val networkBrowserBackdrop = rememberLayerBackdrop()
 
         val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -535,6 +536,7 @@ fun AcoustiQAppShell(
                 NetworkBrowserSheet(
                     share = share,
                     controller = controller,
+                    browserBackdrop = if (glassActive) networkBrowserBackdrop else null,
                     currentTrackPath = currentTrack?.filePath,
                     isPlaying = isPlaying,
                     allowOnlineCovers = appSettings.onlineMediaEnabled && appSettings.autoFetchCovers,

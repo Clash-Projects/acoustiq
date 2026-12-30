@@ -71,8 +71,8 @@ import com.clashprojects.acoustiq.ui.components.rememberOverlayProgress
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.GlassMode
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -86,6 +86,7 @@ import java.util.Locale
 fun NetworkBrowserSheet(
     share: NetworkShareConfig,
     controller: PlaybackController,
+    browserBackdrop: LayerBackdrop?,
     currentTrackPath: String?,
     isPlaying: Boolean,
     allowOnlineCovers: Boolean,
@@ -116,7 +117,7 @@ fun NetworkBrowserSheet(
 
     val currentPath = stack.lastOrNull().orEmpty()
     val hasMiniPlayer = currentTrackPath != null
-    val glassActive = LocalGlassMode.current != GlassMode.OFF && isLiquidGlassSupported()
+    val glassActive = LocalGlassMode.current != GlassMode.OFF && isLiquidGlassSupported() && browserBackdrop != null
     val browserBackdrop = rememberLayerBackdrop()
 
     BackHandler(enabled = overlayActive) {
@@ -209,19 +210,24 @@ fun NetworkBrowserSheet(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { this.alpha = alpha }
-            .background(colors.canvas)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-            )
-            .statusBarsPadding(),
+            ),
     ) {
-        Column(
+        // Record opaque canvas + list rows inside layerBackdrop so glass blur matches Home/Library.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (glassActive) Modifier.layerBackdrop(browserBackdrop) else Modifier),
+                .then(if (glassActive && browserBackdrop != null) Modifier.layerBackdrop(browserBackdrop) else Modifier)
+                .background(colors.canvas),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -386,6 +392,7 @@ fun NetworkBrowserSheet(
                     }
                 }
             }
+        }
         }
 
         if (hasMiniPlayer) {
