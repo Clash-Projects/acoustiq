@@ -32,17 +32,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -60,10 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +89,10 @@ import com.clashprojects.acoustiq.ui.chrome.LocalAppBackdrop
 import com.clashprojects.acoustiq.ui.chrome.LocalGlassMode
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.ActivePlayingBars
+import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
+import com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay
 import com.clashprojects.acoustiq.ui.components.LocalOverlayActive
+import com.clashprojects.acoustiq.ui.components.PopupMenuActionRow
 import com.clashprojects.acoustiq.ui.components.acoustiQPageTransition
 import com.clashprojects.acoustiq.ui.components.rememberOverlayProgress
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
@@ -100,6 +109,12 @@ private data class BatchSaveProgress(
     val done: Int,
     val total: Int,
     val currentFileFraction: Float,
+)
+
+private data class NetworkRowMenuTarget(
+    val entry: NetworkEntry,
+    val isSaved: Boolean,
+    val anchorBounds: Rect?,
 )
 
 /**
@@ -144,6 +159,7 @@ fun NetworkBrowserSheet(
     var refreshTick by remember(share.id) { mutableIntStateOf(0) }
     var cacheTick by remember(share.id) { mutableIntStateOf(0) }
     var savedNames by remember(share.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var menuTarget by remember(share.id) { mutableStateOf<NetworkRowMenuTarget?>(null) }
     val savedFilesRevision by controller.savedFilesRevision.collectAsStateWithLifecycle()
 
     LaunchedEffect(share.id, cacheTick, savedFilesRevision) {
@@ -531,12 +547,9 @@ fun NetworkBrowserSheet(
                                                 startFetch(entry, onPlayEntry)
                                             }
                                         },
-                                        onPlayNext = if (!entry.isFolder) {
-                                            { startFetch(entry) { e, p -> onQueueEntry(e, true, p) } }
-                                        } else null,
-                                        onAddToQueue = if (!entry.isFolder) {
-                                            { startFetch(entry) { e, p -> onQueueEntry(e, false, p) } }
-                                        } else null,
+                                        onOpenMenu = { bounds ->
+                                            menuTarget = NetworkRowMenuTarget(entry, isSaved, bounds)
+                                        },
                                         onSave = if (!entry.isFolder) {
                                             { startFetch(entry, onSaveEntry) }
                                         } else {
@@ -544,11 +557,6 @@ fun NetworkBrowserSheet(
                                         },
                                         onCancel = {
                                             if (batchJob != null) cancelBatchSave() else cancelActiveDownload()
-                                        },
-                                        onInspect = if (!entry.isFolder) {
-                                            { startFetch(entry, onInspectEntry) }
-                                        } else {
-                                            null
                                         },
                                     )
                                 }
@@ -559,10 +567,10 @@ fun NetworkBrowserSheet(
             }
         }
 
-        if (hasMiniPlayer) {
-            CompositionLocalProvider(
-                LocalAppBackdrop provides if (glassActive) browserBackdrop else null,
-            ) {
+        CompositionLocalProvider(
+            LocalAppBackdrop provides if (glassActive) browserBackdrop else null,
+        ) {
+            if (hasMiniPlayer) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -575,6 +583,41 @@ fun NetworkBrowserSheet(
                         controller = controller,
                         isCompactInline = false,
                         onOpenNowPlaying = onOpenNowPlaying,
+                    )
+                }
+            }
+            AnimatedNullableOverlay(value = menuTarget) { target ->
+                AnchoredFrostPopover(
+                    anchorBoundsInWindow = target.anchorBounds,
+                    onDismiss = { menuTarget = null },
+                    width = 236.dp,
+                ) {
+                    PopupMenuActionRow(
+                        icon = Icons.Rounded.PlayArrow,
+                        label = if (target.isSaved) "Play saved copy" else "Play",
+                        onClick = { menuTarget = null; startFetch(target.entry, onPlayEntry) },
+                    )
+                    PopupMenuActionRow(
+                        icon = Icons.Rounded.QueuePlayNext,
+                        label = "Play next",
+                        onClick = { menuTarget = null; startFetch(target.entry) { e, p -> onQueueEntry(e, true, p) } },
+                    )
+                    PopupMenuActionRow(
+                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        label = "Add to queue",
+                        onClick = { menuTarget = null; startFetch(target.entry) { e, p -> onQueueEntry(e, false, p) } },
+                    )
+                    if (!target.isSaved) {
+                        PopupMenuActionRow(
+                            icon = Icons.Rounded.DownloadForOffline,
+                            label = "Save to device",
+                            onClick = { menuTarget = null; startFetch(target.entry, onSaveEntry) },
+                        )
+                    }
+                    PopupMenuActionRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        label = "Inspect track",
+                        onClick = { menuTarget = null; startFetch(target.entry, onInspectEntry) },
                     )
                 }
             }
@@ -670,14 +713,12 @@ private fun NetworkEntryRow(
     isDownloading: Boolean,
     downloadLabel: String,
     onClick: () -> Unit,
-    onPlayNext: (() -> Unit)?,
-    onAddToQueue: (() -> Unit)?,
+    onOpenMenu: (Rect?) -> Unit,
     onSave: (() -> Unit)?,
     onCancel: () -> Unit,
-    onInspect: (() -> Unit)?,
 ) {
     val colors = LocalAcoustiQColors.current
-    var menuOpen by remember(entry.path) { mutableStateOf(false) }
+    var anchorBounds by remember(entry.path) { mutableStateOf<Rect?>(null) }
 
     val displayTitle = remember(entry.displayName, entry.isFolder) {
         if (entry.isFolder) entry.displayName else NetworkSharePaths.displayTitleWithoutExtension(entry.displayName)
@@ -830,69 +871,20 @@ private fun NetworkEntryRow(
                     )
                 }
             }
-            Box {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { menuOpen = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Track options",
-                        tint = colors.textSecondary.copy(alpha = 0.78f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    containerColor = colors.surface,
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = if (isSaved) "Play saved copy" else "Play",
-                                color = colors.textPrimary,
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onClick()
-                        },
-                    )
-                    if (onPlayNext != null) {
-                        DropdownMenuItem(
-                            text = { Text("Play next", color = colors.textPrimary) },
-                            onClick = { menuOpen = false; onPlayNext() },
-                        )
-                    }
-                    if (onAddToQueue != null) {
-                        DropdownMenuItem(
-                            text = { Text("Add to queue", color = colors.textPrimary) },
-                            onClick = { menuOpen = false; onAddToQueue() },
-                        )
-                    }
-                    if (!isSaved && onSave != null) {
-                        DropdownMenuItem(
-                            text = { Text("Save to device", color = colors.textPrimary) },
-                            onClick = {
-                                menuOpen = false
-                                onSave()
-                            },
-                        )
-                    }
-                    if (onInspect != null) {
-                        DropdownMenuItem(
-                            text = { Text("Inspect track", color = colors.textPrimary) },
-                            onClick = {
-                                menuOpen = false
-                                onInspect()
-                            },
-                        )
-                    }
-                }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .onGloballyPositioned { coords -> anchorBounds = coords.boundsInWindow() }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onOpenMenu(anchorBounds) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = colors.textSecondary.copy(alpha = 0.78f),
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
