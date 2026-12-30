@@ -2,45 +2,60 @@ package com.clashprojects.acoustiq.network.webdav
 
 import com.clashprojects.acoustiq.network.NetworkEntry
 import org.w3c.dom.Element
+import org.w3c.dom.Node
+import java.io.IOException
 import java.net.URLDecoder
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Hardened parser for untrusted WebDAV PROPFIND multistatus XML responses.
- * Rejects DOCTYPE declarations and disables external entities/XInclude so a malicious
- * server cannot read local files or blow up memory during parsing.
+ * Rejects DOCTYPE declarations and disables external entities/XInclude where supported
+ * so Android's built-in parser does not fail on unsupported optional flags.
  */
 object WebDavXmlParser {
 
-    fun parseMultistatus(xml: String, dirUrl: String): List<NetworkEntry> {
+    fun parseMultistatus(
+        xml: String,
+        dirUrl: String,
+        factoryProvider: () -> DocumentBuilderFactory = { DocumentBuilderFactory.newInstance() },
+    ): List<NetworkEntry> = runCatching {
+        parseMultistatusOrThrow(xml, dirUrl, factoryProvider)
+    }.getOrDefault(emptyList())
+
+    fun parseMultistatusOrThrow(
+        xml: String,
+        dirUrl: String,
+        factoryProvider: () -> DocumentBuilderFactory = { DocumentBuilderFactory.newInstance() },
+    ): List<NetworkEntry> {
         if (xml.isBlank()) return emptyList()
         // Reject DOCTYPE up front as defense in depth if a platform parser ignores a feature flag.
         if (xml.contains("<!DOCTYPE", ignoreCase = true) || xml.contains("<!ENTITY", ignoreCase = true)) {
             return emptyList()
         }
-        val doc = runCatching {
-            hardenedFactory().newDocumentBuilder().parse(xml.byteInputStream(Charsets.UTF_8))
-        }.getOrNull() ?: return emptyList()
+        val doc = try {
+            hardenedFactory(factoryProvider()).newDocumentBuilder().parse(xml.byteInputStream(Charsets.UTF_8))
+        } catch (err: Exception) {
+            throw IOException("Could not read folder listing from server: ${err.message ?: "invalid XML"}", err)
+        }
 
-        val responses = doc.getElementsByTagNameNS("*", "response")
-        val out = ArrayList<NetworkEntry>(responses.length)
-        for (i in 0 until responses.length) {
-            val node = responses.item(i) as? Element ?: continue
-            val href = firstChildText(node, "href")?.trim().orEmpty()
+        val root = doc.documentElement ?: return emptyList()
+        val responseNodes = collectElementsByLocalName(root, "response")
+        val out = ArrayList<NetworkEntry>(responseNodes.size)
+        for (node in responseNodes) {
+            val href = firstDescendantText(node, "href")?.trim().orEmpty()
             if (href.isEmpty()) continue
             val resolved = resolveHref(dirUrl, href)
             if (isSameUrl(resolved, dirUrl)) continue
 
-            val displayName = firstChildText(node, "displayname")
+            val displayName = firstDescendantText(node, "displayname")
                 ?.trim()
                 .orEmpty()
                 .ifBlank { decodedLastSegment(resolved) }
-            val resourceType = node.getElementsByTagNameNS("*", "resourcetype").item(0) as? Element
-            val isFolder = resourceType
-                ?.getElementsByTagNameNS("*", "collection")?.length?.let { it > 0 } == true
-            val contentType = firstChildText(node, "getcontenttype")?.trim()?.takeIf { it.isNotEmpty() }
-            val sizeBytes = firstChildText(node, "getcontentlength")?.trim()?.toLongOrNull() ?: -1L
+            val resourceType = firstDescendantElement(node, "resourcetype")
+            val isFolder = resourceType != null && firstDescendantElement(resourceType, "collection") != null
+            val contentType = firstDescendantText(node, "getcontenttype")?.trim()?.takeIf { it.isNotEmpty() }
+            val sizeBytes = firstDescendantText(node, "getcontentlength")?.trim()?.toLongOrNull() ?: -1L
 
             out.add(
                 NetworkEntry(
@@ -70,10 +85,11 @@ object WebDavXmlParser {
         return if (trimmed.startsWith('/')) "$origin$trimmed" else "$base/$trimmed"
     }
 
-    private fun hardenedFactory(): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
-        isNamespaceAware = true
-        isXIncludeAware = false
-        isExpandEntityReferences = false
+    private fun hardenedFactory(factory: DocumentBuilderFactory): DocumentBuilderFactory = factory.apply {
+        runCatching { isNamespaceAware = true }
+        // Android's built-in XML parser throws UnsupportedOperationException on setXIncludeAware.
+        runCatching { isXIncludeAware = false }
+        runCatching { isExpandEntityReferences = false }
         setFeatureSafely(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         setFeatureSafely("http://apache.org/xml/features/disallow-doctype-decl", true)
         setFeatureSafely("http://xml.org/sax/features/external-general-entities", false)
@@ -85,8 +101,48 @@ object WebDavXmlParser {
         runCatching { setFeature(feature, value) }
     }
 
-    private fun firstChildText(element: Element, localName: String): String? =
-        element.getElementsByTagNameNS("*", localName).item(0)?.textContent
+    private fun collectElementsByLocalName(root: Element, localName: String): List<Element> {
+        val out = ArrayList<Element>()
+        fun walk(element: Element) {
+            val children = element.childNodes
+            for (i in 0 until children.length) {
+                val child = children.item(i)
+                if (child.nodeType == Node.ELEMENT_NODE && child is Element) {
+                    if (localNameOf(child).equals(localName, ignoreCase = true)) {
+                        out.add(child)
+                    } else {
+                        walk(child)
+                    }
+                }
+            }
+        }
+        if (localNameOf(root).equals(localName, ignoreCase = true)) {
+            out.add(root)
+        } else {
+            walk(root)
+        }
+        return out
+    }
+
+    private fun firstDescendantElement(root: Element, localName: String): Element? {
+        val children = root.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i)
+            if (child.nodeType == Node.ELEMENT_NODE && child is Element) {
+                if (localNameOf(child).equals(localName, ignoreCase = true)) return child
+                val nested = firstDescendantElement(child, localName)
+                if (nested != null) return nested
+            }
+        }
+        return null
+    }
+
+    private fun firstDescendantText(root: Element, localName: String): String? =
+        firstDescendantElement(root, localName)?.textContent
+
+    private fun localNameOf(element: Element): String =
+        element.localName?.takeIf { it.isNotEmpty() }
+            ?: element.nodeName.substringAfter(':')
 
     private fun isSameUrl(a: String, b: String): Boolean {
         fun norm(u: String) = decodeQuietly(u).trim().trimEnd('/').lowercase()

@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.parsers.DocumentBuilderFactory
 
 class WebDavXmlParserTest {
 
@@ -91,5 +93,72 @@ class WebDavXmlParserTest {
         assertEquals("01 - Midnight.flac", file.displayName)
         assertEquals(34567890L, file.sizeBytes)
         assertEquals("audio/flac", file.contentType)
+    }
+
+    @Test
+    fun parsesRcloneResponseWhenOptionalXmlFlagsThrowOnAndroid() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response>
+                <D:href>/</D:href>
+                <D:propstat>
+                  <D:prop>
+                    <D:resourcetype><D:collection/></D:resourcetype>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+              <D:response>
+                <D:href>/Albums/</D:href>
+                <D:propstat>
+                  <D:prop>
+                    <D:resourcetype><D:collection/></D:resourcetype>
+                    <D:displayname>Albums</D:displayname>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+              <D:response>
+                <D:href>/The%20Weeknd%20-%20Starboy%20%28feat.%20Daft%20Punk%29.flac</D:href>
+                <D:propstat>
+                  <D:prop>
+                    <D:resourcetype/>
+                    <D:getcontentlength>26948403</D:getcontentlength>
+                    <D:getcontenttype>audio/flac</D:getcontenttype>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+            </D:multistatus>
+        """.trimIndent()
+
+        val delegate = DocumentBuilderFactory.newInstance()
+        val androidLikeFactory = object : DocumentBuilderFactory() {
+            override fun setXIncludeAware(state: Boolean) {
+                throw UnsupportedOperationException("Not supported on Android")
+            }
+
+            override fun setExpandEntityReferences(expandEntityRef: Boolean) {
+                throw UnsupportedOperationException("Not supported on Android")
+            }
+
+            override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+            override fun setAttribute(name: String?, value: Any?) = delegate.setAttribute(name, value)
+            override fun getAttribute(name: String?): Any? = delegate.getAttribute(name)
+            override fun setFeature(name: String?, value: Boolean) = delegate.setFeature(name, value)
+            override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+        }
+
+        val entries = WebDavXmlParser.parseMultistatusOrThrow(
+            xml = xml,
+            dirUrl = "http://192.168.240.1:8080",
+            factoryProvider = { androidLikeFactory },
+        )
+        assertEquals(2, entries.size)
+        assertTrue(entries[0].isFolder)
+        assertEquals("Albums", entries[0].displayName)
+        assertTrue(entries[1].isAudio)
+        assertEquals("The Weeknd - Starboy (feat. Daft Punk).flac", entries[1].displayName)
     }
 }

@@ -81,7 +81,7 @@ class WebDavProvider(
                     throw IOException(friendlyHttpError(response.code))
                 }
                 val xml = response.body?.string().orEmpty()
-                WebDavXmlParser.parseMultistatus(xml, targetUrl)
+                WebDavXmlParser.parseMultistatusOrThrow(xml, targetUrl)
             }
 
             val visible = entries

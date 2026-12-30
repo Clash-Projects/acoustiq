@@ -3,21 +3,33 @@ package com.clashprojects.acoustiq.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,12 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.clashprojects.acoustiq.network.NetworkCleartextPolicy
 import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.network.NetworkShareManager
@@ -191,14 +207,22 @@ private fun WebDavServerDialog(
     val colors = LocalAcoustiQColors.current
     val scope = rememberCoroutineScope()
 
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var serverUrl by remember { mutableStateOf(existing?.endpoint.orEmpty()) }
-    var folderPath by remember { mutableStateOf(existing?.basePath.orEmpty()) }
-    var username by remember { mutableStateOf(existing?.username.orEmpty()) }
-    var password by remember { mutableStateOf("") }
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var serverUrl by remember(existing?.id) { mutableStateOf(existing?.endpoint.orEmpty()) }
+    var folderPath by remember(existing?.id) { mutableStateOf(existing?.basePath.orEmpty()) }
+    var username by remember(existing?.id) { mutableStateOf(existing?.username.orEmpty()) }
+    // Pre-fill saved password masked in memory so Edit clearly reflects what is saved.
+    var password by remember(existing?.id) {
+        mutableStateOf(if (existing != null && existing.hasPassword) manager.store.getPassword(existing.id) else "")
+    }
+    var showPassword by remember(existing?.id) { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
+
+    DisposableEffect(existing?.id) {
+        onDispose { password = "" }
+    }
 
     fun candidateConfig(): NetworkShareConfig = NetworkShareConfig(
         id = existing?.id ?: "preview",
@@ -207,78 +231,115 @@ private fun WebDavServerDialog(
         endpoint = serverUrl.trim().trimEnd('/'),
         basePath = folderPath.trim(),
         username = username.trim(),
-        hasPassword = password.isNotEmpty() || existing?.hasPassword == true,
+        hasPassword = password.isNotEmpty(),
     )
 
-    fun effectivePassword(): String =
-        if (password.isNotEmpty() || existing == null) password else manager.store.getPassword(existing.id)
-
-    AlertDialog(
+    // Fixed-width solid Dialog avoids AlertDialog wrap-content resize jitter while typing.
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = {
-            Text(
-                text = if (existing == null) "Add WebDAV server" else "Edit WebDAV server",
-                style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
-                color = colors.textPrimary,
-            )
-        },
-        text = {
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .heightIn(max = 640.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.hairline, RoundedCornerShape(22.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Text(
+                    text = if (existing == null) "Add WebDAV server" else "Edit WebDAV server",
+                    style = AcoustiQTypography.RowTitle.copy(fontSize = 18.sp),
+                    color = colors.textPrimary,
+                )
                 Text(
                     text = "Connects only to servers you add on your local network or HTTPS.",
                     style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                     color = colors.textSecondary,
                 )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Label (optional)") },
-                    placeholder = { Text("Home NAS") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text("Server URL") },
-                    placeholder = { Text("http://192.168.1.10:8080/music") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = folderPath,
-                    onValueChange = { folderPath = it },
-                    label = { Text("Start folder (optional)") },
-                    placeholder = { Text("FLAC") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Username (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = {
-                        Text(if (existing?.hasPassword == true) "Password (leave blank to keep)" else "Password (optional)")
-                    },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Label (optional)") },
+                        placeholder = { Text("Home NAS") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text("Server URL") },
+                        placeholder = { Text("http://192.168.1.10:8080/music") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = folderPath,
+                        onValueChange = { folderPath = it },
+                        label = { Text("Start folder (optional)") },
+                        placeholder = { Text("FLAC") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password (optional)") },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showPassword) "Hide password" else "Show password",
+                                    tint = colors.textSecondary,
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -304,7 +365,7 @@ private fun WebDavServerDialog(
                                 testing = true
                                 statusText = null
                                 scope.launch {
-                                    val result = manager.testConnection(candidateConfig(), effectivePassword())
+                                    val result = manager.testConnection(candidateConfig(), password)
                                     testing = false
                                     result.onSuccess {
                                         statusIsError = false
@@ -338,37 +399,40 @@ private fun WebDavServerDialog(
                         color = if (statusIsError) colors.fakeCoral else colors.genuineEmerald,
                     )
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = colors.textSecondary)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val urlError = NetworkCleartextPolicy.checkUrl(serverUrl)
-                    if (urlError != null) {
-                        statusIsError = true
-                        statusText = urlError
-                        return@TextButton
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = colors.textSecondary)
                     }
-                    val saved = manager.store.saveShare(
-                        existingId = existing?.id,
-                        name = name,
-                        type = NetworkShareType.WEBDAV,
-                        endpoint = serverUrl,
-                        basePath = folderPath,
-                        username = username,
-                        password = password.takeIf { it.isNotEmpty() },
-                        keepExistingPassword = existing?.hasPassword == true && password.isEmpty(),
-                    )
-                    onSaved(if (existing == null) "Saved ${saved.name}" else "Updated ${saved.name}")
-                },
-            ) {
-                Text("Save", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    TextButton(
+                        onClick = {
+                            val urlError = NetworkCleartextPolicy.checkUrl(serverUrl)
+                            if (urlError != null) {
+                                statusIsError = true
+                                statusText = urlError
+                                return@TextButton
+                            }
+                            val saved = manager.store.saveShare(
+                                existingId = existing?.id,
+                                name = name,
+                                type = NetworkShareType.WEBDAV,
+                                endpoint = serverUrl,
+                                basePath = folderPath,
+                                username = username,
+                                password = password.takeIf { it.isNotEmpty() },
+                                keepExistingPassword = false,
+                            )
+                            onSaved(if (existing == null) "Saved ${saved.name}" else "Updated ${saved.name}")
+                        },
+                    ) {
+                        Text("Save", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
-        },
-    )
+        }
+    }
 }
