@@ -2,6 +2,7 @@ package com.clashprojects.acoustiq.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clashprojects.acoustiq.network.NetworkEntry
+import com.clashprojects.acoustiq.network.NetworkListing
 import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.network.NetworkShareManager
 import com.clashprojects.acoustiq.network.NetworkSharePaths
@@ -67,6 +69,7 @@ import com.clashprojects.acoustiq.ui.chrome.LocalGlassMode
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
 import com.clashprojects.acoustiq.ui.components.ActivePlayingBars
 import com.clashprojects.acoustiq.ui.components.LocalOverlayActive
+import com.clashprojects.acoustiq.ui.components.acoustiQPageTransition
 import com.clashprojects.acoustiq.ui.components.rememberOverlayProgress
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.GlassMode
@@ -105,8 +108,8 @@ fun NetworkBrowserSheet(
     val scope = rememberCoroutineScope()
 
     val stack = remember(share.id) { mutableStateListOf(share.basePath) }
-    var entries by remember(share.id) { mutableStateOf<List<NetworkEntry>>(emptyList()) }
-    var folderCover by remember(share.id) { mutableStateOf<NetworkEntry?>(null) }
+    // Keep fetched folders in memory for the open session so back-slide transitions stay instant.
+    var folderListings by remember(share.id) { mutableStateOf<Map<String, NetworkListing>>(emptyMap()) }
     var loading by remember(share.id) { mutableStateOf(false) }
     var errorText by remember(share.id) { mutableStateOf<String?>(null) }
     var activeDownloadPath by remember(share.id) { mutableStateOf<String?>(null) }
@@ -116,6 +119,8 @@ fun NetworkBrowserSheet(
     var cacheTick by remember(share.id) { mutableIntStateOf(0) }
 
     val currentPath = stack.lastOrNull().orEmpty()
+    val currentListing = folderListings[currentPath]
+    val entries = currentListing?.entries.orEmpty()
     val hasMiniPlayer = currentTrackPath != null
     val glassActive = LocalGlassMode.current != GlassMode.OFF && isLiquidGlassSupported() && browserBackdrop != null
 
@@ -129,17 +134,22 @@ fun NetworkBrowserSheet(
     }
 
     LaunchedEffect(share.id, currentPath, refreshTick) {
+        val forceRefresh = refreshTick > 0
+        if (!forceRefresh && folderListings.containsKey(currentPath)) {
+            loading = false
+            errorText = null
+            return@LaunchedEffect
+        }
         loading = true
         errorText = null
         val result = manager.listFolder(share, currentPath)
         loading = false
         result.onSuccess { listing ->
-            entries = listing.entries
-            folderCover = listing.folderCover
+            folderListings = folderListings + (currentPath to listing)
+            refreshTick = 0
         }.onFailure { err ->
-            entries = emptyList()
-            folderCover = null
             errorText = err.message ?: "Could not load folder"
+            refreshTick = 0
         }
     }
 
@@ -208,7 +218,10 @@ fun NetworkBrowserSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer {
+                this.alpha = alpha
+                translationX = (1f - alpha) * 28.dp.toPx()
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -294,99 +307,109 @@ fun NetworkBrowserSheet(
 
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
 
-            when {
-                loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(26.dp),
-                            strokeWidth = 2.5.dp,
-                            color = colors.accent,
-                        )
+            AnimatedContent(
+                targetState = stack.size to currentPath,
+                transitionSpec = { acoustiQPageTransition(forward = targetState.first >= initialState.first) },
+                label = "networkFolderPage",
+            ) { (_, pagePath) ->
+                val pageListing = folderListings[pagePath]
+                val pageEntries = pageListing?.entries.orEmpty()
+                val pageCover = pageListing?.folderCover
+                val showPageLoading = loading && pageListing == null
+                when {
+                    showPageLoading -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                strokeWidth = 2.5.dp,
+                                color = colors.accent,
+                            )
+                        }
                     }
-                }
 
-                errorText != null -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = errorText.orEmpty(),
-                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
-                            color = colors.textSecondary,
-                        )
-                        Text(
-                            text = "Retry",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.accent,
+                    errorText != null && pageListing == null -> {
+                        Column(
                             modifier = Modifier
-                                .padding(top = 14.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { refreshTick++ }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = errorText.orEmpty(),
+                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
+                                color = colors.textSecondary,
+                            )
+                            Text(
+                                text = "Retry",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent,
+                                modifier = Modifier
+                                    .padding(top = 14.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { refreshTick++ }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
                     }
-                }
 
-                entries.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "No folders or audio files here",
-                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
-                            color = colors.textSecondary,
-                        )
+                    pageEntries.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "No folders or audio files here",
+                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 14.sp),
+                                color = colors.textSecondary,
+                            )
+                        }
                     }
-                }
 
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = if (hasMiniPlayer) 96.dp else 28.dp),
-                    ) {
-                        itemsIndexed(entries, key = { _, item -> item.path }) { idx, entry ->
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = colors.hairline,
-                                    modifier = Modifier.padding(start = 70.dp),
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = if (hasMiniPlayer) 96.dp else 28.dp),
+                        ) {
+                            itemsIndexed(pageEntries, key = { _, item -> item.path }) { idx, entry ->
+                                if (idx > 0) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = colors.hairline,
+                                        modifier = Modifier.padding(start = 70.dp),
+                                    )
+                                }
+                                val cachedFile = remember(share.id, entry.path, cacheTick) {
+                                    if (entry.isFolder) null
+                                    else manager.cache.cacheFileFor(share.id, entry.path, entry.displayName)
+                                }
+                                val isCached = cachedFile != null && manager.cache.isCached(share.id, entry.path, entry.displayName)
+                                val isCurrent = cachedFile != null && currentTrackPath == cachedFile.absolutePath
+                                NetworkEntryRow(
+                                    share = share,
+                                    entry = entry,
+                                    folderCover = pageCover,
+                                    manager = manager,
+                                    allowOnlineCovers = allowOnlineCovers,
+                                    wifiOnlyCovers = wifiOnlyCovers,
+                                    isCached = isCached,
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    isDownloading = activeDownloadPath == entry.path,
+                                    downloadLabel = if (activeDownloadPath == entry.path) downloadLabel else "",
+                                    onClick = {
+                                        if (entry.isFolder) {
+                                            stack.add(entry.path)
+                                        } else {
+                                            startFetch(entry, onPlayEntry)
+                                        }
+                                    },
+                                    onCancel = { cancelActiveDownload() },
+                                    onInspect = if (!entry.isFolder) {
+                                        { startFetch(entry, onInspectEntry) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
-                            val cachedFile = remember(share.id, entry.path, cacheTick) {
-                                if (entry.isFolder) null
-                                else manager.cache.cacheFileFor(share.id, entry.path, entry.displayName)
-                            }
-                            val isCached = cachedFile != null && manager.cache.isCached(share.id, entry.path, entry.displayName)
-                            val isCurrent = cachedFile != null && currentTrackPath == cachedFile.absolutePath
-                            NetworkEntryRow(
-                                share = share,
-                                entry = entry,
-                                folderCover = folderCover,
-                                manager = manager,
-                                allowOnlineCovers = allowOnlineCovers,
-                                wifiOnlyCovers = wifiOnlyCovers,
-                                isCached = isCached,
-                                isCurrent = isCurrent,
-                                isPlaying = isCurrent && isPlaying,
-                                isDownloading = activeDownloadPath == entry.path,
-                                downloadLabel = if (activeDownloadPath == entry.path) downloadLabel else "",
-                                onClick = {
-                                    if (entry.isFolder) {
-                                        stack.add(entry.path)
-                                    } else {
-                                        startFetch(entry, onPlayEntry)
-                                    }
-                                },
-                                onCancel = { cancelActiveDownload() },
-                                onInspect = if (!entry.isFolder) {
-                                    { startFetch(entry, onInspectEntry) }
-                                } else {
-                                    null
-                                },
-                            )
                         }
                     }
                 }

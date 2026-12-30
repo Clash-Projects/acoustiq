@@ -3,13 +3,6 @@ package com.clashprojects.acoustiq.ui.shell
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -31,6 +24,7 @@ import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.components.CollectionArtTheme
+import com.clashprojects.acoustiq.ui.components.acoustiQPageTransition
 import com.clashprojects.acoustiq.ui.components.artTheme
 import com.clashprojects.acoustiq.ui.screens.AlbumDetailView
 import com.clashprojects.acoustiq.ui.screens.AlbumsPage
@@ -161,15 +155,7 @@ private fun AnimatedContentTransitionScope<ShellPage>.pageTransition(): ContentT
     } else {
         to.depth > from.depth
     }
-    val direction = if (forward) 1 else -1
-    val slide = tween<IntOffset>(PAGE_SLIDE_MS, easing = FastOutSlowInEasing)
-    return (
-        fadeIn(tween(PAGE_SLIDE_MS, delayMillis = PAGE_FADE_OUT_MS / 2)) +
-            slideInHorizontally(slide) { width -> direction * width / 10 }
-        ) togetherWith (
-        fadeOut(tween(PAGE_FADE_OUT_MS)) +
-            slideOutHorizontally(slide) { width -> -direction * width / 16 }
-        )
+    return acoustiQPageTransition(forward)
 }
 
 @Composable
@@ -497,5 +483,3 @@ private fun findFolderByPath(nodes: List<AudioFolder>, targetPath: String): Audi
     return null
 }
 
-private const val PAGE_SLIDE_MS = 280
-private const val PAGE_FADE_OUT_MS = 110

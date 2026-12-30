@@ -35,7 +35,15 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import com.clashprojects.acoustiq.ui.components.PAGE_FADE_OUT_MS
+import com.clashprojects.acoustiq.ui.components.PAGE_SLIDE_MS
+import com.clashprojects.acoustiq.ui.components.acoustiQPageTransition
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -399,10 +407,19 @@ fun SettingsScreen(
         }
     }
 
+    fun settingsDepth(page: SettingsPage?): Int = when (page) {
+        null -> 0
+        SettingsPage.DSP -> 2
+        else -> 1
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer {
+                this.alpha = alpha
+                translationX = (1f - alpha) * 28.dp.toPx()
+            }
             .background(colors.canvas)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -430,15 +447,31 @@ fun SettingsScreen(
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-                    renderSubPage(activePage ?: SettingsPage.AUDIO, false)
+                    AnimatedContent(
+                        targetState = activePage ?: SettingsPage.AUDIO,
+                        transitionSpec = {
+                            fadeIn(tween(PAGE_SLIDE_MS, delayMillis = PAGE_FADE_OUT_MS / 2)) togetherWith
+                                fadeOut(tween(PAGE_FADE_OUT_MS))
+                        },
+                        label = "settingsDetailPane",
+                    ) { target ->
+                        renderSubPage(target, false)
+                    }
                 }
             }
         } else {
-            val currentSub = activePage
-            if (currentSub == null) {
-                indexContent(Modifier.fillMaxSize())
-            } else {
-                renderSubPage(currentSub, true)
+            AnimatedContent(
+                targetState = activePage,
+                transitionSpec = {
+                    acoustiQPageTransition(forward = settingsDepth(targetState) > settingsDepth(initialState))
+                },
+                label = "settingsSubPage",
+            ) { currentSub ->
+                if (currentSub == null) {
+                    indexContent(Modifier.fillMaxSize())
+                } else {
+                    renderSubPage(currentSub, true)
+                }
             }
         }
     }
