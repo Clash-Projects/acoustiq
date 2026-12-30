@@ -126,10 +126,11 @@ class OnlineLookupParserTest {
         assertEquals(3, all.size)
         assertEquals("Close Sync", all[0].albumName)
         assertTrue(all[0].synced)
-        assertEquals("Far Sync", all[1].albumName)
-        assertTrue(all[1].synced)
-        assertEquals("Plain Alb", all[2].albumName)
-        assertFalse(all[2].synced)
+        // Accurate-length plain lyrics rank ahead of a 12s-off synced mismatch.
+        assertEquals("Plain Alb", all[1].albumName)
+        assertFalse(all[1].synced)
+        assertEquals("Far Sync", all[2].albumName)
+        assertTrue(all[2].synced)
 
         // Best match applies only when multiple results exist and row 0 is within 3s of track length.
         assertTrue(OnlineLookupParsers.isBestLyricsMatch(all, index = 0, targetDurationMs = 180_000L))
