@@ -26,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clashprojects.acoustiq.online.MediaOverrideStore
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -74,8 +76,12 @@ internal fun FullBleedArtworkBackdrop(
     alphaProvider: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
-    val artworkModel = remember(track.id, track.filePath, track.artworkUri) { track.toArtworkModel() }
-    var artState by remember(track.id) { mutableStateOf<Boolean?>(null) }
+    val coverRevs by MediaOverrideStore.coverRevisions.collectAsStateWithLifecycle()
+    val coverRev = coverRevs[track.id] ?: 0
+    val artworkModel = remember(track.id, track.filePath, track.artworkUri, coverRev) {
+        track.toArtworkModel().copy(revision = coverRev)
+    }
+    var artState by remember(track.id, coverRev) { mutableStateOf<Boolean?>(null) }
     val fallbackAlpha = animateFloatAsState(
         targetValue = if (artState == false) 1f else 0f,
         animationSpec = tween(durationMillis = 220),

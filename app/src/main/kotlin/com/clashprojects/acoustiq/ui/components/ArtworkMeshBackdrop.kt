@@ -47,7 +47,7 @@ fun ArtworkMeshBackdrop(
     val context = LocalContext.current
     var meshBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     val artworkKey = remember(artworkModel) {
-        artworkModel?.let { "${it.trackId}_${it.filePath.hashCode()}" } ?: "none"
+        artworkModel?.let { "${it.trackId}_${it.filePath.hashCode()}_r${it.revision}" } ?: "none"
     }
 
     LaunchedEffect(artworkKey) {
