@@ -1,8 +1,12 @@
 package com.clashprojects.acoustiq.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -21,10 +25,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -149,11 +156,11 @@ fun ArtistDetailView(
         MediaOverrideStore.existingOnlineArtistPhoto(context, artist.key) != null
     }
     val displayBio = userBio.ifBlank { onlineBio }
-    val usingOnlineDetails = (profile?.customImageUri.isNullOrBlank() && hasOnlinePhoto) ||
-        (userBio.isBlank() && onlineBio.isNotBlank())
+    var bioExpanded by remember(artist.key) { mutableStateOf(false) }
+    var bioCanExpand by remember(artist.key, displayBio) { mutableStateOf(false) }
 
-    LaunchedEffect(artist.key, settings.onlineMediaEnabled, settings.autoFetchCovers, settings.onlineWifiOnly) {
-        if (settings.onlineMediaEnabled && settings.autoFetchCovers) {
+    LaunchedEffect(artist.key, settings.onlineMediaEnabled, settings.expFetchArtistProfiles, settings.onlineWifiOnly) {
+        if (settings.onlineMediaEnabled && settings.expFetchArtistProfiles) {
             OnlineMediaCoordinator.fetchArtistExtrasIfAllowed(
                 context = context,
                 artistKey = artist.key,
@@ -191,27 +198,61 @@ fun ArtistDetailView(
         }
         if (displayBio.isNotBlank()) {
             item(key = "bio") {
-                androidx.compose.foundation.layout.Column(
+                Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.surface)
-                        .padding(16.dp),
+                        .then(
+                            if (bioCanExpand || bioExpanded) {
+                                Modifier.clickable { bioExpanded = !bioExpanded }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .animateContentSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    Text(
-                        text = displayBio,
-                        style = AcoustiQTypography.RowSubtitle,
-                        color = colors.textPrimary,
-                    )
-                    if (usingOnlineDetails) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = "Not what you expected? It can happen. Choose or upload your own.",
-                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp),
+                            text = "About",
+                            style = AcoustiQTypography.RowSubtitle.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp,
+                            ),
                             color = colors.textSecondary,
                         )
+                        if (bioCanExpand || bioExpanded) {
+                            Text(
+                                text = if (bioExpanded) "Less" else "More",
+                                style = AcoustiQTypography.RowSubtitle.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = colors.accent,
+                            )
+                        }
                     }
+                    Text(
+                        text = displayBio,
+                        style = AcoustiQTypography.RowSubtitle.copy(
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                        ),
+                        color = colors.textPrimary.copy(alpha = 0.88f),
+                        maxLines = if (bioExpanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (!bioExpanded) bioCanExpand = result.hasVisualOverflow
+                        },
+                    )
                 }
             }
         }

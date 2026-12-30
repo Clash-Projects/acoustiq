@@ -26,6 +26,7 @@ data class AppSettingsState(
     val preferOnlineLyrics: Boolean = false,
     val expFillMissingInfo: Boolean = false,
     val expOfferHiResCovers: Boolean = false,
+    val expFetchArtistProfiles: Boolean = false,
     val expFilenameTagGuesser: Boolean = false,
 )
 
@@ -65,6 +66,7 @@ class AppSettingsPreferences(context: Context) {
             preferOnlineLyrics = prefs.getBoolean(KEY_PREFER_ONLINE_LYRICS, false),
             expFillMissingInfo = prefs.getBoolean(KEY_EXP_FILL_INFO, false),
             expOfferHiResCovers = prefs.getBoolean(KEY_EXP_HIRES_COVERS, false),
+            expFetchArtistProfiles = prefs.getBoolean(KEY_EXP_FETCH_ARTIST_PROFILES, false),
             expFilenameTagGuesser = prefs.getBoolean(KEY_EXP_FILENAME_GUESSER, false),
         )
     }
@@ -187,6 +189,11 @@ class AppSettingsPreferences(context: Context) {
         save = { prefs.edit().putBoolean(KEY_EXP_HIRES_COVERS, enabled).apply() },
     )
 
+    fun setExpFetchArtistProfiles(enabled: Boolean) = update(
+        transform = { it.copy(expFetchArtistProfiles = enabled) },
+        save = { prefs.edit().putBoolean(KEY_EXP_FETCH_ARTIST_PROFILES, enabled).apply() },
+    )
+
     fun setExpFilenameTagGuesser(enabled: Boolean) = update(
         transform = { it.copy(expFilenameTagGuesser = enabled) },
         save = { prefs.edit().putBoolean(KEY_EXP_FILENAME_GUESSER, enabled).apply() },
@@ -218,6 +225,7 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_PREFER_ONLINE_LYRICS = "online_prefer_lyrics"
         private const val KEY_EXP_FILL_INFO = "exp_fill_missing_info"
         private const val KEY_EXP_HIRES_COVERS = "exp_offer_hires_covers"
+        private const val KEY_EXP_FETCH_ARTIST_PROFILES = "exp_fetch_artist_profiles"
         private const val KEY_EXP_FILENAME_GUESSER = "exp_filename_tag_guesser"
         private const val MAX_RECENT_SEARCHES = 8
 

@@ -274,7 +274,7 @@ object OnlineMediaCoordinator {
         hasUserBio: Boolean,
         settings: AppSettingsState,
     ) = withContext(Dispatchers.IO) {
-        if (!settings.onlineMediaEnabled || !settings.autoFetchCovers) return@withContext
+        if (!settings.onlineMediaEnabled || !settings.expFetchArtistProfiles) return@withContext
         if (!OnlineLookupClient.canUseNetwork(context, settings.onlineWifiOnly)) return@withContext
         if (!inFlightArtists.add(artistKey)) return@withContext
         try {

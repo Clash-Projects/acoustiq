@@ -34,6 +34,7 @@ fun ExperimentalSettingsPage(
     onBack: () -> Unit,
     onToggleFillMissingInfo: (Boolean) -> Unit,
     onToggleOfferHiResCovers: (Boolean) -> Unit,
+    onToggleFetchArtistProfiles: (Boolean) -> Unit,
     onToggleFilenameGuesser: (Boolean) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
@@ -82,6 +83,13 @@ fun ExperimentalSettingsPage(
                 subtitle = "Suggest sharper art when embedded cover is under 500 px.",
                 checked = settings.expOfferHiResCovers,
                 onCheckedChange = onToggleOfferHiResCovers,
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            SettingsToggleRow(
+                title = "Fetch artist photos & bios",
+                subtitle = "Loads artist photos and short bios when opening an artist page.",
+                checked = settings.expFetchArtistProfiles,
+                onCheckedChange = onToggleFetchArtistProfiles,
             )
         }
 

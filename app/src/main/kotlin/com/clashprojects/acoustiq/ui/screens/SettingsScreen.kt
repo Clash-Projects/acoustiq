@@ -130,6 +130,7 @@ fun SettingsScreen(
     onSetPreferOnlineLyrics: (Boolean) -> Unit = {},
     onToggleExpFillMissingInfo: (Boolean) -> Unit = {},
     onToggleExpOfferHiResCovers: (Boolean) -> Unit = {},
+    onToggleExpFetchArtistProfiles: (Boolean) -> Unit = {},
     onToggleExpFilenameGuesser: (Boolean) -> Unit = {},
     onUpdateDspProfile: (DspRouteKey, DspConfig, String) -> Unit,
     onSetReplayGainMode: (ReplayGainMode) -> Unit,
@@ -259,6 +260,7 @@ fun SettingsScreen(
                 onBack = { activePage = null },
                 onToggleFillMissingInfo = onToggleExpFillMissingInfo,
                 onToggleOfferHiResCovers = onToggleExpOfferHiResCovers,
+                onToggleFetchArtistProfiles = onToggleExpFetchArtistProfiles,
                 onToggleFilenameGuesser = onToggleExpFilenameGuesser,
             )
 
@@ -370,7 +372,7 @@ fun SettingsScreen(
                 SettingsIndexRow(
                     icon = Icons.Rounded.Science,
                     title = "Experimental",
-                    value = if (appSettings.expFillMissingInfo || appSettings.expOfferHiResCovers || appSettings.expFilenameTagGuesser) "Active" else "Off",
+                    value = if (appSettings.expFillMissingInfo || appSettings.expOfferHiResCovers || appSettings.expFetchArtistProfiles || appSettings.expFilenameTagGuesser) "Active" else "Off",
                     selected = isExpanded && activePage == SettingsPage.EXPERIMENTAL,
                     onClick = { activePage = SettingsPage.EXPERIMENTAL },
                 )

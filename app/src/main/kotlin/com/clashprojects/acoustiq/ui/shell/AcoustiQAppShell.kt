@@ -463,6 +463,7 @@ fun AcoustiQAppShell(
                         onSetPreferOnlineLyrics = { controller.appSettings.setPreferOnlineLyrics(it) },
                         onToggleExpFillMissingInfo = { controller.appSettings.setExpFillMissingInfo(it) },
                         onToggleExpOfferHiResCovers = { controller.appSettings.setExpOfferHiResCovers(it) },
+                        onToggleExpFetchArtistProfiles = { controller.appSettings.setExpFetchArtistProfiles(it) },
                         onToggleExpFilenameGuesser = { controller.appSettings.setExpFilenameTagGuesser(it) },
                         onUpdateDspProfile = { route, cfg, presetName ->
                             controller.dspPreferences.updateProfile(route, cfg, presetName)
