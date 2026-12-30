@@ -20,8 +20,10 @@ object OnlineLookupClient {
     private const val READ_TIMEOUT_MS = 8_000
     private const val MAX_IMAGE_BYTES = 6 * 1024 * 1024
     private const val USER_AGENT = "AcoustiQ/1.1 (https://github.com/Clash-Projects/acoustiq)"
-    private const val PRIMARY_LYRICS_URL = "https://clashgram.org/v1/lyrics"
-    private const val FALLBACK_LYRICS_URL = "https://lrclib.net/api/search"
+    private const val YOULYPLUS_LYRICS_URL = "https://lyricsplus.binimum.org/v2/lyrics/get"
+    private const val BETTERLYRICS_URL = "https://lyrics-api.boidu.dev/getLyrics"
+    private const val LRCLIB_SEARCH_URL = "https://lrclib.net/api/search"
+    private const val CLASHGRAM_LYRICS_URL = "https://clashgram.org/v1/lyrics"
     private const val AUTO_DURATION_TOLERANCE_SEC = 6.0
     private const val MANUAL_DURATION_TOLERANCE_SEC = 10.0
 
@@ -97,9 +99,11 @@ object OnlineLookupClient {
     }
 
     /**
-     * Auto-fetch lookup: queries `clashgram.org/v1/lyrics` (with `duration_ms`, never `/api/get`)
-     * for word-synced lyrics first, then silently falls back to `lrclib.net` search on failure or miss.
-     * Strictly read-only (never calls `/v1/collect` or `/api/publish`).
+     * Auto-fetch priority chain:
+     * 1. YouLyPlus (word/syllable-synced)
+     * 2. BetterLyrics (word-synced TTML with x-bg background vocals)
+     * 3. LRCLIB (line-synced fallback)
+     * 4. clashgram.org (last resort only when the top 3 find nothing; read-only)
      */
     suspend fun findLyrics(track: AudioTrack): OnlineLyricsMatch? = withContext(Dispatchers.IO) {
         val rawTitle = track.title.trim()
@@ -109,20 +113,27 @@ object OnlineLookupClient {
         val album = OnlineQueryCleaner.stripKnownJunkBrackets(track.album.trim())
 
         for (candidate in candidates) {
-            fetchPrimaryWordSynced(candidate, album, track.durationMs, AUTO_DURATION_TOLERANCE_SEC)
-                ?.let { return@withContext it }
+            fetchYouLyPlus(candidate, album, track.durationMs)?.let { return@withContext it }
+        }
+        for (candidate in candidates) {
+            fetchBetterLyrics(candidate, album, track.durationMs)?.let { return@withContext it }
         }
         for (candidate in candidates) {
             fetchLrclibFallback(candidate, track.durationMs, AUTO_DURATION_TOLERANCE_SEC)
                 .firstOrNull()
                 ?.let { return@withContext it }
         }
+        // Last resort only when YouLyPlus, BetterLyrics, and LRCLIB all miss.
+        for (candidate in candidates) {
+            fetchClashgramLastResort(candidate, album, track.durationMs, AUTO_DURATION_TOLERANCE_SEC)
+                ?.let { return@withContext it }
+        }
         null
     }
 
     /**
-     * Manual picker lookup: queries both `clashgram.org/v1/lyrics` and `lrclib.net`,
-     * filters messy/wrong-duration hits, deduplicates, and ranks Word > Line > Plain then duration delta.
+     * Manual picker lookup: queries YouLyPlus, BetterLyrics, and LRCLIB,
+     * falling back to clashgram.org only when none of the top 3 return a match.
      */
     suspend fun findAllLyrics(track: AudioTrack): List<OnlineLyricsMatch> = withContext(Dispatchers.IO) {
         val rawTitle = track.title.trim()
@@ -133,16 +144,65 @@ object OnlineLookupClient {
 
         val collected = mutableListOf<OnlineLyricsMatch>()
         for (candidate in candidates) {
-            fetchPrimaryWordSynced(candidate, album, track.durationMs, MANUAL_DURATION_TOLERANCE_SEC)
-                ?.let { collected += it }
+            fetchYouLyPlus(candidate, album, track.durationMs)?.let { collected += it }
+            fetchBetterLyrics(candidate, album, track.durationMs)?.let { collected += it }
             collected += fetchLrclibFallback(candidate, track.durationMs, MANUAL_DURATION_TOLERANCE_SEC)
             if (collected.isNotEmpty()) break
+        }
+        if (collected.isEmpty()) {
+            for (candidate in candidates) {
+                fetchClashgramLastResort(candidate, album, track.durationMs, MANUAL_DURATION_TOLERANCE_SEC)
+                    ?.let { collected += it }
+                if (collected.isNotEmpty()) break
+            }
         }
 
         OnlineLookupParsers.rankAndDedupeLyrics(collected, targetTitle = candidates.first().title)
     }
 
-    private fun fetchPrimaryWordSynced(
+    private fun fetchYouLyPlus(
+        candidate: OnlineQueryCleaner.SearchQuery,
+        album: String,
+        durationMs: Long,
+    ): OnlineLyricsMatch? {
+        val durationSec = if (durationMs > 0L) (durationMs / 1000L).toInt() else 0
+        val params = buildList {
+            add("title=${encode(candidate.title)}")
+            if (candidate.artist.isNotBlank()) add("artist=${encode(candidate.artist)}")
+            if (album.isNotBlank()) add("album=${encode(album)}")
+            if (durationSec > 0) add("duration=$durationSec")
+        }.joinToString("&")
+        val body = httpGetText("$YOULYPLUS_LYRICS_URL?$params") ?: return null
+        return LyricsProviderParsers.parseYouLyPlusResponse(
+            jsonBody = body,
+            targetTitle = candidate.title,
+            targetArtist = candidate.artist,
+            targetDurationMs = durationMs,
+        )
+    }
+
+    private fun fetchBetterLyrics(
+        candidate: OnlineQueryCleaner.SearchQuery,
+        album: String,
+        durationMs: Long,
+    ): OnlineLyricsMatch? {
+        val durationSec = if (durationMs > 0L) (durationMs / 1000L).toInt() else 0
+        val params = buildList {
+            add("s=${encode(candidate.title)}")
+            if (candidate.artist.isNotBlank()) add("a=${encode(candidate.artist)}")
+            if (album.isNotBlank()) add("al=${encode(album)}")
+            if (durationSec > 0) add("d=$durationSec")
+        }.joinToString("&")
+        val body = httpGetText("$BETTERLYRICS_URL?$params") ?: return null
+        return LyricsProviderParsers.parseBetterLyricsResponse(
+            jsonBody = body,
+            targetTitle = candidate.title,
+            targetArtist = candidate.artist,
+            targetDurationMs = durationMs,
+        )
+    }
+
+    private fun fetchClashgramLastResort(
         candidate: OnlineQueryCleaner.SearchQuery,
         album: String,
         durationMs: Long,
@@ -154,7 +214,7 @@ object OnlineLookupClient {
             if (album.isNotBlank()) add("album=${encode(album)}")
             if (durationMs > 0L) add("duration_ms=$durationMs")
         }.joinToString("&")
-        val body = httpGetText("$PRIMARY_LYRICS_URL?$params") ?: return null
+        val body = httpGetText("$CLASHGRAM_LYRICS_URL?$params") ?: return null
         return OnlineLookupParsers.parseWordSyncedApiResponse(
             jsonBody = body,
             targetTitle = candidate.title,
@@ -173,7 +233,7 @@ object OnlineLookupClient {
             add("track_name=${encode(candidate.title)}")
             if (candidate.artist.isNotBlank()) add("artist_name=${encode(candidate.artist)}")
         }.joinToString("&")
-        val body = httpGetText("$FALLBACK_LYRICS_URL?$searchParams") ?: return emptyList()
+        val body = httpGetText("$LRCLIB_SEARCH_URL?$searchParams") ?: return emptyList()
         return OnlineLookupParsers.parseAllLrclibResponses(
             jsonBody = body,
             targetDurationMs = durationMs,
