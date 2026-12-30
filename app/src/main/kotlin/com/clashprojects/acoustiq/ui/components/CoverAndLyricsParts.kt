@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.clashprojects.acoustiq.online.LyricsSyncKind
 import com.clashprojects.acoustiq.online.OnlineLyricsMatch
 import com.clashprojects.acoustiq.ui.theme.AcoustiQTypography
 import com.clashprojects.acoustiq.ui.theme.LocalAcoustiQColors
@@ -185,7 +186,7 @@ internal fun LyricsMatchResultRow(
     onUse: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val title = match.trackName.ifBlank { if (match.synced) "Synced lyrics" else "Plain lyrics" }
+    val title = match.trackName.ifBlank { match.syncKind.label }
     val detailParts = buildList {
         if (match.artistName.isNotBlank()) add(match.artistName)
         if (match.albumName.isNotBlank()) add(match.albumName)
@@ -231,8 +232,12 @@ internal fun LyricsMatchResultRow(
                 }
             }
             CoverStatusChip(
-                text = if (match.synced) "Synced" else "Plain",
-                color = if (match.synced) colors.accent else colors.textSecondary,
+                text = match.syncKind.label,
+                color = when (match.syncKind) {
+                    LyricsSyncKind.WORD -> colors.genuineEmerald
+                    LyricsSyncKind.LINE -> colors.accent
+                    LyricsSyncKind.PLAIN -> colors.textSecondary
+                },
             )
         }
         Row(
@@ -252,7 +257,7 @@ internal fun LyricsPreviewDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
-    val previewTitle = match.trackName.ifBlank { if (match.synced) "Synced lyrics" else "Plain lyrics" }
+    val previewTitle = match.trackName.ifBlank { match.syncKind.label }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
@@ -267,7 +272,7 @@ internal fun LyricsPreviewDialog(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (match.synced) "Synced lyrics preview" else "Plain lyrics preview",
+                    text = "${match.syncKind.label} preview",
                     style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
                     color = colors.textSecondary,
                 )

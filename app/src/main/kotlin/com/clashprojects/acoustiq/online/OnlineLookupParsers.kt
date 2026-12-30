@@ -4,6 +4,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
+enum class LyricsSyncKind(val label: String, val rank: Int) {
+    WORD("Word-synced", 2),
+    LINE("Line-synced", 1),
+    PLAIN("Plain text", 0),
+}
+
 data class OnlineCoverMatch(
     val imageUrl: String,
     val widthPx: Int,
@@ -25,12 +31,26 @@ data class OnlineLyricsMatch(
     val artistName: String = "",
     val albumName: String = "",
     val durationSec: Double? = null,
+    val syncKind: LyricsSyncKind = if (synced) LyricsSyncKind.LINE else LyricsSyncKind.PLAIN,
 )
 
 /**
- * Pure Kotlin JSON parsers for free, key-less cover and lyrics lookups.
+ * Pure Kotlin JSON parsers and rankers for free, key-less cover and lyrics lookups.
  */
 object OnlineLookupParsers {
+
+    private val MESSY_TITLE_MARKERS = listOf(
+        "official video", "official audio", "official music video",
+        "lyric video", "lyrics video", "music video", "visualizer",
+        "128k", "128kbps", "192k", "192kbps", "256k", "320k", "320kbps",
+        "upsample", "upscale", "upscaled",
+        "cover", "karaoke", "tribute", "instrumental",
+        "nightcore", "slowed", "reverb", "sped up", "8d audio",
+    )
+
+    private val ENHANCED_WORD_TAG = Regex("""<\d{1,3}[.:]\d{2}(?:[.:]\d{1,3})?>""")
+    private val ANY_LRC_TAG = Regex("""\[\d{1,3}[.:]\d{2}(?:[.:]\d{1,3})?]|<\d{1,3}[.:]\d{2}(?:[.:]\d{1,3})?>""")
+    private val BG_PREFIX = Regex("""^\[bg:(.*)]$""", RegexOption.IGNORE_CASE)
 
     fun parseItunesCoverResponse(
         jsonBody: String,
@@ -129,23 +149,175 @@ object OnlineLookupParsers {
         return best?.second
     }
 
+    /**
+     * Parses structured JSON returned by `GET /v1/lyrics`, converting `lines` / `words` / `isBg`
+     * into Enhanced LRC (`[mm:ss.xx]<mm:ss.xx>word`, with `[bg:...]` when `isBg == true`).
+     */
+    fun parseWordSyncedApiResponse(
+        jsonBody: String,
+        targetTitle: String,
+        targetArtist: String,
+        targetDurationMs: Long,
+        maxDurationDeltaSec: Double? = 6.0,
+    ): OnlineLyricsMatch? {
+        val root = runCatching { JSONObject(jsonBody.trim()) }.getOrNull() ?: return null
+        if (root.optBoolean("instrumental", false)) return null
+
+        val trackName = optNonBlank(root, "title") ?: optNonBlank(root, "trackName") ?: ""
+        val artistName = optNonBlank(root, "artist") ?: optNonBlank(root, "artistName") ?: ""
+        val albumName = optNonBlank(root, "album") ?: optNonBlank(root, "albumName") ?: ""
+
+        if (isMessyCandidate(trackName, targetTitle)) return null
+        if (targetArtist.isNotBlank() && artistName.isNotBlank() && scoreArtist(artistName, targetArtist) < 0) {
+            return null
+        }
+
+        val durationSec = extractDurationSeconds(root)
+        val targetSec = if (targetDurationMs > 0L) targetDurationMs / 1000.0 else null
+        val delta = if (targetSec != null && durationSec != null) abs(durationSec - targetSec) else null
+        if (maxDurationDeltaSec != null && delta != null && delta > maxDurationDeltaSec) return null
+
+        val linesArray = root.optJSONArray("lines")
+        if (linesArray != null && linesArray.length() > 0) {
+            val converted = convertStructuredLinesToEnhancedLrc(linesArray)
+            if (converted != null) {
+                return OnlineLyricsMatch(
+                    text = converted.text,
+                    synced = true,
+                    deltaSeconds = delta,
+                    trackName = trackName,
+                    artistName = artistName,
+                    albumName = albumName,
+                    durationSec = durationSec,
+                    syncKind = if (converted.hasWordTimings) LyricsSyncKind.WORD else LyricsSyncKind.LINE,
+                )
+            }
+        }
+
+        // Fall back to pre-rendered LRC or plain fields if structured lines are absent.
+        val synced = optNonBlank(root, "syncedLyrics")
+        if (synced != null) {
+            val kind = if (ENHANCED_WORD_TAG.containsMatchIn(synced)) LyricsSyncKind.WORD else LyricsSyncKind.LINE
+            return OnlineLyricsMatch(
+                text = synced,
+                synced = true,
+                deltaSeconds = delta,
+                trackName = trackName,
+                artistName = artistName,
+                albumName = albumName,
+                durationSec = durationSec,
+                syncKind = kind,
+            )
+        }
+        val plain = optNonBlank(root, "plainLyrics") ?: return null
+        return OnlineLyricsMatch(
+            text = plain,
+            synced = false,
+            deltaSeconds = delta,
+            trackName = trackName,
+            artistName = artistName,
+            albumName = albumName,
+            durationSec = durationSec,
+            syncKind = LyricsSyncKind.PLAIN,
+        )
+    }
+
+    private data class ConvertedLrc(val text: String, val hasWordTimings: Boolean)
+
+    private fun convertStructuredLinesToEnhancedLrc(lines: JSONArray): ConvertedLrc? {
+        val out = mutableListOf<String>()
+        var anyWords = false
+
+        for (i in 0 until lines.length()) {
+            val lineObj = lines.optJSONObject(i) ?: continue
+            val lineStart = lineObj.optLong("start", -1L).takeIf { it >= 0L } ?: continue
+            val lineEnd = lineObj.optLong("end", -1L).takeIf { it > lineStart }
+            val isBg = lineObj.optBoolean("isBg", false)
+            val fallbackText = optNonBlank(lineObj, "text").orEmpty()
+            val wordsArr = lineObj.optJSONArray("words")
+
+            val body = if (wordsArr != null && wordsArr.length() > 0) {
+                val wordLrc = buildWordLrcBody(wordsArr, lineStart, lineEnd)
+                if (wordLrc != null) {
+                    anyWords = true
+                    wordLrc
+                } else {
+                    fallbackText
+                }
+            } else {
+                fallbackText
+            }
+
+            if (body.isBlank()) continue
+            val lineTag = formatLrcTimestamp(lineStart)
+            out += if (isBg) "$lineTag[bg:$body]" else "$lineTag$body"
+        }
+
+        if (out.isEmpty()) return null
+        return ConvertedLrc(text = out.joinToString("\n"), hasWordTimings = anyWords)
+    }
+
+    private fun buildWordLrcBody(
+        words: JSONArray,
+        lineStartMs: Long,
+        lineEndMs: Long?,
+    ): String? {
+        data class RawWord(val text: String, val startMs: Long, val endMs: Long?)
+        val parsed = mutableListOf<RawWord>()
+        for (i in 0 until words.length()) {
+            val w = words.optJSONObject(i) ?: continue
+            val rawText = if (w.has("text") && !w.isNull("text")) w.optString("text") else ""
+            if (rawText.isEmpty()) continue
+            val start = w.optLong("start", -1L).takeIf { it >= 0L } ?: continue
+            val end = if (w.has("end") && !w.isNull("end")) w.optLong("end", -1L).takeIf { it > start } else null
+            parsed += RawWord(text = rawText, startMs = start.coerceAtLeast(lineStartMs), endMs = end)
+        }
+        if (parsed.isEmpty()) return null
+
+        val sb = StringBuilder()
+        var lastEndMs = parsed.last().startMs
+        for (i in parsed.indices) {
+            val cur = parsed[i]
+            val next = parsed.getOrNull(i + 1)
+            val inferredEnd = cur.endMs
+                ?: next?.startMs?.takeIf { it > cur.startMs }
+                ?: lineEndMs?.takeIf { it > cur.startMs }
+                ?: (cur.startMs + 400L)
+            lastEndMs = inferredEnd
+
+            sb.append(formatWordTimestamp(cur.startMs))
+            sb.append(cur.text)
+            if (next != null && !cur.text.last().isWhitespace() && !next.text.first().isWhitespace()) {
+                sb.append(' ')
+            }
+        }
+        if (lastEndMs > parsed.last().startMs) {
+            // Trailing empty tag gives LyricsParser the exact endMs of the final word.
+            sb.append(formatWordTimestamp(lastEndMs))
+        }
+        return sb.toString()
+    }
+
     fun parseLrclibResponse(
         jsonBody: String,
         targetDurationMs: Long,
         maxDurationDeltaSec: Double = 6.0,
+        targetTitle: String = "",
     ): OnlineLyricsMatch? {
         return parseAllLrclibResponses(
             jsonBody = jsonBody,
             targetDurationMs = targetDurationMs,
             maxDurationDeltaSec = maxDurationDeltaSec,
+            targetTitle = targetTitle,
         ).firstOrNull()
     }
 
-    /** Returns every matching lyrics candidate, sorted synced-first then closest duration. */
+    /** Returns every clean matching lyrics candidate, ranked Word > Line > Plain then closest duration. */
     fun parseAllLrclibResponses(
         jsonBody: String,
         targetDurationMs: Long,
         maxDurationDeltaSec: Double? = null,
+        targetTitle: String = "",
     ): List<OnlineLyricsMatch> {
         val trimmed = jsonBody.trim()
         if (trimmed.isEmpty()) return emptyList()
@@ -153,23 +325,49 @@ object OnlineLookupParsers {
 
         val rawItems = if (trimmed.startsWith("{")) {
             val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return emptyList()
-            listOfNotNull(extractLrclibItem(obj, targetSec, maxDurationDeltaSec))
+            listOfNotNull(extractLrclibItem(obj, targetSec, maxDurationDeltaSec, targetTitle))
         } else {
             val array = runCatching { JSONArray(trimmed) }.getOrNull() ?: return emptyList()
             buildList {
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
-                    extractLrclibItem(obj, targetSec, maxDurationDeltaSec)?.let { add(it) }
+                    extractLrclibItem(obj, targetSec, maxDurationDeltaSec, targetTitle)?.let { add(it) }
                 }
             }
         }
 
-        return rawItems
-            .distinctBy { it.text.hashCode() to it.synced }
-            .sortedWith(
-                compareByDescending<OnlineLyricsMatch> { it.synced }
-                    .thenBy { it.deltaSeconds ?: Double.MAX_VALUE },
-            )
+        return rankAndDedupeLyrics(rawItems)
+    }
+
+    /** Deduplicates matching lyrics (keeping the higher sync tier) and sorts Word > Line > Plain, then delta. */
+    fun rankAndDedupeLyrics(matches: List<OnlineLyricsMatch>): List<OnlineLyricsMatch> {
+        val sorted = matches.sortedWith(
+            compareByDescending<OnlineLyricsMatch> { it.syncKind.rank }
+                .thenBy { it.deltaSeconds ?: Double.MAX_VALUE },
+        )
+        val seenKeys = HashSet<String>()
+        val result = mutableListOf<OnlineLyricsMatch>()
+        for (item in sorted) {
+            val contentKey = plainLyricsDedupeKey(item.text)
+            if (seenKeys.add(contentKey)) {
+                result += item
+            }
+        }
+        return result
+    }
+
+    /** Rejects covers, karaoke, video rips, and low-bitrate tags unless the target song itself includes them. */
+    fun isMessyCandidate(candidateTitle: String, targetTitle: String): Boolean {
+        if (candidateTitle.isBlank()) return false
+        val candLow = candidateTitle.lowercase()
+        val targetLow = targetTitle.lowercase()
+        for (marker in MESSY_TITLE_MARKERS) {
+            val pattern = Regex("""(?<![a-z0-9])${Regex.escape(marker)}(?![a-z0-9])""")
+            if (pattern.containsMatchIn(candLow) && !pattern.containsMatchIn(targetLow)) {
+                return true
+            }
+        }
+        return false
     }
 
     /**
@@ -187,6 +385,24 @@ object OnlineLookupParsers {
         return delta <= maxDeltaSec
     }
 
+    internal fun formatLrcTimestamp(ms: Long): String {
+        val safe = ms.coerceAtLeast(0L)
+        val totalCs = (safe + 5L) / 10L
+        val mm = totalCs / 6000L
+        val ss = (totalCs % 6000L) / 100L
+        val cs = totalCs % 100L
+        return "[%02d:%02d.%02d]".format(mm, ss, cs)
+    }
+
+    internal fun formatWordTimestamp(ms: Long): String {
+        val safe = ms.coerceAtLeast(0L)
+        val totalCs = (safe + 5L) / 10L
+        val mm = totalCs / 6000L
+        val ss = (totalCs % 6000L) / 100L
+        val cs = totalCs % 100L
+        return "<%02d:%02d.%02d>".format(mm, ss, cs)
+    }
+
     internal fun upgradeItunesArtworkUrl(rawUrl: String): String =
         rawUrl.replace(Regex("""/\d+x\d+bb\."""), "/1000x1000bb.")
 
@@ -200,24 +416,74 @@ object OnlineLookupParsers {
         obj: JSONObject,
         targetSec: Double?,
         maxDeltaSec: Double?,
+        targetTitle: String,
     ): OnlineLyricsMatch? {
         if (obj.optBoolean("instrumental", false)) return null
-        val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
-        val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
+        val trackName = optNonBlank(obj, "trackName") ?: optNonBlank(obj, "title") ?: ""
+        if (isMessyCandidate(trackName, targetTitle)) return null
+
+        val synced = optNonBlank(obj, "syncedLyrics")
+        val plain = optNonBlank(obj, "plainLyrics")
         val text = synced ?: plain ?: return null
-        val duration = if (obj.has("duration") && !obj.isNull("duration")) obj.optDouble("duration", -1.0) else -1.0
-        val validDuration = duration.takeIf { it > 0.0 }
-        val delta = if (targetSec != null && validDuration != null) abs(validDuration - targetSec) else null
+        val durationSec = extractDurationSeconds(obj)
+        val delta = if (targetSec != null && durationSec != null) abs(durationSec - targetSec) else null
         if (maxDeltaSec != null && delta != null && delta > maxDeltaSec) return null
+        val kind = when {
+            synced == null -> LyricsSyncKind.PLAIN
+            ENHANCED_WORD_TAG.containsMatchIn(synced) -> LyricsSyncKind.WORD
+            else -> LyricsSyncKind.LINE
+        }
         return OnlineLyricsMatch(
             text = text.trim(),
             synced = synced != null,
             deltaSeconds = delta,
-            trackName = obj.optString("trackName").takeUnless { it == "null" }.orEmpty(),
-            artistName = obj.optString("artistName").takeUnless { it == "null" }.orEmpty(),
-            albumName = obj.optString("albumName").takeUnless { it == "null" }.orEmpty(),
-            durationSec = validDuration,
+            trackName = trackName,
+            artistName = optNonBlank(obj, "artistName") ?: optNonBlank(obj, "artist") ?: "",
+            albumName = optNonBlank(obj, "albumName") ?: optNonBlank(obj, "album") ?: "",
+            durationSec = durationSec,
+            syncKind = kind,
         )
+    }
+
+    private fun extractDurationSeconds(obj: JSONObject): Double? {
+        if (obj.has("duration_ms") && !obj.isNull("duration_ms")) {
+            val ms = obj.optDouble("duration_ms", -1.0)
+            if (ms > 0.0) return ms / 1000.0
+        }
+        if (obj.has("duration") && !obj.isNull("duration")) {
+            val sec = obj.optDouble("duration", -1.0)
+            if (sec > 0.0) return sec
+        }
+        return null
+    }
+
+    private fun plainLyricsDedupeKey(rawText: String): String {
+        val strippedLines = rawText.lines().mapNotNull { line ->
+            val noTags = ANY_LRC_TAG.replace(line, "").trim()
+            val bgUnwrapped = BG_PREFIX.matchEntire(noTags)?.groupValues?.get(1)?.trim() ?: noTags
+            bgUnwrapped.lowercase()
+                .replace(Regex("""[^a-z0-9\s]"""), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .takeIf { it.isNotEmpty() }
+        }
+        return strippedLines.joinToString("|")
+    }
+
+    private fun optNonBlank(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optString(key).takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    private fun scoreArtist(candArtist: String, targetArtist: String): Int {
+        val ca = normalize(candArtist)
+        val ta = normalize(targetArtist)
+        if (ca.isEmpty() || ta.isEmpty()) return 0
+        return when {
+            ca == ta -> 40
+            ca.contains(ta) || ta.contains(ca) -> 24
+            else -> -25
+        }
     }
 
     private fun scoreMatch(
@@ -229,20 +495,11 @@ object OnlineLookupParsers {
         targetAlbum: String,
     ): Int {
         val ct = normalize(candTitle)
-        val ca = normalize(candArtist)
         val cal = normalize(candAlbum)
         val tt = normalize(targetTitle)
-        val ta = normalize(targetArtist)
         val tal = normalize(targetAlbum)
 
-        var score = 0
-        if (ta.isNotEmpty() && ca.isNotEmpty()) {
-            score += when {
-                ca == ta -> 40
-                ca.contains(ta) || ta.contains(ca) -> 24
-                else -> -25
-            }
-        }
+        var score = scoreArtist(candArtist, targetArtist)
         if (tt.isNotEmpty() && ct.isNotEmpty()) {
             score += when {
                 ct == tt -> 40
