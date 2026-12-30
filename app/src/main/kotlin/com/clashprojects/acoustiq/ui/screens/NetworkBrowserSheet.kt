@@ -25,8 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Refresh
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +64,7 @@ import com.clashprojects.acoustiq.network.NetworkListing
 import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.network.NetworkShareManager
 import com.clashprojects.acoustiq.network.NetworkSharePaths
+import com.clashprojects.acoustiq.network.OfflineSaver
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.storage.StorageUsageScanner
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQMiniPlayer
@@ -95,12 +99,14 @@ fun NetworkBrowserSheet(
     allowOnlineCovers: Boolean,
     wifiOnlyCovers: Boolean,
     onPlayEntry: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
+    onSaveEntry: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
     onInspectEntry: suspend (NetworkEntry, (Long, Long) -> Unit) -> Result<Unit>,
     onOpenNowPlaying: () -> Unit,
     onMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val manager = controller.networkShares
+    val context = LocalContext.current
     val colors = LocalAcoustiQColors.current
     val overlayActive = LocalOverlayActive.current
     val progress = rememberOverlayProgress()
@@ -117,6 +123,11 @@ fun NetworkBrowserSheet(
     var downloadJob by remember(share.id) { mutableStateOf<Job?>(null) }
     var refreshTick by remember(share.id) { mutableIntStateOf(0) }
     var cacheTick by remember(share.id) { mutableIntStateOf(0) }
+    var savedNames by remember(share.id) { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(share.id, cacheTick) {
+        savedNames = OfflineSaver.listSavedFileNames(context)
+    }
 
     val currentPath = stack.lastOrNull().orEmpty()
     val currentListing = folderListings[currentPath]
@@ -383,6 +394,8 @@ fun NetworkBrowserSheet(
                                 }
                                 val isCached = cachedFile != null && manager.cache.isCached(share.id, entry.path, entry.displayName)
                                 val isCurrent = cachedFile != null && currentTrackPath == cachedFile.absolutePath
+                                val isSaved = !entry.isFolder && OfflineSaver.sanitizeFileName(entry.displayName)
+                                    .lowercase(Locale.ROOT) in savedNames
                                 NetworkEntryRow(
                                     share = share,
                                     entry = entry,
@@ -391,6 +404,7 @@ fun NetworkBrowserSheet(
                                     allowOnlineCovers = allowOnlineCovers,
                                     wifiOnlyCovers = wifiOnlyCovers,
                                     isCached = isCached,
+                                    isSaved = isSaved,
                                     isCurrent = isCurrent,
                                     isPlaying = isCurrent && isPlaying,
                                     isDownloading = activeDownloadPath == entry.path,
@@ -401,6 +415,11 @@ fun NetworkBrowserSheet(
                                         } else {
                                             startFetch(entry, onPlayEntry)
                                         }
+                                    },
+                                    onSave = if (!entry.isFolder) {
+                                        { startFetch(entry, onSaveEntry) }
+                                    } else {
+                                        null
                                     },
                                     onCancel = { cancelActiveDownload() },
                                     onInspect = if (!entry.isFolder) {
@@ -449,11 +468,13 @@ private fun NetworkEntryRow(
     allowOnlineCovers: Boolean,
     wifiOnlyCovers: Boolean,
     isCached: Boolean,
+    isSaved: Boolean,
     isCurrent: Boolean,
     isPlaying: Boolean,
     isDownloading: Boolean,
     downloadLabel: String,
     onClick: () -> Unit,
+    onSave: (() -> Unit)?,
     onCancel: () -> Unit,
     onInspect: (() -> Unit)?,
 ) {
@@ -483,10 +504,12 @@ private fun NetworkEntryRow(
     }
 
     val subtitle = when {
-        isDownloading -> "Caching $downloadLabel · Tap to cancel"
+        isDownloading -> "Working $downloadLabel · Tap to cancel"
         entry.isFolder -> "Folder"
+        entry.sizeBytes > 0L && isSaved -> "${StorageUsageScanner.formatBytes(entry.sizeBytes)} · Saved"
         entry.sizeBytes > 0L && isCached -> "${StorageUsageScanner.formatBytes(entry.sizeBytes)} · Cached"
         entry.sizeBytes > 0L -> StorageUsageScanner.formatBytes(entry.sizeBytes)
+        isSaved -> "Saved"
         isCached -> "Cached"
         else -> "Audio file"
     }
@@ -591,10 +614,26 @@ private fun NetworkEntryRow(
                 color = colors.textSecondary,
                 maxLines = 1,
             )
+            if (onSave != null) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onSave),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isSaved) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                        contentDescription = if (isSaved) "Saved to device" else "Save to device",
+                        tint = if (isSaved) colors.genuineEmerald else colors.textSecondary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
             if (onInspect != null) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onInspect),
                     contentAlignment = Alignment.Center,

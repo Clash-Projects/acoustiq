@@ -544,6 +544,16 @@ fun AcoustiQAppShell(
                     onPlayEntry = { entry, onProgress ->
                         controller.playNetworkTrack(share, entry, onProgress).map { Unit }
                     },
+                    onSaveEntry = { entry, onProgress ->
+                        controller.saveNetworkTrackOffline(share, entry, onProgress).map { res ->
+                            settingsToast = when (res) {
+                                is com.clashprojects.acoustiq.network.OfflineSaver.SaveResult.Saved ->
+                                    "Saved to ${res.location}"
+                                is com.clashprojects.acoustiq.network.OfflineSaver.SaveResult.AlreadySaved ->
+                                    "Already saved in ${res.location}"
+                            }
+                        }
+                    },
                     onInspectEntry = { entry, onProgress ->
                         controller.cacheNetworkTrackForInspect(share, entry, onProgress).map { track ->
                             controller.inspectRepository.inspectTrack(track)

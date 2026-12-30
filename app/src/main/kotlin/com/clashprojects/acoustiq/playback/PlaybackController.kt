@@ -21,6 +21,7 @@ import com.clashprojects.acoustiq.network.NetworkEntry
 import com.clashprojects.acoustiq.network.NetworkShareConfig
 import com.clashprojects.acoustiq.network.NetworkShareManager
 import com.clashprojects.acoustiq.network.NetworkSharePaths
+import com.clashprojects.acoustiq.network.OfflineSaver
 import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -162,6 +163,7 @@ class PlaybackController private constructor(context: Context) {
     private val resolvedDurationCache = ConcurrentHashMap<Long, Long>()
     // Tracks active network origin labels (e.g. "Network (WebDAV)") by synthetic track id so Signal Path stays honest.
     private val networkOriginByTrackId = ConcurrentHashMap<Long, String>()
+    private val networkDisplayNameByTrackId = ConcurrentHashMap<Long, String>()
 
     init {
         audioEngine.startMonitoring()
@@ -301,7 +303,55 @@ class PlaybackController private constructor(context: Context) {
         onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
     ): Result<AudioTrack> = fetchNetworkTrack(config, entry, onProgress).onSuccess { track ->
         networkOriginByTrackId[track.id] = config.type.signalOriginLabel
+        networkDisplayNameByTrackId[track.id] = entry.displayName
         playAll(listOf(track))
+    }
+
+    /** Saves a network track permanently into Music/AcoustiQ and rescans the library if new. */
+    suspend fun saveNetworkTrackOffline(
+        config: NetworkShareConfig,
+        entry: NetworkEntry,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): Result<OfflineSaver.SaveResult> {
+        val currentPath = _currentTrack.value?.filePath
+        val cached = networkShares.downloadTrack(
+            config = config,
+            entry = entry,
+            protectPath = currentPath,
+            onProgress = onProgress,
+        )
+        return cached.fold(
+            onSuccess = { file ->
+                OfflineSaver.saveFile(
+                    context = appContext,
+                    sourceFile = file,
+                    displayName = entry.displayName,
+                    expectedSizeBytes = entry.sizeBytes,
+                ).onSuccess { result ->
+                    if (result is OfflineSaver.SaveResult.Saved) {
+                        libraryRepository.scanNow()
+                    }
+                }
+            },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    /** Saves an already-cached playing network track straight to Music/AcoustiQ. */
+    suspend fun saveCachedTrackOffline(track: AudioTrack): Result<OfflineSaver.SaveResult> {
+        val localFile = java.io.File(track.filePath)
+        val fallbackName = networkDisplayNameByTrackId[track.id]
+            ?: "${track.title}.${NetworkSharePaths.extensionOf(track.filePath).ifEmpty { "audio" }}"
+        return OfflineSaver.saveFile(
+            context = appContext,
+            sourceFile = localFile,
+            displayName = fallbackName,
+            expectedSizeBytes = track.fileSizeBytes,
+        ).onSuccess { result ->
+            if (result is OfflineSaver.SaveResult.Saved) {
+                libraryRepository.scanNow()
+            }
+        }
     }
 
     /** Downloads a network track into the bounded local cache and opens it in Inspect -> Track. */

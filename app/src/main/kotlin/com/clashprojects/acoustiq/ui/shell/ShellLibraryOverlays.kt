@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.network.NetworkSharePaths
+import com.clashprojects.acoustiq.network.OfflineSaver
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.components.AddToPlaylistSheet
 import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
@@ -128,6 +129,24 @@ internal fun ShellState.LibraryOverlays(
                 onCoverAndLyrics = {
                     selectedTrackForOptions = null
                     coverAndLyricsTarget = CoverAndLyricsTarget(liveTrack)
+                },
+                onSaveToDevice = if (!isTempNetwork) null else {
+                    {
+                        selectedTrackForOptions = null
+                        scope.launch {
+                            controller.saveCachedTrackOffline(liveTrack)
+                                .onSuccess { res ->
+                                    val msg = when (res) {
+                                        is OfflineSaver.SaveResult.Saved -> "Saved to ${res.location}"
+                                        is OfflineSaver.SaveResult.AlreadySaved -> "Already saved in ${res.location}"
+                                    }
+                                    settingsToast = msg
+                                }
+                                .onFailure { err ->
+                                    settingsToast = err.message ?: "Could not save track"
+                                }
+                        }
+                    }
                 },
                 onInspectDetails = {
                     controller.inspectRepository.inspectTrack(liveTrack)

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -91,6 +92,7 @@ fun TrackOptionsSheet(
     onOpenAlbum: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
     onCoverAndLyrics: (() -> Unit)? = null,
+    onSaveToDevice: (() -> Unit)? = null,
     onInspectDetails: () -> Unit,
     onDeleteTrack: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -187,6 +189,16 @@ fun TrackOptionsSheet(
                     icon = Icons.Rounded.Image,
                     label = "Cover & lyrics",
                     onClick = onCoverAndLyrics,
+                ),
+            )
+        }
+        if (onSaveToDevice != null) {
+            add(
+                ContextMenuAction(
+                    icon = Icons.Rounded.DownloadForOffline,
+                    label = "Save to device",
+                    subtitle = if (anchorBounds == null) "Copies to Music/AcoustiQ" else null,
+                    onClick = onSaveToDevice,
                 ),
             )
         }
