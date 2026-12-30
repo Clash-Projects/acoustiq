@@ -73,6 +73,9 @@ object NetworkSharePaths {
         }
     }
 
+    /** Synthetic negative IDs mark temporary cached tracks that are not in the Room library DB. */
+    fun isTemporaryTrackId(trackId: Long): Boolean = trackId < 0L
+
     /** Turns "Network (WebDAV)" into a short badge tag like "WebDAV". */
     fun shortOriginTag(originLabel: String?): String? {
         val clean = originLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return null

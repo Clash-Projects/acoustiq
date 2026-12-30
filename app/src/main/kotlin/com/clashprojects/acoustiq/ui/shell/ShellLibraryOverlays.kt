@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.Playlist
+import com.clashprojects.acoustiq.network.NetworkSharePaths
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.components.AddToPlaylistSheet
 import com.clashprojects.acoustiq.ui.components.AnchoredFrostPopover
@@ -78,6 +79,7 @@ internal fun ShellState.LibraryOverlays(
     ) {
         AnimatedNullableOverlay(value = selectedTrackForOptions) { (track, anchorBounds) ->
             val liveTrack = lookupIndex.tracksById[track.id] ?: track
+            val isTempNetwork = NetworkSharePaths.isTemporaryTrackId(liveTrack.id)
             val matchingAlbum = lookupIndex.albumByTrackId[liveTrack.id]
             val matchingArtist = lookupIndex.artistByTrackId[liveTrack.id]
             TrackOptionsSheet(
@@ -89,9 +91,11 @@ internal fun ShellState.LibraryOverlays(
                     onPlayTracks(tracks, idx, false)
                     selectedTrackForOptions = null
                 },
-                onToggleLike = {
-                    controller.toggleLikeTrack(liveTrack)
-                    selectedTrackForOptions = null
+                onToggleLike = if (isTempNetwork) null else {
+                    {
+                        controller.toggleLikeTrack(liveTrack)
+                        selectedTrackForOptions = null
+                    }
                 },
                 onPlayNext = {
                     controller.enqueueNext(liveTrack)
@@ -101,9 +105,11 @@ internal fun ShellState.LibraryOverlays(
                     controller.enqueueEnd(liveTrack)
                     selectedTrackForOptions = null
                 },
-                onAddToPlaylist = {
-                    selectedTrackForOptions = null
-                    trackForPlaylistAdd = liveTrack
+                onAddToPlaylist = if (isTempNetwork) null else {
+                    {
+                        selectedTrackForOptions = null
+                        trackForPlaylistAdd = liveTrack
+                    }
                 },
                 onOpenAlbum = matchingAlbum?.let { album ->
                     {
@@ -128,9 +134,11 @@ internal fun ShellState.LibraryOverlays(
                     selectedTrackForOptions = null
                     openInspectTrack()
                 },
-                onDeleteTrack = {
-                    selectedTrackForOptions = null
-                    trackPendingDelete = liveTrack
+                onDeleteTrack = if (isTempNetwork) null else {
+                    {
+                        selectedTrackForOptions = null
+                        trackPendingDelete = liveTrack
+                    }
                 },
                 onDismiss = { selectedTrackForOptions = null },
             )

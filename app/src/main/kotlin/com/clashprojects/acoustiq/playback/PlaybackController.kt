@@ -584,7 +584,14 @@ class PlaybackController private constructor(context: Context) {
         scheduleGaplessNext()
     }
 
+    fun isTemporaryNetworkTrack(track: AudioTrack): Boolean =
+        NetworkSharePaths.isTemporaryTrackId(track.id) || networkOriginByTrackId.containsKey(track.id)
+
     fun toggleLikeTrack(track: AudioTrack) {
+        if (isTemporaryNetworkTrack(track)) {
+            _lastError.value = "Network tracks are not saved in your library yet"
+            return
+        }
         val targetLiked = !track.isLiked
         queueManager.updateTrackLiked(track.id, targetLiked)
         if (_currentTrack.value?.id == track.id) {
@@ -607,6 +614,10 @@ class PlaybackController private constructor(context: Context) {
     }
 
     suspend fun deleteTrackAsync(track: AudioTrack): Boolean {
+        if (isTemporaryNetworkTrack(track)) {
+            _lastError.value = "Clear temporary copies in Settings > Storage"
+            return false
+        }
         val q = queueManager.state.value
         val idxInQueue = q.items.indexOfFirst { it.id == track.id }
         if (idxInQueue >= 0) {

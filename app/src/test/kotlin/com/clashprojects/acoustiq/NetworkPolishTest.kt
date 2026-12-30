@@ -27,6 +27,9 @@ class NetworkPolishTest {
         assertEquals("WebDAV", NetworkSharePaths.shortOriginTag("Network (WebDAV)"))
         assertEquals("SMB", NetworkSharePaths.shortOriginTag("Network (SMB)"))
         assertNull(NetworkSharePaths.shortOriginTag(null))
+        assertEquals(true, NetworkSharePaths.isTemporaryTrackId(-1L))
+        assertEquals(false, NetworkSharePaths.isTemporaryTrackId(0L))
+        assertEquals(false, NetworkSharePaths.isTemporaryTrackId(42L))
     }
 
     @Test

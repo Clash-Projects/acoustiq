@@ -118,7 +118,6 @@ fun NetworkBrowserSheet(
     val currentPath = stack.lastOrNull().orEmpty()
     val hasMiniPlayer = currentTrackPath != null
     val glassActive = LocalGlassMode.current != GlassMode.OFF && isLiquidGlassSupported() && browserBackdrop != null
-    val browserBackdrop = rememberLayerBackdrop()
 
     BackHandler(enabled = overlayActive) {
         if (stack.size > 1) {
