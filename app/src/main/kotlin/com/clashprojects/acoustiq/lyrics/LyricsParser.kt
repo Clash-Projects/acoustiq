@@ -105,12 +105,17 @@ object LyricsParser {
             if (tagMatches.isEmpty()) continue
 
             val contentPart = trimmed.substring(tagMatches.last().range.last + 1).trim()
-            val (speaker, bodyAfterSpeaker) = extractLrcSpeaker(contentPart)
+            val (rawSpeaker, bodyAfterSpeaker) = extractLrcSpeaker(contentPart)
             val words = parseEnhancedWords(bodyAfterSpeaker, offsetMs)
             val plainText = if (words.isNotEmpty()) {
                 words.joinToString("") { it.text }.trim()
             } else {
                 lrcWordTagRegex.replace(bodyAfterSpeaker, "").trim()
+            }
+            val speaker = if (rawSpeaker == LyricSpeakerRole.PRIMARY && isStandaloneParenthesizedVocal(plainText)) {
+                LyricSpeakerRole.BACKGROUND
+            } else {
+                rawSpeaker
             }
 
             if (plainText.isEmpty() && words.isEmpty()) {
@@ -170,6 +175,29 @@ object LyricsParser {
 
         val merged = mergeTranslationsAndComputeEndTimes(sorted)
         return LyricsDocument.Synced(merged, source, sourceLabel)
+    }
+
+    /** True when a line is a single balanced parenthesized vocal such as "(Hey, hey, hey)" or "(हाँ)". */
+    internal fun isStandaloneParenthesizedVocal(text: String): Boolean {
+        val t = text.trim()
+        if (t.length < 3) return false
+        val open = t.first()
+        val close = t.last()
+        val validPair = (open == '(' && close == ')') || (open == '（' && close == '）')
+        if (!validPair) return false
+        var depth = 0
+        for (i in t.indices) {
+            when (t[i]) {
+                '(', '（' -> depth++
+                ')', '）' -> {
+                    depth--
+                    // Reject lines like "(First) lyrics (Second)" that close before the end.
+                    if (depth == 0 && i < t.lastIndex) return false
+                    if (depth < 0) return false
+                }
+            }
+        }
+        return depth == 0 && t.substring(1, t.lastIndex).isNotBlank()
     }
 
     private fun extractLrcSpeaker(content: String): Pair<LyricSpeakerRole, String> {

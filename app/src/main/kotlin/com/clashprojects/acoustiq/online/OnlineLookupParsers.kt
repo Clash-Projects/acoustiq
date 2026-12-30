@@ -48,6 +48,11 @@ object OnlineLookupParsers {
         "nightcore", "slowed", "reverb", "sped up", "8d audio",
     )
 
+    private val VERSION_VARIANT_MARKERS = listOf(
+        "feat.", "feat ", "ft.", "ft ", "featuring",
+        "remix", "acoustic", "live", "demo", "radio edit", "sped up", "slowed",
+    )
+
     private val ENHANCED_WORD_TAG = Regex("""<\d{1,3}[.:]\d{2}(?:[.:]\d{1,3})?>""")
     private val ANY_LRC_TAG = Regex("""\[\d{1,3}[.:]\d{2}(?:[.:]\d{1,3})?]|<\d{1,3}[.:]\d{2}(?:[.:]\d{1,3})?>""")
     private val BG_PREFIX = Regex("""^\[bg:(.*)]$""", RegexOption.IGNORE_CASE)
@@ -336,18 +341,23 @@ object OnlineLookupParsers {
             }
         }
 
-        return rankAndDedupeLyrics(rawItems)
+        return rankAndDedupeLyrics(rawItems, targetTitle = targetTitle)
     }
 
     /**
      * Deduplicates matching lyrics (keeping the best match) and ranks by:
      * 1. Accurate duration match first (within 2.5s of track length).
-     * 2. Sync richness inside the same accuracy bucket (Word-synced > Line-synced > Plain text).
-     * 3. Closest duration delta as final tiebreaker.
+     * 2. No unrequested version/feature mismatch (so solo "Levitating" beats "(feat. DaBaby)").
+     * 3. Sync richness inside the same accuracy bucket (Word-synced > Line-synced > Plain text).
+     * 4. Closest duration delta as final tiebreaker.
      */
-    fun rankAndDedupeLyrics(matches: List<OnlineLyricsMatch>): List<OnlineLyricsMatch> {
+    fun rankAndDedupeLyrics(
+        matches: List<OnlineLyricsMatch>,
+        targetTitle: String = "",
+    ): List<OnlineLyricsMatch> {
         val sorted = matches.sortedWith(
             compareByDescending<OnlineLyricsMatch> { it.deltaSeconds != null && it.deltaSeconds <= EXACT_DURATION_BUCKET_SEC }
+                .thenBy { hasUnrequestedVersionMismatch(it.trackName, targetTitle) }
                 .thenByDescending { it.syncKind.rank }
                 .thenBy { it.deltaSeconds ?: Double.MAX_VALUE },
         )
@@ -360,6 +370,16 @@ object OnlineLookupParsers {
             }
         }
         return result
+    }
+
+    /** True when the candidate carries a feature/version tag (like `(feat. ...)`) missing from [targetTitle]. */
+    fun hasUnrequestedVersionMismatch(candidateTitle: String, targetTitle: String): Boolean {
+        if (candidateTitle.isBlank() || targetTitle.isBlank()) return false
+        val candLow = candidateTitle.lowercase()
+        val targetLow = targetTitle.lowercase()
+        return VERSION_VARIANT_MARKERS.any { marker ->
+            marker in candLow && marker !in targetLow
+        }
     }
 
     /** Rejects covers, karaoke, video rips, and low-bitrate tags unless the target song itself includes them. */

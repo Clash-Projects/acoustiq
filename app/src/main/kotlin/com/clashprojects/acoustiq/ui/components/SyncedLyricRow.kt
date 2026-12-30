@@ -32,9 +32,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +58,53 @@ internal fun formatBackgroundVocalText(rawText: String): String {
     val alreadyWrapped = (trimmed.startsWith('(') && trimmed.endsWith(')')) ||
         (trimmed.startsWith('（') && trimmed.endsWith('）'))
     return if (alreadyWrapped) trimmed else "($trimmed)"
+}
+
+/** Returns exact character ranges of inline balanced `(...)` / `（...）` backing vocal spans. */
+internal fun findInlineParenthesizedRanges(text: String): List<IntRange> {
+    val ranges = mutableListOf<IntRange>()
+    var start = -1
+    var depth = 0
+    for (i in text.indices) {
+        when (text[i]) {
+            '(', '（' -> {
+                if (depth == 0) start = i
+                depth++
+            }
+            ')', '）' -> {
+                if (depth > 0) {
+                    depth--
+                    if (depth == 0 && start >= 0 && i - start >= 2) {
+                        ranges += start..i
+                        start = -1
+                    }
+                }
+            }
+        }
+    }
+    return ranges
+}
+
+private fun buildStyledLyricAnnotatedText(
+    displayText: String,
+    isBackgroundLine: Boolean,
+    baseFontSizeSp: Float,
+    inlineBgColor: Color? = null,
+): AnnotatedString {
+    if (isBackgroundLine) return AnnotatedString(displayText)
+    val ranges = findInlineParenthesizedRanges(displayText)
+    if (ranges.isEmpty()) return AnnotatedString(displayText)
+    val inlineStyle = SpanStyle(
+        fontSize = (baseFontSizeSp * 0.72f).sp,
+        fontWeight = FontWeight.Medium,
+        color = inlineBgColor ?: Color.Unspecified,
+    )
+    return buildAnnotatedString {
+        append(displayText)
+        for (range in ranges) {
+            addStyle(inlineStyle, range.first, range.last + 1)
+        }
+    }
 }
 
 @Composable
@@ -158,6 +208,31 @@ internal fun SyncedLyricLineRow(
         )
     }
 
+    val primaryFontSizeSp = if (isBackground) 16f * fontScale else 22.5f * fontScale
+    val activeStyledText = remember(displayText, isBackground, primaryFontSizeSp) {
+        buildStyledLyricAnnotatedText(
+            displayText = displayText,
+            isBackgroundLine = isBackground,
+            baseFontSizeSp = primaryFontSizeSp,
+            inlineBgColor = Color.White.copy(alpha = 0.76f),
+        )
+    }
+    val inactiveStyledText = remember(displayText, isBackground, primaryFontSizeSp) {
+        buildStyledLyricAnnotatedText(
+            displayText = displayText,
+            isBackgroundLine = isBackground,
+            baseFontSizeSp = primaryFontSizeSp,
+            inlineBgColor = Color.White.copy(alpha = 0.76f),
+        )
+    }
+    val dimStyledText = remember(displayText, isBackground, primaryFontSizeSp) {
+        buildStyledLyricAnnotatedText(
+            displayText = displayText,
+            isBackgroundLine = isBackground,
+            baseFontSizeSp = primaryFontSizeSp,
+        )
+    }
+
     val topGap = if (compactTop) 2.dp else 16.dp
 
     Column(
@@ -180,6 +255,8 @@ internal fun SyncedLyricLineRow(
         if (isActive) {
             KaraokeSweepText(
                 displayText = displayText,
+                litText = activeStyledText,
+                dimText = dimStyledText,
                 line = line,
                 currentPosMs = currentPosMs,
                 textStyle = primaryTextStyle,
@@ -190,7 +267,7 @@ internal fun SyncedLyricLineRow(
         } else {
             // Render opaque white into an offscreen alpha layer so Devanagari matras/conjuncts never show joint seams.
             Text(
-                text = displayText,
+                text = inactiveStyledText,
                 style = primaryTextStyle,
                 color = Color.White,
                 textAlign = align,
@@ -236,6 +313,8 @@ internal fun SyncedLyricLineRow(
 @Composable
 internal fun KaraokeSweepText(
     displayText: String,
+    litText: AnnotatedString = AnnotatedString(displayText),
+    dimText: AnnotatedString = AnnotatedString(displayText),
     line: LyricLine,
     currentPosMs: () -> Long,
     textStyle: TextStyle,
@@ -278,7 +357,7 @@ internal fun KaraokeSweepText(
     Box(modifier = Modifier.fillMaxWidth()) {
         // Dim base pass drawn opaque into an offscreen alpha layer to prevent Devanagari joint overdraw seams.
         Text(
-            text = displayText,
+            text = dimText,
             style = textStyle.copy(shadow = null),
             color = Color.White,
             textAlign = textAlign,
@@ -293,7 +372,7 @@ internal fun KaraokeSweepText(
 
         // Bright lit overlay clipped smoothly at 60fps inside drawWithContent
         Text(
-            text = displayText,
+            text = litText,
             style = textStyle,
             color = litColor,
             textAlign = textAlign,

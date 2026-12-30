@@ -279,5 +279,15 @@ class OnlineLookupParserTest {
             OnlineLyricsMatch("Verse two", false, 0.2, syncKind = LyricsSyncKind.PLAIN),
         )
         assertFalse(OnlineLookupParsers.isBestLyricsMatch(plainResults, index = 0, targetDurationMs = 200_000L))
+
+        // Solo "Levitating" beats unrequested "(feat. DaBaby)" inside the exact-duration bucket.
+        val versionRanked = OnlineLookupParsers.rankAndDedupeLyrics(
+            matches = listOf(
+                OnlineLyricsMatch("[00:01.00]<00:01.00>Feat", true, 0.8, trackName = "Levitating (feat. DaBaby)", syncKind = LyricsSyncKind.WORD),
+                OnlineLyricsMatch("[00:01.00]Solo", true, 1.0, trackName = "Levitating", syncKind = LyricsSyncKind.LINE),
+            ),
+            targetTitle = "Levitating",
+        )
+        assertEquals("Levitating", versionRanked[0].trackName)
     }
 }

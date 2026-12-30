@@ -191,8 +191,8 @@ internal fun LyricsMatchResultRow(
         if (match.artistName.isNotBlank()) add(match.artistName)
         if (match.albumName.isNotBlank()) add(match.albumName)
         match.durationSec?.let { add(formatSecondsMmSs(it)) }
-        match.deltaSeconds?.let { add(String.format(Locale.US, "±%.1fs", it)) }
     }
+    val deltaText = match.deltaSeconds?.let { String.format(Locale.US, "±%.1fs", it) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -221,14 +221,35 @@ internal fun LyricsMatchResultRow(
                         maxLines = 1,
                     )
                 }
-                if (detailParts.isNotEmpty()) {
-                    Text(
-                        text = detailParts.joinToString(" · "),
-                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp, fontFeatureSettings = "tnum"),
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (detailParts.isNotEmpty() || deltaText != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (detailParts.isNotEmpty()) {
+                            Text(
+                                text = detailParts.joinToString(" · "),
+                                style = AcoustiQTypography.RowSubtitle.copy(fontSize = 11.5.sp, fontFeatureSettings = "tnum"),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (deltaText != null) {
+                            Text(
+                                text = deltaText,
+                                style = AcoustiQTypography.RowSubtitle.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
             CoverStatusChip(

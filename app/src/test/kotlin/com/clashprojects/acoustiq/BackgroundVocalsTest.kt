@@ -3,6 +3,7 @@ package com.clashprojects.acoustiq
 import com.clashprojects.acoustiq.lyrics.LyricSpeakerRole
 import com.clashprojects.acoustiq.lyrics.LyricsDocument
 import com.clashprojects.acoustiq.lyrics.LyricsParser
+import com.clashprojects.acoustiq.ui.components.findInlineParenthesizedRanges
 import com.clashprojects.acoustiq.ui.components.formatBackgroundVocalText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -41,5 +42,30 @@ class BackgroundVocalsTest {
         assertEquals("(ooh yeah)", formatBackgroundVocalText("(ooh yeah)"))
         assertEquals("（yeah）", formatBackgroundVocalText("（yeah）"))
         assertEquals("", formatBackgroundVocalText("   "))
+    }
+
+    @Test
+    fun promotesStandaloneParenthesizedLinesAndFindsInlineBackingSpans() {
+        val lrc = """
+            [00:10.00]Oh, when I'm like this
+            [00:13.00](Hey, hey, hey)
+            [00:16.00](हाँ)
+            [00:19.00](First) words (Second)
+        """.trimIndent()
+        val doc = LyricsParser.parse(lrc) as LyricsDocument.Synced
+        assertEquals(LyricSpeakerRole.PRIMARY, doc.lines[0].speaker)
+        assertEquals(LyricSpeakerRole.BACKGROUND, doc.lines[1].speaker)
+        assertEquals(LyricSpeakerRole.BACKGROUND, doc.lines[2].speaker)
+        assertEquals(LyricSpeakerRole.PRIMARY, doc.lines[3].speaker)
+
+        val hindiLine = "जब पूछे, \"यहाँ कौन है best?\" (Best)"
+        val hindiRanges = findInlineParenthesizedRanges(hindiLine)
+        assertEquals(1, hindiRanges.size)
+        assertEquals("(Best)", hindiLine.substring(hindiRanges[0]))
+
+        val engLine = "It's me, I guess (me, I guess)"
+        val engRanges = findInlineParenthesizedRanges(engLine)
+        assertEquals(1, engRanges.size)
+        assertEquals("(me, I guess)", engLine.substring(engRanges[0]))
     }
 }

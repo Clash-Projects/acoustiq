@@ -139,7 +139,7 @@ object OnlineLookupClient {
             if (collected.isNotEmpty()) break
         }
 
-        OnlineLookupParsers.rankAndDedupeLyrics(collected)
+        OnlineLookupParsers.rankAndDedupeLyrics(collected, targetTitle = candidates.first().title)
     }
 
     private fun fetchPrimaryWordSynced(
