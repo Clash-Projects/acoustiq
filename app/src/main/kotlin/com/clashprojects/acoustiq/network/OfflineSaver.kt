@@ -28,9 +28,16 @@ object OfflineSaver {
 
     fun sanitizeFileName(rawName: String, fallbackExt: String = "audio"): String {
         val strippedPath = rawName.replace('\\', '/').substringAfterLast('/').trim()
-        val rawExt = NetworkSharePaths.extensionOf(strippedPath)
-            .filter { it in 'a'..'z' || it in '0'..'9' }
-            .take(8)
+        // Parse extension from the raw filename (not URL helper) so literal '?' stays intact.
+        val hasDot = '.' in strippedPath && !strippedPath.startsWith('.')
+        val rawExt = if (hasDot) {
+            strippedPath.substringAfterLast('.')
+                .lowercase(Locale.ROOT)
+                .filter { it in 'a'..'z' || it in '0'..'9' }
+                .take(8)
+        } else {
+            ""
+        }
         val ext = rawExt.ifEmpty { fallbackExt }
         val baseRaw = if (rawExt.isNotEmpty()) strippedPath.substringBeforeLast('.') else strippedPath
         val cleanBase = baseRaw

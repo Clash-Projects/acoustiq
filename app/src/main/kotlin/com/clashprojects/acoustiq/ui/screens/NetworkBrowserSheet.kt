@@ -243,7 +243,7 @@ fun NetworkBrowserSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (glassActive && browserBackdrop != null) Modifier.layerBackdrop(browserBackdrop) else Modifier)
+                .then(if (glassActive) Modifier.layerBackdrop(browserBackdrop) else Modifier)
                 .background(colors.canvas),
         ) {
             Column(

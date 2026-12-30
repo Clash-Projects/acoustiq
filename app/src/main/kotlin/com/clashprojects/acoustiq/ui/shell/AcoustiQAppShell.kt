@@ -542,7 +542,7 @@ fun AcoustiQAppShell(
                     allowOnlineCovers = appSettings.onlineMediaEnabled && appSettings.autoFetchCovers,
                     wifiOnlyCovers = appSettings.onlineWifiOnly,
                     onPlayEntry = { entry, onProgress ->
-                        controller.playNetworkTrack(share, entry, onProgress).map { Unit }
+                        controller.playNetworkTrack(share, entry, onProgress).map { }
                     },
                     onSaveEntry = { entry, onProgress ->
                         controller.saveNetworkTrackOffline(share, entry, onProgress).map { res ->
