@@ -6,6 +6,7 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.clashprojects.acoustiq.library.AudioFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -29,25 +30,19 @@ object OfflineSaver {
     fun sanitizeFileName(rawName: String, fallbackExt: String = "audio"): String {
         val strippedPath = rawName.replace('\\', '/').substringAfterLast('/').trim()
         // Parse extension from the raw filename (not URL helper) so literal '?' stays intact.
-        val hasDot = '.' in strippedPath && !strippedPath.startsWith('.')
-        val rawExt = if (hasDot) {
-            strippedPath.substringAfterLast('.')
-                .lowercase(Locale.ROOT)
-                .filter { it in 'a'..'z' || it in '0'..'9' }
-                .take(8)
-        } else {
-            ""
-        }
-        val ext = rawExt.ifEmpty { fallbackExt }
-        val baseRaw = if (rawExt.isNotEmpty()) strippedPath.substringBeforeLast('.') else strippedPath
+        val candidateExt = strippedPath.substringAfterLast('.', "")
+            .lowercase(Locale.ROOT)
+            .takeIf { strippedPath.contains('.') && it in AudioFormat.SUPPORTED_EXTENSIONS }
+        val ext = candidateExt ?: fallbackExt
+        val baseRaw = if (candidateExt != null) strippedPath.substringBeforeLast('.') else strippedPath
         val cleanBase = baseRaw
-            .replace("..", "_")
             .map { ch ->
                 if (ch.isISOControl() || ch in FORBIDDEN_CHARS) '_' else ch
             }
             .joinToString("")
             .trim()
             .trim('.')
+            .replace("..", "_")
             .take(120)
             .ifBlank { "track" }
         return "$cleanBase.$ext"
