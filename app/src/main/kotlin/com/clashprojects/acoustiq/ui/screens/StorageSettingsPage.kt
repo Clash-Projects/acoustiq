@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clashprojects.acoustiq.AppInstallerBridge
 import com.clashprojects.acoustiq.online.MediaOverrideStore
+import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.storage.StorageUsageScanner
 import com.clashprojects.acoustiq.storage.StorageUsageSnapshot
 import com.clashprojects.acoustiq.ui.components.TrackArtworkLoader
@@ -73,6 +74,7 @@ fun StorageSettingsPage(
     }
 
     val violetColor = if (colors.isDark) Color(0xFFA78BFA) else Color(0xFF6D28D9)
+    val networkCacheColor = if (colors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
     val slateColor = Color(0xFF64748B)
 
     fun clearAction(toastPrefix: String, work: () -> Long) {
@@ -131,6 +133,7 @@ fun StorageSettingsPage(
                 snapshot = snapshot,
                 fetchedColor = colors.accent,
                 cacheColor = colors.suspiciousAmber,
+                networkCacheColor = networkCacheColor,
                 customColor = violetColor,
                 updatesColor = colors.genuineEmerald,
                 dbColor = slateColor,
@@ -159,6 +162,8 @@ fun StorageSettingsPage(
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             StorageBreakdownRow(colors.suspiciousAmber, "Thumbnail cache", "Rebuilds automatically when scrolling", snapshot.cacheBytes)
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            StorageBreakdownRow(networkCacheColor, "Network playback cache", "Temporary copies of songs played from network shares", snapshot.networkCacheBytes)
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             StorageBreakdownRow(violetColor, "Custom covers & lyrics", "Images and .lrc files you selected", snapshot.customTotalBytes)
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
             StorageBreakdownRow(colors.genuineEmerald, "Update downloads", "Temporary APK installer files", snapshot.updatesBytes)
@@ -179,6 +184,19 @@ fun StorageSettingsPage(
                         val size = snapshot.cacheBytes
                         TrackArtworkLoader.clearThumbnailCache(context)
                         size
+                    }
+                },
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            StorageClearRow(
+                title = "Network playback cache",
+                subtitle = "Removes temporary network audio files",
+                bytes = snapshot.networkCacheBytes,
+                actionLabel = "Clear",
+                destructive = false,
+                onClick = {
+                    clearAction("Freed") {
+                        PlaybackController.getInstance(context).clearNetworkPlaybackCache()
                     }
                 },
             )
@@ -274,6 +292,7 @@ private fun StorageMeterBar(
     snapshot: StorageUsageSnapshot,
     fetchedColor: Color,
     cacheColor: Color,
+    networkCacheColor: Color,
     customColor: Color,
     updatesColor: Color,
     dbColor: Color,
@@ -284,6 +303,7 @@ private fun StorageMeterBar(
     val segments = listOf(
         snapshot.fetchedBytes to fetchedColor,
         snapshot.cacheBytes to cacheColor,
+        snapshot.networkCacheBytes to networkCacheColor,
         snapshot.customTotalBytes to customColor,
         snapshot.updatesBytes to updatesColor,
         snapshot.dbAndAuditBytes to dbColor,

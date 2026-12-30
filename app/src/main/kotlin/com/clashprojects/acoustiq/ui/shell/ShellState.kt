@@ -143,6 +143,7 @@ internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
     var editingPlaylist by mutableStateOf<Playlist?>(null)
     var pickTracksPlaylist by mutableStateOf<Playlist?>(null)
     var coverAndLyricsTarget by mutableStateOf<CoverAndLyricsTarget?>(null)
+    var browsingNetworkShareId by mutableStateOf<String?>(null)
     var settingsToast by mutableStateOf<String?>(null)
 
     val page: ShellPage

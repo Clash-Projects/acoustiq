@@ -84,6 +84,7 @@ fun LibrarySettingsPage(
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
     onMessage: (String) -> Unit,
+    networkSharesSection: @Composable () -> Unit = {},
 ) {
     val colors = LocalAcoustiQColors.current
     val visibleTracks = remember(tracks, excludedFolders) {
@@ -282,6 +283,8 @@ fun LibrarySettingsPage(
                 },
             )
         }
+
+        networkSharesSection()
 
         BackupSettingsGroup(onMessage = onMessage)
     }

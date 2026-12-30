@@ -216,7 +216,14 @@ fun SignalPathDialog(
                     SignalSummaryRow(label = "Route", value = signalPath.route.displayName)
                     SignalSummaryRow(label = "Driver", value = signalPath.driverLabel)
                     SignalSummaryRow(label = "Output", value = signalPath.endpointLabel)
-                    SignalSummaryRow(label = "Source", value = signalPath.sourceFormatLabel)
+                    SignalSummaryRow(
+                        label = "Source",
+                        value = if (!signalPath.sourceOriginLabel.isNullOrBlank()) {
+                            "${signalPath.sourceOriginLabel} · ${signalPath.sourceFormatLabel}"
+                        } else {
+                            signalPath.sourceFormatLabel
+                        },
+                    )
                     if (signalPath.hardwareVolumeActive) {
                         SignalSummaryRow(label = "DAC Gain", value = "Hardware volume active")
                     }

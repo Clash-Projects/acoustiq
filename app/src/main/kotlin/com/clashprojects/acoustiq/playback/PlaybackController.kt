@@ -17,6 +17,9 @@ import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.LibraryRepository
 import com.clashprojects.acoustiq.library.LibraryWatcher
+import com.clashprojects.acoustiq.network.NetworkEntry
+import com.clashprojects.acoustiq.network.NetworkShareConfig
+import com.clashprojects.acoustiq.network.NetworkShareManager
 import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +89,7 @@ class PlaybackController private constructor(context: Context) {
     val appSettings = AppSettingsPreferences(appContext)
     val dspPreferences = DspPreferences(appContext)
     val dspState: StateFlow<DspPreferencesState> = dspPreferences.state
+    val networkShares = NetworkShareManager(appContext)
     val updateRepository = UpdateRepository(appContext)
     val usbDacMonitor = UsbDacMonitor(appContext)
     val audioEngine = NativeAudioEngine(appContext, usbDacMonitor)
@@ -155,6 +159,8 @@ class PlaybackController private constructor(context: Context) {
     private val queueRestored = CompletableDeferred<Unit>()
     private var periodicSaveJob: Job? = null
     private val resolvedDurationCache = ConcurrentHashMap<Long, Long>()
+    // Tracks active network origin labels (e.g. "Network (WebDAV)") by synthetic track id so Signal Path stays honest.
+    private val networkOriginByTrackId = ConcurrentHashMap<Long, String>()
 
     init {
         audioEngine.startMonitoring()
@@ -285,6 +291,54 @@ class PlaybackController private constructor(context: Context) {
             if (library.isNotEmpty()) withTimeoutOrNull(QUEUE_RESTORE_WAIT_MS) { queueRestored.await() }
             playAll(listOf(track))
         }
+    }
+
+    /** Downloads a network track into the bounded local cache and plays it through the native engine. */
+    suspend fun playNetworkTrack(
+        config: NetworkShareConfig,
+        entry: NetworkEntry,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): Result<AudioTrack> = fetchNetworkTrack(config, entry, onProgress).onSuccess { track ->
+        networkOriginByTrackId[track.id] = config.type.signalOriginLabel
+        playAll(listOf(track))
+    }
+
+    /** Downloads a network track into the bounded local cache and opens it in Inspect -> Track. */
+    suspend fun cacheNetworkTrackForInspect(
+        config: NetworkShareConfig,
+        entry: NetworkEntry,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): Result<AudioTrack> = fetchNetworkTrack(config, entry, onProgress)
+
+    private suspend fun fetchNetworkTrack(
+        config: NetworkShareConfig,
+        entry: NetworkEntry,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)?,
+    ): Result<AudioTrack> {
+        val currentPath = _currentTrack.value?.filePath
+        return networkShares.downloadTrack(
+            config = config,
+            entry = entry,
+            protectPath = currentPath,
+            onProgress = onProgress,
+        ).map { cachedFile ->
+            val fileUri = Uri.fromFile(cachedFile)
+            withContext(Dispatchers.IO) {
+                val base = inspectRepository.buildTrackFromUri(fileUri).withTagsFrom(appContext, fileUri)
+                val syntheticId = -((cachedFile.absolutePath.hashCode().toLong() and 0x7FFF_FFFFL) + 1L)
+                base.copy(
+                    id = syntheticId,
+                    filePath = cachedFile.absolutePath,
+                    uri = fileUri.toString(),
+                    title = base.title.ifBlank { entry.displayName.substringBeforeLast('.') },
+                )
+            }
+        }
+    }
+
+    fun clearNetworkPlaybackCache(): Long {
+        val activeFile = _currentTrack.value?.takeIf { networkOriginByTrackId.containsKey(it.id) }?.filePath
+        return networkShares.clearCache(protectPath = activeFile)
     }
 
     fun playSampleFromLibrary() {
@@ -577,6 +631,7 @@ class PlaybackController private constructor(context: Context) {
 
     private fun flushListenStats(forcePlayCount: Boolean = false, atLeastMs: Long = 0L) {
         val track = _currentTrack.value ?: return
+        if (track.id < 0L || networkOriginByTrackId.containsKey(track.id)) return
         val delta = listenClock.takeUnreported(atLeastMs)
         val shouldCount = !currentPlayCountIncremented &&
             (forcePlayCount || listenClock.trackTotalMs >= COUNTED_PLAY_MS)
@@ -757,5 +812,6 @@ class PlaybackController private constructor(context: Context) {
             isLossless = format in setOf(AudioFormat.FLAC, AudioFormat.ALAC, AudioFormat.WAV, AudioFormat.AIFF),
             isAuditUpscaledSuspect = false,
             trackId = id,
+            sourceOriginLabel = networkOriginByTrackId[id],
         )
 }

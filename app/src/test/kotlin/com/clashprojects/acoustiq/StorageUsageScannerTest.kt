@@ -32,6 +32,7 @@ class StorageUsageScannerTest {
         val snap = StorageUsageSnapshot(
             fetchedBytes = 1000L,
             cacheBytes = 2000L,
+            networkCacheBytes = 1500L,
             customTrackBytes = 300L,
             legacyCropBytes = 200L,
             updatesBytes = 500L,
@@ -39,7 +40,7 @@ class StorageUsageScannerTest {
             deviceTotalBytes = 100_000L,
         )
         assertEquals(500L, snap.customTotalBytes)
-        assertEquals(5000L, snap.totalAppBytes)
-        assertEquals("5.0%", snap.devicePercentLabel)
+        assertEquals(6500L, snap.totalAppBytes)
+        assertEquals("6.5%", snap.devicePercentLabel)
     }
 }

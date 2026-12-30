@@ -56,6 +56,8 @@ import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.Playlist
 import com.clashprojects.acoustiq.playback.PlaybackController
+import com.clashprojects.acoustiq.ui.screens.NetworkBrowserSheet
+import com.clashprojects.acoustiq.ui.screens.NetworkSharesSection
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQBottomChrome
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQChromeCircleButton
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
@@ -155,6 +157,7 @@ fun AcoustiQAppShell(
         val scanState by controller.libraryRepository.scanState.collectAsStateWithLifecycle()
         val folders by controller.libraryRepository.folderTree.collectAsStateWithLifecycle(initialValue = emptyList())
         val playlists by controller.libraryRepository.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
+        val networkSharesList by controller.networkShares.shares.collectAsStateWithLifecycle()
         val currentTrack by controller.currentTrack.collectAsStateWithLifecycle()
         val isPlaying by remember(controller) {
             controller.snapshot.map { it.isPlaying }.distinctUntilChanged()
@@ -478,6 +481,14 @@ fun AcoustiQAppShell(
                             onScanOrGrantAudio()
                             settingsToast = "Rescanning library"
                         },
+                        networkSharesSection = {
+                            NetworkSharesSection(
+                                shares = networkSharesList,
+                                manager = controller.networkShares,
+                                onBrowseShare = { share -> browsingNetworkShareId = share.id },
+                                onMessage = { msg -> settingsToast = msg },
+                            )
+                        },
                         onOpenSignalPath = { showSignalPathModal = true },
                         onSelectUpdateChannel = { ch ->
                             controller.appSettings.setUpdateChannel(ch)
@@ -684,6 +695,34 @@ fun AcoustiQAppShell(
                 accentPreset = appearance.accentPreset,
                 onPlayTracks = onPlayTracks,
             )
+            com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(
+                value = networkSharesList.firstOrNull { it.id == browsingNetworkShareId },
+            ) { share ->
+                NetworkBrowserSheet(
+                    share = share,
+                    manager = controller.networkShares,
+                    onPlayEntry = { entry, onProgress ->
+                        controller.playNetworkTrack(share, entry, onProgress).map {
+                            browsingNetworkShareId = null
+                            showSettingsSheet = false
+                            settingsInitialPage = null
+                            showNowPlaying = true
+                        }
+                    },
+                    onInspectEntry = { entry, onProgress ->
+                        controller.cacheNetworkTrackForInspect(share, entry, onProgress).map { track ->
+                            controller.inspectRepository.inspectTrack(track)
+                            browsingNetworkShareId = null
+                            showSettingsSheet = false
+                            settingsInitialPage = null
+                            openInspectTrack()
+                        }
+                    },
+                    onMessage = { msg -> settingsToast = msg },
+                    onDismiss = { browsingNetworkShareId = null },
+                )
+            }
+
             com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(value = coverAndLyricsTarget) { target ->
                 CoverAndLyricsSheet(
                     target = target,

@@ -9,6 +9,7 @@ import java.util.Locale
 data class StorageUsageSnapshot(
     val fetchedBytes: Long = 0L,
     val cacheBytes: Long = 0L,
+    val networkCacheBytes: Long = 0L,
     val customTrackBytes: Long = 0L,
     val legacyCropBytes: Long = 0L,
     val updatesBytes: Long = 0L,
@@ -20,7 +21,7 @@ data class StorageUsageSnapshot(
         get() = customTrackBytes + legacyCropBytes
 
     val totalAppBytes: Long
-        get() = fetchedBytes + cacheBytes + customTotalBytes + updatesBytes + dbAndAuditBytes
+        get() = fetchedBytes + cacheBytes + networkCacheBytes + customTotalBytes + updatesBytes + dbAndAuditBytes
 
     val devicePercentLabel: String
         get() {
@@ -45,6 +46,7 @@ object StorageUsageScanner {
         val fetched = directoryBytes(MediaOverrideStore.onlineRoot(appContext))
         val cache = directoryBytes(File(appContext.cacheDir, "track_artwork_cache_v2")) +
             directoryBytes(File(appContext.cacheDir, "browser_covers"))
+        val networkCache = directoryBytes(File(appContext.cacheDir, "network_cache"))
         val customTrack = directoryBytes(MediaOverrideStore.customRoot(appContext))
         val legacyCrops = directoryBytes(MediaOverrideStore.legacyCropsDir(appContext))
         val updates = directoryBytes(File(appContext.cacheDir, "updates"))
@@ -60,6 +62,7 @@ object StorageUsageScanner {
         return StorageUsageSnapshot(
             fetchedBytes = fetched,
             cacheBytes = cache,
+            networkCacheBytes = networkCache,
             customTrackBytes = customTrack,
             legacyCropBytes = legacyCrops,
             updatesBytes = updates,

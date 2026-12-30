@@ -140,6 +140,7 @@ fun SettingsScreen(
     onDspMessage: (String) -> Unit,
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
+    networkSharesSection: @Composable () -> Unit = {},
     onOpenSignalPath: () -> Unit,
     onSelectUpdateChannel: (UpdateChannel) -> Unit,
     onCheckUpdates: () -> Unit,
@@ -204,6 +205,7 @@ fun SettingsScreen(
                 onAddFolder = onAddFolder,
                 onRescanLibrary = onRescanLibrary,
                 onMessage = onDspMessage,
+                networkSharesSection = networkSharesSection,
             )
 
             SettingsPage.AUDIO -> AudioPlaybackSettingsPage(

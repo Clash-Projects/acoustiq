@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Network share logins stay on this device only. -->
+    <exclude domain="sharedpref" path="acoustiq_network_shares_prefs.xml" />
+</full-backup-content>

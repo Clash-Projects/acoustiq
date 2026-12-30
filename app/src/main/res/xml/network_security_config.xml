@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android cannot whitelist CIDR LAN ranges (like 192.168.0.0/16) in XML.
+    Cleartext is permitted at the platform layer only so home-LAN WebDAV servers
+    can connect; NetworkCleartextPolicy enforces LAN-only plain HTTP in app code
+    and blocks plain HTTP to all public and link-local hosts.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

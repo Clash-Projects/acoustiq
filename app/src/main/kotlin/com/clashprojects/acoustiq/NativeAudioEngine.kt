@@ -68,6 +68,7 @@ class NativeAudioEngine(
         val isLossless: Boolean = true,
         val isAuditUpscaledSuspect: Boolean = false,
         val trackId: Long = -1L,
+        val sourceOriginLabel: String? = null,
     )
 
     data class EngineStatus(
@@ -801,6 +802,7 @@ class NativeAudioEngine(
         val (sysVol, sysMax, sysFixed) = audioManager?.readSystemMusicVolume() ?: Triple(-1, -1, false)
         val input = SignalPathInput(
             sourceFormatLabel = src?.formatLabel,
+            sourceOriginLabel = src?.sourceOriginLabel,
             sourceRateHz = sourceSampleRate,
             sourceBitDepth = sourceBitDepth,
             channelCount = currentChannels,

@@ -195,4 +195,27 @@ class SignalPathTest {
         assertEquals(EM_DASH, xray.value)
         assertEquals(EM_DASH, resampler.value)
     }
+
+    @Test
+    fun networkSourceOriginDisplaysHonestly() {
+        val report = SignalPathEvaluator.evaluate(
+            SignalPathInput(
+                sourceFormatLabel = "FLAC",
+                sourceOriginLabel = "Network (WebDAV)",
+                sourceRateHz = 96000,
+                sourceBitDepth = 24,
+                isLosslessSource = true,
+                outputRateHz = 96000,
+                outputBitDepth = 24,
+                route = OutputRoute.OBOE_MMAP,
+                isOboeMmapActive = true,
+                appGain = 1.0f,
+            )
+        )
+        assertEquals("Network (WebDAV)", report.sourceOriginLabel)
+        assertEquals(SignalPathVerdict.DIRECT_TO_HAL, report.verdict)
+        val source = report.stages.first { it.kind == SignalStageKind.SOURCE }
+        assertTrue(source.detail.contains("Network (WebDAV)"))
+        assertTrue(source.detail.contains("lossless"))
+    }
 }

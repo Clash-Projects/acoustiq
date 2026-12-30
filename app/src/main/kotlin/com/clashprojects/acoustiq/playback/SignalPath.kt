@@ -53,6 +53,7 @@ data class SignalStage(
  */
 data class SignalPathInput(
     val sourceFormatLabel: String? = null,
+    val sourceOriginLabel: String? = null,
     val sourceRateHz: Int = 0,
     val sourceBitDepth: Int = 0,
     val channelCount: Int = 2,
@@ -87,6 +88,7 @@ data class SignalPathReport(
     val driverLabel: String,
     val endpointLabel: String,
     val sourceFormatLabel: String,
+    val sourceOriginLabel: String? = null,
     val outputRateHz: Int,
     val outputBitDepth: Int,
     val hardwareVolumeActive: Boolean,
@@ -159,11 +161,19 @@ object SignalPathEvaluator {
                     } else {
                         EM_DASH
                     },
-                    detail = when {
-                        !srcKnown -> "No active audio stream"
-                        input.isAuditUpscaledSuspect -> "Upscaled from lossy source"
-                        input.isLosslessSource -> "${input.channelCount} ch lossless"
-                        else -> "${input.channelCount} ch lossy"
+                    detail = buildString {
+                        if (!input.sourceOriginLabel.isNullOrBlank()) {
+                            append(input.sourceOriginLabel)
+                            if (srcKnown) append(" · ")
+                        }
+                        append(
+                            when {
+                                !srcKnown -> "No active audio stream"
+                                input.isAuditUpscaledSuspect -> "Upscaled from lossy source"
+                                input.isLosslessSource -> "${input.channelCount} ch lossless"
+                                else -> "${input.channelCount} ch lossy"
+                            },
+                        )
                     },
                     state = when {
                         !srcKnown -> StageState.UNKNOWN
@@ -352,6 +362,7 @@ object SignalPathEvaluator {
             driverLabel = input.driverLabel?.ifBlank { EM_DASH } ?: EM_DASH,
             endpointLabel = input.endpointLabel?.ifBlank { EM_DASH } ?: EM_DASH,
             sourceFormatLabel = input.sourceFormatLabel?.ifBlank { EM_DASH } ?: EM_DASH,
+            sourceOriginLabel = input.sourceOriginLabel?.takeIf { it.isNotBlank() },
             outputRateHz = input.outputRateHz,
             outputBitDepth = input.outputBitDepth,
             hardwareVolumeActive = input.isUsbHardwareVolume,
