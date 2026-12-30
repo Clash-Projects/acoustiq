@@ -56,6 +56,7 @@ fun OnlineMediaSettingsPage(
     onToggleAutoCovers: (Boolean) -> Unit,
     onToggleAutoLyrics: (Boolean) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
+    onSetPreferOnlineLyrics: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val colors = LocalAcoustiQColors.current
@@ -115,6 +116,46 @@ fun OnlineMediaSettingsPage(
         }
 
         if (settings.onlineMediaEnabled) {
+            SettingsGroupLabel("Lyrics priority")
+            SettingsGroupCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (settings.preferOnlineLyrics) "Online first" else "File first",
+                            style = AcoustiQTypography.RowTitle.copy(fontSize = 14.5.sp),
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = if (settings.preferOnlineLyrics) {
+                                "Uses matching online lyrics over embedded ones."
+                            } else {
+                                "Keeps embedded and sidecar lyrics when present."
+                            },
+                            style = AcoustiQTypography.RowSubtitle.copy(fontSize = 12.sp),
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PriorityChip(
+                            label = "File",
+                            selected = !settings.preferOnlineLyrics,
+                            onClick = { onSetPreferOnlineLyrics(false) },
+                        )
+                        PriorityChip(
+                            label = "Online",
+                            selected = settings.preferOnlineLyrics,
+                            onClick = { onSetPreferOnlineLyrics(true) },
+                        )
+                    }
+                }
+            }
+
             SettingsGroupLabel("Library helper")
             SettingsGroupCard {
                 Row(
@@ -231,6 +272,33 @@ fun OnlineMediaSettingsPage(
                     Text("Enable", color = colors.accent, fontWeight = FontWeight.SemiBold)
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun PriorityChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                if (selected) colors.textPrimary else colors.textPrimary.copy(alpha = if (colors.isDark) 0.08f else 0.06f),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) colors.canvas else colors.textPrimary,
+            maxLines = 1,
         )
     }
 }

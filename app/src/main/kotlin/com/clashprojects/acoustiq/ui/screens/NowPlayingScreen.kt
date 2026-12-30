@@ -320,12 +320,14 @@ fun NowPlayingScreen(
         }
     }
 
+    val appSettingsState by controller.appSettings.state.collectAsStateWithLifecycle()
+    val preferOnlineLyrics = appSettingsState.onlineMediaEnabled && appSettingsState.preferOnlineLyrics
     val coverRevs by MediaOverrideStore.coverRevisions.collectAsStateWithLifecycle()
     val lyricsRevs by MediaOverrideStore.lyricsRevisions.collectAsStateWithLifecycle()
     val currentCoverRev = coverRevs[current.id] ?: 0
     val currentLyricsRev = lyricsRevs[current.id] ?: 0
-    LaunchedEffect(current.id, currentLyricsRev) {
-        lyricsDoc = ContainerLyricsReader.loadForTrack(context, current)
+    LaunchedEffect(current.id, currentLyricsRev, preferOnlineLyrics) {
+        lyricsDoc = ContainerLyricsReader.loadForTrack(context, current, preferOnlineLyrics = preferOnlineLyrics)
     }
     LaunchedEffect(current.id, currentCoverRev) {
         coverSeed = withContext(Dispatchers.IO) {

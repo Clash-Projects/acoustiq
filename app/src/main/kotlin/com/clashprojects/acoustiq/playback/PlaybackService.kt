@@ -434,6 +434,9 @@ class PlaybackService : MediaBrowserServiceCompat() {
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track.album)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration.coerceAtLeast(0L))
         if (artwork != null) {
+            val artUri = ArtworkProvider.versionedUriFor(this, track.id, MediaOverrideStore.coverRevision(track.id)).toString()
+            builder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, artUri)
+            builder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, artUri)
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork)
         }
         mediaSession.setMetadata(builder.build())

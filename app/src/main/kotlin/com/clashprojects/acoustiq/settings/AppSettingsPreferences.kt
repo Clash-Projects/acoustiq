@@ -23,6 +23,7 @@ data class AppSettingsState(
     val autoFetchCovers: Boolean = true,
     val autoFetchLyrics: Boolean = true,
     val onlineWifiOnly: Boolean = true,
+    val preferOnlineLyrics: Boolean = false,
     val expFillMissingInfo: Boolean = false,
     val expOfferHiResCovers: Boolean = false,
     val expFilenameTagGuesser: Boolean = false,
@@ -61,6 +62,7 @@ class AppSettingsPreferences(context: Context) {
             autoFetchCovers = prefs.getBoolean(KEY_AUTO_FETCH_COVERS, true),
             autoFetchLyrics = prefs.getBoolean(KEY_AUTO_FETCH_LYRICS, true),
             onlineWifiOnly = prefs.getBoolean(KEY_ONLINE_WIFI_ONLY, true),
+            preferOnlineLyrics = prefs.getBoolean(KEY_PREFER_ONLINE_LYRICS, false),
             expFillMissingInfo = prefs.getBoolean(KEY_EXP_FILL_INFO, false),
             expOfferHiResCovers = prefs.getBoolean(KEY_EXP_HIRES_COVERS, false),
             expFilenameTagGuesser = prefs.getBoolean(KEY_EXP_FILENAME_GUESSER, false),
@@ -170,6 +172,11 @@ class AppSettingsPreferences(context: Context) {
         save = { prefs.edit().putBoolean(KEY_ONLINE_WIFI_ONLY, enabled).apply() },
     )
 
+    fun setPreferOnlineLyrics(preferOnline: Boolean) = update(
+        transform = { it.copy(preferOnlineLyrics = preferOnline) },
+        save = { prefs.edit().putBoolean(KEY_PREFER_ONLINE_LYRICS, preferOnline).apply() },
+    )
+
     fun setExpFillMissingInfo(enabled: Boolean) = update(
         transform = { it.copy(expFillMissingInfo = enabled) },
         save = { prefs.edit().putBoolean(KEY_EXP_FILL_INFO, enabled).apply() },
@@ -208,6 +215,7 @@ class AppSettingsPreferences(context: Context) {
         private const val KEY_AUTO_FETCH_COVERS = "online_auto_fetch_covers"
         private const val KEY_AUTO_FETCH_LYRICS = "online_auto_fetch_lyrics"
         private const val KEY_ONLINE_WIFI_ONLY = "online_wifi_only"
+        private const val KEY_PREFER_ONLINE_LYRICS = "online_prefer_lyrics"
         private const val KEY_EXP_FILL_INFO = "exp_fill_missing_info"
         private const val KEY_EXP_HIRES_COVERS = "exp_offer_hires_covers"
         private const val KEY_EXP_FILENAME_GUESSER = "exp_filename_tag_guesser"

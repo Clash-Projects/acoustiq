@@ -119,9 +119,13 @@ fun CoverAndLyricsSheet(
 
     BackHandler(enabled = overlayActive, onBack = onDismiss)
 
-    LaunchedEffect(track.id, reloadTick) {
+    LaunchedEffect(track.id, reloadTick, settings.onlineMediaEnabled, settings.preferOnlineLyrics) {
         inspection = TrackArtworkLoader.inspectCover(context, track)
-        lyricsDoc = ContainerLyricsReader.loadForTrack(context, track)
+        lyricsDoc = ContainerLyricsReader.loadForTrack(
+            context = context,
+            track = track,
+            preferOnlineLyrics = settings.onlineMediaEnabled && settings.preferOnlineLyrics,
+        )
         hasTagOverride = library.hasTagOverride(track.id)
     }
 

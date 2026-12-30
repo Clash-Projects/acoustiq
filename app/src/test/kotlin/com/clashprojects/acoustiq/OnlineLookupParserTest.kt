@@ -242,4 +242,41 @@ class OnlineLookupParserTest {
         assertEquals(1, ranked.size)
         assertEquals(LyricsSyncKind.WORD, ranked[0].syncKind)
     }
+
+    @Test
+    fun readsCamelCaseDurationMsAndRanksAccurateLengthBeforeWordSync() {
+        val json = """
+            {
+              "title": "Yellow",
+              "artist": "Coldplay",
+              "durationMs": 266200,
+              "lines": [{ "start": 1000, "end": 2000, "text": "Look at the stars", "isBg": false }]
+            }
+        """.trimIndent()
+        val match = OnlineLookupParsers.parseWordSyncedApiResponse(
+            jsonBody = json,
+            targetTitle = "Yellow",
+            targetArtist = "Coldplay",
+            targetDurationMs = 266_000L,
+        )
+        assertNotNull(match)
+        assertEquals(266.2, match!!.durationSec!!, 0.01)
+        assertEquals(0.2, match.deltaSeconds!!, 0.01)
+
+        // Exact-length line-synced beats far-off word-synced.
+        val accurateFirst = OnlineLookupParsers.rankAndDedupeLyrics(
+            listOf(
+                OnlineLyricsMatch("[00:01.00]<00:01.00>Wrong cut", true, 8.0, syncKind = LyricsSyncKind.WORD),
+                OnlineLyricsMatch("[00:01.00]Right cut", true, 0.3, syncKind = LyricsSyncKind.LINE),
+            ),
+        )
+        assertEquals(LyricsSyncKind.LINE, accurateFirst[0].syncKind)
+
+        // Plain text must never earn the "Best match" badge.
+        val plainResults = listOf(
+            OnlineLyricsMatch("Verse one", false, 0.1, syncKind = LyricsSyncKind.PLAIN),
+            OnlineLyricsMatch("Verse two", false, 0.2, syncKind = LyricsSyncKind.PLAIN),
+        )
+        assertFalse(OnlineLookupParsers.isBestLyricsMatch(plainResults, index = 0, targetDurationMs = 200_000L))
+    }
 }

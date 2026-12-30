@@ -48,6 +48,9 @@ class PlaybackNotificationManager(context: Context) {
     private var cachedRevision: Int = -1
 
     @Volatile
+    private var cachedMaxDim: Int = -1
+
+    @Volatile
     private var cachedArtwork: Bitmap? = null
 
     init {
@@ -210,26 +213,27 @@ class PlaybackNotificationManager(context: Context) {
         }
     }
 
-    suspend fun loadArtwork(track: AudioTrack?): Bitmap? {
+    suspend fun loadArtwork(track: AudioTrack?, maxDimPx: Int = MAX_ARTWORK_DIM_PX): Bitmap? {
         if (track == null) return null
         val rev = MediaOverrideStore.coverRevision(track.id)
-        if (track.id == cachedTrackId && rev == cachedRevision) return cachedArtwork
+        if (track.id == cachedTrackId && rev == cachedRevision && maxDimPx == cachedMaxDim) return cachedArtwork
 
         val loaded = withContext(Dispatchers.IO) {
             val bytes = TrackArtworkLoader.extractBytes(appContext, track.toArtworkModel())
-            bytes?.let(::decodeSampledBitmap)
+            bytes?.let { decodeSampledBitmap(it, maxDimPx) }
         }
         cachedTrackId = track.id
         cachedRevision = rev
+        cachedMaxDim = maxDimPx
         cachedArtwork = loaded
         return loaded
     }
 
-    private fun decodeSampledBitmap(bytes: ByteArray): Bitmap? = runCatching {
+    private fun decodeSampledBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val opts = BitmapFactory.Options().apply {
-            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_ARTWORK_DIM_PX)
+            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)

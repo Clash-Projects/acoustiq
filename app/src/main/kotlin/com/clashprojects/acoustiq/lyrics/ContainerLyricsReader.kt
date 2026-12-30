@@ -33,6 +33,7 @@ object ContainerLyricsReader {
     suspend fun loadForTrack(
         context: Context,
         track: AudioTrack,
+        preferOnlineLyrics: Boolean = false,
     ): LyricsDocument = withContext(Dispatchers.IO) {
         MediaOverrideStore.readCustomLyrics(context, track.id)?.let { text ->
             val src = if (MediaOverrideStore.customLyricsOrigin(context, track.id) == LyricsOrigin.ONLINE_SELECTED) {
@@ -47,6 +48,18 @@ object ContainerLyricsReader {
                 sourceLabel = src.label,
             )
             if (parsed !is LyricsDocument.Empty) return@withContext parsed
+        }
+
+        if (preferOnlineLyrics) {
+            MediaOverrideStore.readOnlineLyrics(context, track.id)?.let { text ->
+                val parsed = LyricsParser.parse(
+                    rawText = text,
+                    formatHint = LyricsFormatHint.AUTO,
+                    source = LyricsSource.ONLINE_FETCHED,
+                    sourceLabel = LyricsSource.ONLINE_FETCHED.label,
+                )
+                if (parsed !is LyricsDocument.Empty) return@withContext parsed
+            }
         }
 
         readSidecar(track)?.let { payload ->
@@ -70,14 +83,16 @@ object ContainerLyricsReader {
             if (parsed !is LyricsDocument.Empty) return@withContext parsed
         }
 
-        MediaOverrideStore.readOnlineLyrics(context, track.id)?.let { text ->
-            val parsed = LyricsParser.parse(
-                rawText = text,
-                formatHint = LyricsFormatHint.AUTO,
-                source = LyricsSource.ONLINE_FETCHED,
-                sourceLabel = LyricsSource.ONLINE_FETCHED.label,
-            )
-            if (parsed !is LyricsDocument.Empty) return@withContext parsed
+        if (!preferOnlineLyrics) {
+            MediaOverrideStore.readOnlineLyrics(context, track.id)?.let { text ->
+                val parsed = LyricsParser.parse(
+                    rawText = text,
+                    formatHint = LyricsFormatHint.AUTO,
+                    source = LyricsSource.ONLINE_FETCHED,
+                    sourceLabel = LyricsSource.ONLINE_FETCHED.label,
+                )
+                if (parsed !is LyricsDocument.Empty) return@withContext parsed
+            }
         }
 
         LyricsDocument.Empty

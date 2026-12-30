@@ -452,6 +452,7 @@ fun AcoustiQAppShell(
                         onToggleAutoFetchCovers = { controller.appSettings.setAutoFetchCovers(it) },
                         onToggleAutoFetchLyrics = { controller.appSettings.setAutoFetchLyrics(it) },
                         onToggleOnlineWifiOnly = { controller.appSettings.setOnlineWifiOnly(it) },
+                        onSetPreferOnlineLyrics = { controller.appSettings.setPreferOnlineLyrics(it) },
                         onToggleExpFillMissingInfo = { controller.appSettings.setExpFillMissingInfo(it) },
                         onToggleExpOfferHiResCovers = { controller.appSettings.setExpOfferHiResCovers(it) },
                         onToggleExpFilenameGuesser = { controller.appSettings.setExpFilenameTagGuesser(it) },

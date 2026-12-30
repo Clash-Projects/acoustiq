@@ -339,10 +339,16 @@ object OnlineLookupParsers {
         return rankAndDedupeLyrics(rawItems)
     }
 
-    /** Deduplicates matching lyrics (keeping the higher sync tier) and sorts Word > Line > Plain, then delta. */
+    /**
+     * Deduplicates matching lyrics (keeping the best match) and ranks by:
+     * 1. Accurate duration match first (within 2.5s of track length).
+     * 2. Sync richness inside the same accuracy bucket (Word-synced > Line-synced > Plain text).
+     * 3. Closest duration delta as final tiebreaker.
+     */
     fun rankAndDedupeLyrics(matches: List<OnlineLyricsMatch>): List<OnlineLyricsMatch> {
         val sorted = matches.sortedWith(
-            compareByDescending<OnlineLyricsMatch> { it.syncKind.rank }
+            compareByDescending<OnlineLyricsMatch> { it.deltaSeconds != null && it.deltaSeconds <= EXACT_DURATION_BUCKET_SEC }
+                .thenByDescending { it.syncKind.rank }
                 .thenBy { it.deltaSeconds ?: Double.MAX_VALUE },
         )
         val seenKeys = HashSet<String>()
@@ -370,9 +376,11 @@ object OnlineLookupParsers {
         return false
     }
 
+    private const val EXACT_DURATION_BUCKET_SEC = 2.5
+
     /**
-     * Marks row #0 as "Best match" only when multiple candidates exist and the top hit
-     * closely matches the track duration (within 3 seconds).
+     * Marks row #0 as "Best match" only when multiple candidates exist, it is actually synced,
+     * and it closely matches the track duration (within 3 seconds).
      */
     fun isBestLyricsMatch(
         results: List<OnlineLyricsMatch>,
@@ -381,6 +389,7 @@ object OnlineLookupParsers {
         maxDeltaSec: Double = 3.0,
     ): Boolean {
         if (results.size < 2 || index != 0 || targetDurationMs <= 0L) return false
+        if (!results[0].synced) return false
         val delta = results[0].deltaSeconds ?: return false
         return delta <= maxDeltaSec
     }
@@ -446,9 +455,12 @@ object OnlineLookupParsers {
     }
 
     private fun extractDurationSeconds(obj: JSONObject): Double? {
-        if (obj.has("duration_ms") && !obj.isNull("duration_ms")) {
-            val ms = obj.optDouble("duration_ms", -1.0)
-            if (ms > 0.0) return ms / 1000.0
+        // `/v1/lyrics` takes `duration_ms` in the query string but returns `durationMs` in JSON.
+        for (key in listOf("durationMs", "duration_ms")) {
+            if (obj.has(key) && !obj.isNull(key)) {
+                val ms = obj.optDouble(key, -1.0)
+                if (ms > 0.0) return ms / 1000.0
+            }
         }
         if (obj.has("duration") && !obj.isNull("duration")) {
             val sec = obj.optDouble("duration", -1.0)

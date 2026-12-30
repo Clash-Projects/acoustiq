@@ -45,9 +45,11 @@ object MediaPriority {
         hasSidecar: Boolean,
         hasEmbedded: Boolean,
         hasOnlineFetched: Boolean,
+        preferOnlineOverFile: Boolean = false,
     ): LyricsOrigin = when {
         hasCustom -> LyricsOrigin.CUSTOM
         hasOnlineSelected -> LyricsOrigin.ONLINE_SELECTED
+        preferOnlineOverFile && hasOnlineFetched -> LyricsOrigin.ONLINE_FETCHED
         hasSidecar -> LyricsOrigin.SIDECAR
         hasEmbedded -> LyricsOrigin.EMBEDDED
         hasOnlineFetched -> LyricsOrigin.ONLINE_FETCHED

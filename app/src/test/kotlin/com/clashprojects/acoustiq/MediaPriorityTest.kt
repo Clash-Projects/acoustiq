@@ -28,6 +28,15 @@ class MediaPriorityTest {
         assertEquals(LyricsOrigin.EMBEDDED, MediaPriority.resolveLyricsOrigin(false, false, false, true, true))
         assertEquals(LyricsOrigin.ONLINE_FETCHED, MediaPriority.resolveLyricsOrigin(false, false, false, false, true))
         assertEquals(LyricsOrigin.NONE, MediaPriority.resolveLyricsOrigin(false, false, false, false, false))
+        // Online-first mode promotes auto-fetched online over sidecar/embedded, while custom still wins.
+        assertEquals(
+            LyricsOrigin.ONLINE_FETCHED,
+            MediaPriority.resolveLyricsOrigin(false, false, true, true, true, preferOnlineOverFile = true),
+        )
+        assertEquals(
+            LyricsOrigin.CUSTOM,
+            MediaPriority.resolveLyricsOrigin(true, false, true, true, true, preferOnlineOverFile = true),
+        )
     }
 
     @Test

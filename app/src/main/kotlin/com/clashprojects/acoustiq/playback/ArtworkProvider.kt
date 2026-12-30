@@ -31,17 +31,18 @@ class ArtworkProvider : ContentProvider() {
         val folder = File(context.cacheDir, "browser_covers").apply { mkdirs() }
         val file = File(folder, "$trackId.jpg")
         val revFile = File(folder, "$trackId.rev")
-        val currentRev = MediaOverrideStore.coverRevision(trackId).toString()
+        val currentRev = "${MediaOverrideStore.coverRevision(trackId)}_1024"
         val cachedRev = if (revFile.isFile) runCatching { revFile.readText().trim() }.getOrNull() else null
         if (!file.exists() || cachedRev != currentRev) {
             // Binder thread, so waiting here blocks nobody but the caller.
+            // Serve up to 1024px from disk so wide tablet media cards fill edge-to-edge without Binder bloat.
             val cover = runBlocking {
                 val track = LibraryRepository.getInstance(context).findTrack(trackId)
-                PlaybackNotificationManager(context).loadArtwork(track)
+                PlaybackNotificationManager(context).loadArtwork(track, maxDimPx = BROWSER_ARTWORK_DIM_PX)
             } ?: throw FileNotFoundException("Track $trackId has no cover")
             // Two callers may ask at once, and neither may see half a file.
             val partial = File.createTempFile("cover", null, folder)
-            partial.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            partial.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             if (!partial.renameTo(file)) partial.delete()
             runCatching { revFile.writeText(currentRev) }
         }
@@ -55,7 +56,12 @@ class ArtworkProvider : ContentProvider() {
     override fun delete(uri: Uri, s: String?, a: Array<out String>?): Int = 0
 
     companion object {
+        private const val BROWSER_ARTWORK_DIM_PX = 1024
+
         fun uriFor(context: Context, trackId: Long): Uri =
             Uri.parse("content://${context.packageName}.artwork/track/$trackId")
+
+        fun versionedUriFor(context: Context, trackId: Long, revision: Int): Uri =
+            uriFor(context, trackId).buildUpon().appendQueryParameter("r", revision.toString()).build()
     }
 }

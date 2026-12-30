@@ -127,6 +127,7 @@ fun SettingsScreen(
     onToggleAutoFetchCovers: (Boolean) -> Unit = {},
     onToggleAutoFetchLyrics: (Boolean) -> Unit = {},
     onToggleOnlineWifiOnly: (Boolean) -> Unit = {},
+    onSetPreferOnlineLyrics: (Boolean) -> Unit = {},
     onToggleExpFillMissingInfo: (Boolean) -> Unit = {},
     onToggleExpOfferHiResCovers: (Boolean) -> Unit = {},
     onToggleExpFilenameGuesser: (Boolean) -> Unit = {},
@@ -243,6 +244,7 @@ fun SettingsScreen(
                 onToggleAutoCovers = onToggleAutoFetchCovers,
                 onToggleAutoLyrics = onToggleAutoFetchLyrics,
                 onToggleWifiOnly = onToggleOnlineWifiOnly,
+                onSetPreferOnlineLyrics = onSetPreferOnlineLyrics,
             )
 
             SettingsPage.STORAGE -> StorageSettingsPage(

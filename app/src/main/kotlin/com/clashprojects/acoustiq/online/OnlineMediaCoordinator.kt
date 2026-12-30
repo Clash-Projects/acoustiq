@@ -162,7 +162,7 @@ object OnlineMediaCoordinator {
             autoFetchCoverIfMissing(context, track, settings.expFillMissingInfo)
         }
         if (settings.autoFetchLyrics) {
-            autoFetchLyricsIfMissing(context, track)
+            autoFetchLyricsIfMissing(context, track, settings.preferOnlineLyrics)
         }
     }
 
@@ -208,11 +208,14 @@ object OnlineMediaCoordinator {
     private suspend fun autoFetchLyricsIfMissing(
         context: Context,
         track: AudioTrack,
+        preferOnline: Boolean,
     ) {
         if (MediaOverrideStore.hasCustomLyrics(context, track.id)) return
         if (MediaOverrideStore.hasOnlineLyrics(context, track.id)) return
-        val localDoc = ContainerLyricsReader.loadForTrack(context, track)
-        if (localDoc !is LyricsDocument.Empty) return
+        if (!preferOnline) {
+            val localDoc = ContainerLyricsReader.loadForTrack(context, track)
+            if (localDoc !is LyricsDocument.Empty) return
+        }
         val missKey = MediaOverrideStore.lyricsMissKey(track.id)
         if (MediaOverrideStore.missCache(context).shouldSkip(missKey)) return
         if (!inFlightLyrics.add(track.id)) return
