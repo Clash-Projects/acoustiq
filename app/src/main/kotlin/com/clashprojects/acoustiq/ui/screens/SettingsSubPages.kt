@@ -296,6 +296,7 @@ fun AudioPlaybackSettingsPage(
     dspState: DspPreferencesState,
     activeDspRoute: DspRouteKey,
     activeRouteLabel: String,
+    signalPath: com.clashprojects.acoustiq.playback.SignalPathReport = com.clashprojects.acoustiq.playback.SignalPathReport.idle(),
     showBack: Boolean,
     onBack: () -> Unit,
     onToggleKeepPlaying: (Boolean) -> Unit,
@@ -428,6 +429,13 @@ fun AudioPlaybackSettingsPage(
                 onClick = onOpenSignalPath,
             )
         }
+
+        LiveSignalPathMiniCard(
+            signalPath = signalPath,
+            usbDirectEnabled = settings.usbDirectEnabled,
+            isDspActive = isDspActive,
+            onOpenSignalPath = onOpenSignalPath,
+        )
     }
 }
 

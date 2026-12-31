@@ -384,6 +384,7 @@ fun AcoustiQAppShell(
                         tracks = allTracks,
                         folders = folders,
                         activeRouteLabel = routeLabel,
+                        signalPath = signalPathForSettings,
                         currentVersionName = verInfo.versionName,
                         currentVersionCode = verInfo.versionCode,
                         updateStatus = updateStatus,

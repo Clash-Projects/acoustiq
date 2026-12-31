@@ -108,6 +108,7 @@ fun SettingsScreen(
     tracks: List<AudioTrack>,
     folders: List<AudioFolder>,
     activeRouteLabel: String,
+    signalPath: com.clashprojects.acoustiq.playback.SignalPathReport = com.clashprojects.acoustiq.playback.SignalPathReport.idle(),
     currentVersionName: String,
     currentVersionCode: Long,
     updateStatus: UpdateStatus,
@@ -170,6 +171,8 @@ fun SettingsScreen(
     val isExpanded = LocalWindowWidthClass.current == AcoustiQWidthClass.EXPANDED
 
     var activePage by remember { mutableStateOf<SettingsPage?>(initialPage ?: if (isExpanded) SettingsPage.AUDIO else null) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchResults = remember(searchQuery) { SettingsSearchIndex.filter(searchQuery) }
     LaunchedEffect(initialPage) {
         if (initialPage != null) activePage = initialPage
     }
@@ -221,6 +224,7 @@ fun SettingsScreen(
                 dspState = dspState,
                 activeDspRoute = activeDspRoute,
                 activeRouteLabel = activeRouteLabel,
+                signalPath = signalPath,
                 showBack = showBack,
                 onBack = { activePage = null },
                 onToggleKeepPlaying = onToggleKeepPlaying,
@@ -331,6 +335,49 @@ fun SettingsScreen(
         ) {
             SettingsHeaderBar(title = "Settings", onBack = onDismiss)
 
+            SettingsSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+
+            if (searchQuery.isNotBlank()) {
+                SettingsGroupLabel("Results")
+                if (searchResults.isEmpty()) {
+                    Text(
+                        text = "No matching settings",
+                        style = AcoustiQTypography.RowSubtitle.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                    )
+                } else {
+                    SettingsGroupCard {
+                        searchResults.forEachIndexed { idx, entry ->
+                            if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                            val entryIcon = when (entry.page) {
+                                SettingsPage.LIBRARY -> Icons.Rounded.FolderOpen
+                                SettingsPage.AUDIO, SettingsPage.DSP -> Icons.Rounded.GraphicEq
+                                SettingsPage.COVERS_LYRICS -> Icons.Rounded.Image
+                                SettingsPage.APPEARANCE -> Icons.Rounded.Palette
+                                SettingsPage.STORAGE -> Icons.Rounded.Storage
+                                SettingsPage.EXPERIMENTAL -> Icons.Rounded.Science
+                                SettingsPage.UPDATES -> Icons.Rounded.Download
+                                SettingsPage.ABOUT -> Icons.Rounded.Info
+                            }
+                            SettingsIndexRow(
+                                icon = entryIcon,
+                                title = entry.title,
+                                value = entry.subtitle,
+                                selected = isExpanded && activePage == entry.page,
+                                onClick = {
+                                    activePage = entry.page
+                                    if (!isExpanded) searchQuery = ""
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
             SettingsGroupLabel("Music")
             SettingsGroupCard {
                 SettingsIndexRow(
@@ -403,6 +450,7 @@ fun SettingsScreen(
                     selected = isExpanded && activePage == SettingsPage.ABOUT,
                     onClick = { activePage = SettingsPage.ABOUT },
                 )
+            }
             }
         }
     }
