@@ -9,4 +9,6 @@
 -dontwarn org.bouncycastle.pqc.**
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn javax.naming.**
+-dontwarn javax.el.**
+-dontwarn org.ietf.jgss.**
 -dontwarn org.slf4j.**
