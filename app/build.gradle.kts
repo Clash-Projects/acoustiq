@@ -14,7 +14,7 @@ val keystoreProperties = Properties().apply {
     }
 }
 
-val acoustiqBuildNumber = (System.getenv("ACOUSTIQ_BUILD_NUMBER")?.toIntOrNull() ?: 102)
+val acoustiqBuildNumber = (System.getenv("ACOUSTIQ_BUILD_NUMBER")?.toIntOrNull() ?: 103)
 val acoustiqChannel = (System.getenv("ACOUSTIQ_CHANNEL")?.takeIf { it.isNotBlank() } ?: "stable")
 
 android {
@@ -44,7 +44,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = acoustiqBuildNumber
-        versionName = "1.1.0"
+        versionName = "1.2.0"
 
         buildConfigField("int", "ACOUSTIQ_BUILD_NUMBER", acoustiqBuildNumber.toString())
         buildConfigField("String", "ACOUSTIQ_CHANNEL", "\"$acoustiqChannel\"")
