@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   release-test-apk:
-    runs-on: blacksmith-32vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - name: Checkout Repository
@@ -28,10 +28,6 @@ jobs:
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Unit Tests
-        if: inputs.run_tests
-        run: ./gradlew :app:testDebugUnitTest
-
       - name: Decode Release Keystore (if configured)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -44,15 +40,19 @@ jobs:
             echo "No ANDROID_KEYSTORE_BASE64 configured; falling back to debug keystore."
           fi
 
-      - name: Build Release APK
+      - name: Test & Build Release APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          TASKS=":app:assembleRelease"
+          if [ "${{ inputs.run_tests }}" = "true" ]; then
+            TASKS=":app:testDebugUnitTest $TASKS"
+          fi
           ACOUSTIQ_BUILD_NUMBER=${{ github.run_number }} \
           ACOUSTIQ_CHANNEL=nightly \
-          ./gradlew :app:assembleRelease
+          ./gradlew $TASKS -Dorg.gradle.jvmargs="-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=4 --configuration-cache -Dorg.gradle.configuration-cache.problems=warn
 
       - name: Prepare Named Release Test APK
         run: |
