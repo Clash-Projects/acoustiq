@@ -213,6 +213,9 @@ class PlaybackController private constructor(context: Context) {
     private fun observeQueueRestore() {
         scope.launch {
             libraryRepository.tracks.collect { tracks ->
+                if (queueManager.state.value.items.isNotEmpty()) {
+                    queueManager.refreshTracks(tracks.associateBy { it.id })
+                }
                 val activeId = _currentTrack.value?.id
                 if (activeId != null) {
                     val refreshed = tracks.firstOrNull { it.id == activeId }

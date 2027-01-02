@@ -38,6 +38,53 @@ class BackupMatcherTest {
         val raw = """{"format":"acoustiq-library","version":1,"tracks":[],"playlists":[],"artists":[]}"""
         val parsed = LibraryBackup.fromJson(raw)
         assertNull(parsed.settings)
+        assertEquals(emptyList<LibraryBackup.TagOverrideEntry>(), parsed.tagOverrides)
+    }
+
+    @Test
+    fun v2BackupWithoutTagOverridesStillParses() {
+        val raw = """{"format":"acoustiq-library","version":2,"tracks":[],"playlists":[],"artists":[]}"""
+        val parsed = LibraryBackup.fromJson(raw)
+        assertEquals(emptyList<LibraryBackup.TagOverrideEntry>(), parsed.tagOverrides)
+    }
+
+    @Test
+    fun v3TagOverridesRoundTripKeyedByFileRef() {
+        val ov = LibraryBackup.TagOverrideEntry(
+            file = FileRef("/music/track.flac", 12_345L),
+            title = "Edited Title",
+            artist = "Edited Artist",
+            album = null,
+            albumArtist = "Album Artist",
+            genre = "Jazz",
+            year = 1998,
+            trackNumber = 3,
+            manualFields = 0b0111011,
+        )
+        val original = LibraryBackup(
+            tracks = emptyList(),
+            playlists = emptyList(),
+            artists = emptyList(),
+            tagOverrides = listOf(ov),
+        )
+        val parsed = LibraryBackup.fromJson(original.toJson())
+        assertEquals(1, parsed.tagOverrides.size)
+        val restored = parsed.tagOverrides.first()
+        assertEquals(ov.file, restored.file)
+        assertEquals("Edited Title", restored.title)
+        assertEquals("Edited Artist", restored.artist)
+        assertNull(restored.album)
+        assertEquals("Album Artist", restored.albumArtist)
+        assertEquals("Jazz", restored.genre)
+        assertEquals(1998, restored.year)
+        assertEquals(3, restored.trackNumber)
+        assertEquals(0b0111011, restored.manualFields)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsBackupVersionNewerThanSupported() {
+        val raw = """{"format":"acoustiq-library","version":4,"tracks":[],"playlists":[],"artists":[]}"""
+        LibraryBackup.fromJson(raw)
     }
 
     @Test

@@ -2,10 +2,12 @@ package com.clashprojects.acoustiq
 
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.db.TagOverrideFields
 import com.clashprojects.acoustiq.library.db.TagOverrideMerger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TagOverrideMergeTest {
@@ -76,5 +78,75 @@ class TagOverrideMergeTest {
             newTrackNumber = 9,
         )
         assertNull(update)
+    }
+
+    @Test
+    fun manualEditOverridesEmbeddedTagsAndAutoFillNeverOverwritesIt() {
+        val raw = baseTrack().copy(genre = "Pop", year = 2001)
+        val manual = TagOverrideMerger.buildManualUpdate(
+            rawTrack = raw,
+            title = "Edited Title",
+            artist = "Original Artist",
+            album = "Edited Album",
+            albumArtist = "",
+            genre = "Rock",
+            year = 2022,
+            trackNumber = 0,
+        )
+        assertNotNull(manual)
+        assertTrue(manual!!.isManual(TagOverrideFields.TITLE))
+        assertTrue(manual.isManual(TagOverrideFields.ALBUM))
+        assertTrue(manual.isManual(TagOverrideFields.GENRE))
+        assertTrue(manual.isManual(TagOverrideFields.YEAR))
+
+        // Auto-fill tries to overwrite manual fields and fill blank albumArtist & trackNumber.
+        val afterAutoFill = TagOverrideMerger.buildBlankOnlyUpdate(
+            track = raw,
+            existing = manual,
+            newTitle = "Auto Title",
+            newAlbum = "Auto Album",
+            newAlbumArtist = "Auto Album Artist",
+            newGenre = "Auto Genre",
+            newYear = 1999,
+            newTrackNumber = 7,
+        )
+        assertNotNull(afterAutoFill)
+        val merged = TagOverrideMerger.merge(raw, afterAutoFill)
+        assertEquals("Edited Title", merged.title)
+        assertEquals("Edited Album", merged.album)
+        assertEquals("Rock", merged.genre)
+        assertEquals(2022, merged.year)
+        assertEquals("Auto Album Artist", merged.albumArtist)
+        assertEquals(7, merged.trackNumber)
+    }
+
+    @Test
+    fun clearingManualFieldOverridesEmbeddedTagAndMatchingRawDropsRow() {
+        val raw = baseTrack().copy(genre = "Pop")
+        val cleared = TagOverrideMerger.buildManualUpdate(
+            rawTrack = raw,
+            title = raw.title,
+            artist = raw.artist,
+            album = raw.album,
+            albumArtist = raw.albumArtist,
+            genre = "",
+            year = raw.year,
+            trackNumber = raw.trackNumber,
+        )
+        assertNotNull(cleared)
+        assertTrue(cleared!!.isManual(TagOverrideFields.GENRE))
+        assertEquals("", TagOverrideMerger.merge(raw, cleared).genre)
+
+        val noOp = TagOverrideMerger.buildManualUpdate(
+            rawTrack = raw,
+            title = raw.title,
+            artist = raw.artist,
+            album = raw.album,
+            albumArtist = raw.albumArtist,
+            genre = raw.genre,
+            year = raw.year,
+            trackNumber = raw.trackNumber,
+        )
+        assertNull(noOp)
     }
 }

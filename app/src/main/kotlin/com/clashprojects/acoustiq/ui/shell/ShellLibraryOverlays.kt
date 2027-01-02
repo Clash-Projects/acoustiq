@@ -130,6 +130,12 @@ internal fun ShellState.LibraryOverlays(
                     selectedTrackForOptions = null
                     coverAndLyricsTarget = CoverAndLyricsTarget(liveTrack)
                 },
+                onEditInfo = if (isTempNetwork) null else {
+                    {
+                        selectedTrackForOptions = null
+                        editInfoTarget = liveTrack
+                    }
+                },
                 onSaveToDevice = if (!isTempNetwork) null else {
                     {
                         selectedTrackForOptions = null

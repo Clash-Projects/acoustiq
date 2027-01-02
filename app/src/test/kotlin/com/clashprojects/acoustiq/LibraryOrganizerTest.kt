@@ -2,6 +2,7 @@ package com.clashprojects.acoustiq
 
 import com.clashprojects.acoustiq.library.AudioFormat
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryDecade
 import com.clashprojects.acoustiq.library.LibraryFormatFilter
 import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
@@ -21,6 +22,9 @@ class LibraryOrganizerTest {
         format: AudioFormat = AudioFormat.FLAC,
         sampleRate: Int = 44100,
         bitDepth: Int = 16,
+        genre: String = "",
+        year: Int = 0,
+        artworkUri: String? = null,
     ): AudioTrack = AudioTrack(
         id = id,
         uri = "content://media/$id",
@@ -39,6 +43,9 @@ class LibraryOrganizerTest {
         fileSizeBytes = 10_000_000L,
         dateModified = id * 100L,
         folderPath = "/storage/emulated/0/Music",
+        genre = genre,
+        year = year,
+        artworkUri = artworkUri,
     )
 
     @Test
@@ -80,6 +87,50 @@ class LibraryOrganizerTest {
         assertEquals(2, health.losslessCount)
         assertEquals(1, health.lossyCount)
         assertEquals(1, health.hiResCount)
+    }
+
+    @Test
+    fun filtersByQuickChipsExistingDecadesAndComputesGaps() {
+        val tracks = listOf(
+            sampleTrack(1, "Modern FLAC", format = AudioFormat.FLAC, bitDepth = 24, genre = "Rock", year = 2023, artworkUri = "content://art/1"),
+            sampleTrack(2, "DSD Cut", format = AudioFormat.DSD, bitDepth = 1, genre = "", year = 1995, artworkUri = null),
+            sampleTrack(3, "Old MP3", format = AudioFormat.MP3, bitDepth = 16, genre = "Jazz", year = 0, artworkUri = null),
+        )
+        val hasLyrics: (AudioTrack) -> Boolean = { it.id == 1L }
+        val hasCover: (AudioTrack) -> Boolean = { !it.artworkUri.isNullOrBlank() }
+
+        assertEquals(listOf("Modern FLAC"), LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.FLAC).map { it.title })
+        assertEquals(listOf("Modern FLAC"), LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.BIT_24).map { it.title })
+        assertEquals(listOf("DSD Cut"), LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.DSD).map { it.title })
+        assertEquals(listOf("Old MP3"), LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.LOSSY).map { it.title })
+        assertEquals(
+            listOf("DSD Cut", "Old MP3"),
+            LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.NO_COVER, hasCover = hasCover).map { it.title },
+        )
+        assertEquals(
+            listOf("DSD Cut", "Old MP3"),
+            LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.NO_LYRICS, hasLyrics = hasLyrics).map { it.title },
+        )
+        assertEquals(listOf("DSD Cut"), LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.NO_GENRE).map { it.title })
+        assertEquals(listOf("Old MP3"), LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.NO_YEAR).map { it.title })
+
+        assertEquals(listOf(LibraryDecade.D2020S, LibraryDecade.D1990S), LibraryOrganizer.availableDecades(tracks))
+        assertEquals(
+            listOf("DSD Cut"),
+            LibraryOrganizer.filterTracks(tracks, LibraryFormatFilter.ALL, decadeFilter = LibraryDecade.D1990S).map { it.title },
+        )
+
+        val gaps = LibraryOrganizer.computeGaps(tracks, hasCover = hasCover, hasLyrics = hasLyrics)
+        assertEquals(2, gaps.noCover)
+        assertEquals(2, gaps.noLyrics)
+        assertEquals(1, gaps.noGenre)
+        assertEquals(1, gaps.noYear)
+        assertEquals(false, gaps.allTagged)
+
+        val tagged = listOf(tracks.first())
+        val zeroGaps = LibraryOrganizer.computeGaps(tagged, hasCover = hasCover, hasLyrics = hasLyrics)
+        assertEquals(0, zeroGaps.total)
+        assertEquals(true, zeroGaps.allTagged)
     }
 
     @Test

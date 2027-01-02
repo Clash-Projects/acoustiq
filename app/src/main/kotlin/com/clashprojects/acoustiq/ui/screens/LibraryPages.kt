@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,14 +47,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.clashprojects.acoustiq.library.AlbumSummary
 import com.clashprojects.acoustiq.library.ArtistProfile
 import com.clashprojects.acoustiq.library.ArtistSummary
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
 import com.clashprojects.acoustiq.library.GenreSummary
+import com.clashprojects.acoustiq.library.LibraryDecade
 import com.clashprojects.acoustiq.library.LibraryFormatFilter
+import com.clashprojects.acoustiq.library.LibraryMediaFlags
 import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
@@ -102,34 +107,109 @@ fun TracksPage(
     sortOption: LibrarySortOption,
     sortAscending: Boolean,
     formatFilter: LibraryFormatFilter,
+    decadeFilter: LibraryDecade? = null,
+    mediaFlags: LibraryMediaFlags = LibraryMediaFlags(),
     listState: LazyListState,
     padding: PaddingValues,
     currentTrackId: Long?,
     isPlaying: Boolean,
+    onSelectFormatFilter: (LibraryFormatFilter) -> Unit = {},
+    onSelectDecadeFilter: (LibraryDecade?) -> Unit = {},
     onOpenSortSheet: (Rect?) -> Unit,
     onPlayTracks: (List<AudioTrack>, Int, Boolean) -> Unit,
     onTrackOptions: (AudioTrack, Rect?) -> Unit,
 ) {
     val colors = LocalAcoustiQColors.current
     var sortAnchor by remember { mutableStateOf<Rect?>(null) }
-    val shown = remember(tracks, sortOption, sortAscending, formatFilter) {
-        LibraryOrganizer.sortTracks(LibraryOrganizer.filterTracks(tracks, formatFilter), sortOption, sortAscending)
+    val availableDecades = remember(tracks) { LibraryOrganizer.availableDecades(tracks) }
+    val shown = remember(tracks, sortOption, sortAscending, formatFilter, decadeFilter, mediaFlags) {
+        LibraryOrganizer.sortTracks(
+            LibraryOrganizer.filterTracks(
+                tracks = tracks,
+                formatFilter = formatFilter,
+                decadeFilter = decadeFilter,
+                hasCover = mediaFlags::hasCover,
+                hasLyrics = mediaFlags::hasLyrics,
+            ),
+            sortOption,
+            sortAscending,
+        )
+    }
+    val chipFilters = remember(formatFilter) {
+        if (formatFilter == LibraryFormatFilter.NO_YEAR) {
+            LibraryFormatFilter.QUICK_CHIPS + LibraryFormatFilter.NO_YEAR
+        } else {
+            LibraryFormatFilter.QUICK_CHIPS
+        }
     }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = padding) {
             item(key = "actions") {
-                ActionRow {
-                    if (shown.isNotEmpty()) {
-                        PillButton("Play", { onPlayTracks(shown, 0, false) }, icon = Icons.Rounded.PlayArrow, filled = true)
-                        PillButton("Shuffle", { onPlayTracks(shown, -1, true) }, icon = Icons.Rounded.Shuffle)
+                Column {
+                    ActionRow {
+                        if (shown.isNotEmpty()) {
+                            PillButton("Play", { onPlayTracks(shown, 0, false) }, icon = Icons.Rounded.PlayArrow, filled = true)
+                            PillButton("Shuffle", { onPlayTracks(shown, -1, true) }, icon = Icons.Rounded.Shuffle)
+                        }
+                        val activeSuffix = buildList {
+                            if (formatFilter != LibraryFormatFilter.ALL) add(formatFilter.label)
+                            if (decadeFilter != null) add(decadeFilter.label)
+                        }.joinToString(" · ")
+                        val filter = if (activeSuffix.isNotEmpty()) " · $activeSuffix" else ""
+                        PillButton(
+                            label = "${sortOption.label} ${if (sortAscending) "↑" else "↓"}$filter",
+                            icon = Icons.Rounded.SwapVert,
+                            onClick = { onOpenSortSheet(sortAnchor) },
+                            modifier = Modifier.onGloballyPositioned { sortAnchor = it.boundsInWindow() },
+                        )
                     }
-                    val filter = if (formatFilter != LibraryFormatFilter.ALL) " · ${formatFilter.label}" else ""
-                    PillButton(
-                        label = "${sortOption.label} ${if (sortAscending) "↑" else "↓"}$filter",
-                        icon = Icons.Rounded.SwapVert,
-                        onClick = { onOpenSortSheet(sortAnchor) },
-                        modifier = Modifier.onGloballyPositioned { sortAnchor = it.boundsInWindow() },
-                    )
+                    // Single flat, zero-blur chip row for quick library filtering.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        chipFilters.forEach { chip ->
+                            val selected = if (chip == LibraryFormatFilter.ALL) {
+                                formatFilter == LibraryFormatFilter.ALL && decadeFilter == null
+                            } else {
+                                formatFilter == chip
+                            }
+                            FlatFilterChip(
+                                label = chip.label,
+                                selected = selected,
+                                onClick = {
+                                    if (chip == LibraryFormatFilter.ALL) {
+                                        onSelectFormatFilter(LibraryFormatFilter.ALL)
+                                        onSelectDecadeFilter(null)
+                                    } else {
+                                        onSelectFormatFilter(
+                                            if (formatFilter == chip) LibraryFormatFilter.ALL else chip,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        if (availableDecades.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(16.dp)
+                                    .background(colors.hairline),
+                            )
+                            availableDecades.forEach { decade ->
+                                val selected = decadeFilter == decade
+                                FlatFilterChip(
+                                    label = decade.label,
+                                    selected = selected,
+                                    onClick = { onSelectDecadeFilter(if (selected) null else decade) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (shown.isEmpty()) {
@@ -170,6 +250,34 @@ fun TracksPage(
                 .padding(padding),
         )
     }
+}
+
+@Composable
+private fun FlatFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalAcoustiQColors.current
+    val bg = if (selected) colors.accent else colors.surface
+    val fg = if (selected) colors.onAccent else colors.textPrimary
+    val borderColor = if (selected) colors.accent else colors.hairline
+    Text(
+        text = label,
+        style = AcoustiQTypography.RowSubtitle.copy(
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontFeatureSettings = "tnum",
+        ),
+        color = fg,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .border(0.5.dp, borderColor, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

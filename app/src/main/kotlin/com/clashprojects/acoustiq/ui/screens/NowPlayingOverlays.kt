@@ -352,6 +352,7 @@ internal fun NowPlayingOverlays(
     onOpenSignalPath: () -> Unit,
     onEnterCustomize: () -> Unit,
     onOpenCoverAndLyrics: (AudioTrack) -> Unit = {},
+    onEditInfo: ((AudioTrack) -> Unit)? = null,
     onOpenTrackOptions: (AudioTrack, Rect?) -> Unit,
     onDismissSleepTimer: () -> Unit,
     onChangeLyricsFontScale: (Float) -> Unit,
@@ -433,6 +434,11 @@ CompositionLocalProvider(
             onOpenSignalPath = onOpenSignalPath,
             onCustomizePlayer = onEnterCustomize,
             onOpenCoverAndLyrics = { onOpenCoverAndLyrics(current) },
+            onEditInfo = if (onEditInfo != null && current.id >= 0L) {
+                { onEditInfo(current) }
+            } else {
+                null
+            },
             onOpenTrackOptions = { onOpenTrackOptions(current, moreAnchorBounds) },
         )
 

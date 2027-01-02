@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
@@ -59,6 +60,7 @@ internal fun PlayerMenu(
     onOpenSignalPath: () -> Unit,
     onCustomizePlayer: (() -> Unit)? = null,
     onOpenCoverAndLyrics: (() -> Unit)? = null,
+    onEditInfo: (() -> Unit)? = null,
     onOpenTrackOptions: () -> Unit,
 ) {
     AnimatedOverlayPresence(visible = visible) {
@@ -116,6 +118,16 @@ internal fun PlayerMenu(
                     onClick = {
                         onDismiss()
                         onOpenCoverAndLyrics()
+                    },
+                )
+            }
+            if (onEditInfo != null) {
+                PopupMenuActionRow(
+                    icon = Icons.Rounded.Edit,
+                    label = "Edit info",
+                    onClick = {
+                        onDismiss()
+                        onEditInfo()
                     },
                 )
             }

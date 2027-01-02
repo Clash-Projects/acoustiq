@@ -92,6 +92,7 @@ fun TrackOptionsSheet(
     onOpenAlbum: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
     onCoverAndLyrics: (() -> Unit)? = null,
+    onEditInfo: (() -> Unit)? = null,
     onSaveToDevice: (() -> Unit)? = null,
     onInspectDetails: () -> Unit,
     onDeleteTrack: (() -> Unit)? = null,
@@ -189,6 +190,15 @@ fun TrackOptionsSheet(
                     icon = Icons.Rounded.Image,
                     label = "Cover & lyrics",
                     onClick = onCoverAndLyrics,
+                ),
+            )
+        }
+        if (onEditInfo != null) {
+            add(
+                ContextMenuAction(
+                    icon = Icons.Rounded.Edit,
+                    label = "Edit info",
+                    onClick = onEditInfo,
                 ),
             )
         }

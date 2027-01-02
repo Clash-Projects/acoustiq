@@ -54,8 +54,8 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             page = SettingsPage.LIBRARY,
             title = "Library & Folders",
-            subtitle = "Folders, rescan, network shares, backup",
-            keywords = listOf("folder", "folders", "scan", "rescan", "watch", "startup", "tab", "hide", "exclude", "network", "webdav", "smb", "nas", "share", "backup", "restore", "m3u"),
+            subtitle = "Folders, library gaps, rescan, network shares, backup",
+            keywords = listOf("folder", "folders", "gaps", "missing", "untagged", "scan", "rescan", "watch", "startup", "tab", "hide", "exclude", "network", "webdav", "smb", "nas", "share", "backup", "restore", "m3u"),
         ),
         SettingsSearchEntry(
             page = SettingsPage.AUDIO,

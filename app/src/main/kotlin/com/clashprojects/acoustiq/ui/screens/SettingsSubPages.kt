@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +47,7 @@ import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryGapsSummary
 import com.clashprojects.acoustiq.settings.AppSettingsState
 import com.clashprojects.acoustiq.ui.chrome.AcoustiQTab
 import com.clashprojects.acoustiq.ui.chrome.isLiquidGlassSupported
@@ -83,6 +85,8 @@ fun LibrarySettingsPage(
     onSelectStartupTab: (String) -> Unit = {},
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
+    libraryGaps: LibraryGapsSummary = LibraryGapsSummary(),
+    onOpenLibraryGaps: () -> Unit = {},
     onMessage: (String) -> Unit,
     networkSharesSection: @Composable () -> Unit = {},
 ) {
@@ -125,6 +129,15 @@ fun LibrarySettingsPage(
             SettingsStatTile("Tracks", visibleTracks.size.toString(), colors.textPrimary, Modifier.weight(1f))
             SettingsStatTile("Lossless", losslessCount.toString(), colors.genuineEmerald, Modifier.weight(1f))
             SettingsStatTile("Size", sizeText, colors.textPrimary, Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(10.dp))
+        SettingsGroupCard {
+            LibraryGapsRow(
+                gaps = libraryGaps,
+                hasTracks = visibleTracks.isNotEmpty(),
+                onClick = onOpenLibraryGaps,
+            )
         }
 
         SettingsGroupLabel("Folders")

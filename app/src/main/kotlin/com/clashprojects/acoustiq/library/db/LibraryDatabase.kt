@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArtistProfileEntity::class,
         TrackTagOverrideEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -71,6 +71,15 @@ abstract class LibraryDatabase : RoomDatabase() {
             }
         }
 
+        internal const val MIGRATION_3_4_SQL =
+            "ALTER TABLE track_tag_overrides ADD COLUMN manual_fields INTEGER NOT NULL DEFAULT 0"
+
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(MIGRATION_3_4_SQL)
+            }
+        }
+
         @Volatile
         private var instance: LibraryDatabase? = null
 
@@ -81,7 +90,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                     LibraryDatabase::class.java,
                     DB_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

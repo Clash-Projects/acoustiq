@@ -54,7 +54,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clashprojects.acoustiq.dsp.CrossfeedMode
 import com.clashprojects.acoustiq.dsp.DspRouteKey
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryMediaStatus
+import com.clashprojects.acoustiq.library.LibraryOrganizer
 import com.clashprojects.acoustiq.library.Playlist
+import com.clashprojects.acoustiq.online.MediaOverrideStore
+import com.clashprojects.acoustiq.online.OnlineMediaCoordinator
 import com.clashprojects.acoustiq.playback.PlaybackController
 import com.clashprojects.acoustiq.ui.screens.NetworkBrowserSheet
 import com.clashprojects.acoustiq.ui.screens.NetworkSharesSection
@@ -74,10 +78,12 @@ import com.clashprojects.acoustiq.ui.components.AudioOutputSheet
 import com.clashprojects.acoustiq.ui.components.CoverAndLyricsSheet
 import com.clashprojects.acoustiq.ui.components.CoverAndLyricsTarget
 import com.clashprojects.acoustiq.ui.components.DirectoryPickerSheet
+import com.clashprojects.acoustiq.ui.components.LibraryGapsSheet
 import com.clashprojects.acoustiq.ui.components.ProvideOverArtPolarity
 import com.clashprojects.acoustiq.ui.components.QueueSheet
 import com.clashprojects.acoustiq.ui.components.SignalPathDialog
 import com.clashprojects.acoustiq.ui.screens.CreditsOverlay
+import com.clashprojects.acoustiq.ui.screens.LibrarySubTab
 import com.clashprojects.acoustiq.ui.screens.DspSettingsPage
 import com.clashprojects.acoustiq.ui.screens.NowPlayingScreen
 import com.clashprojects.acoustiq.ui.screens.SettingsPage
@@ -197,6 +203,20 @@ fun AcoustiQAppShell(
         val library = remember(catalog, likedTracks, folders, playlists, artistProfiles) {
             ShellLibrary(catalog, likedTracks, folders, playlists, artistProfiles)
         }
+
+        val coverRevs by MediaOverrideStore.coverRevisions.collectAsStateWithLifecycle()
+        val lyricsRevs by MediaOverrideStore.lyricsRevisions.collectAsStateWithLifecycle()
+        LaunchedEffect(tracks, coverRevs, lyricsRevs) {
+            mediaFlags = LibraryMediaStatus.scan(context, tracks)
+        }
+        val libraryGaps = remember(tracks, mediaFlags) {
+            LibraryOrganizer.computeGaps(
+                tracks = tracks,
+                hasCover = mediaFlags::hasCover,
+                hasLyrics = mediaFlags::hasLyrics,
+            )
+        }
+        val batchCoverState by OnlineMediaCoordinator.batchCoverState.collectAsStateWithLifecycle()
 
         val rawScrollBlurFraction by remember {
             derivedStateOf {
@@ -442,6 +462,8 @@ fun AcoustiQAppShell(
                             onScanOrGrantAudio()
                             settingsToast = "Rescanning library"
                         },
+                        libraryGaps = libraryGaps,
+                        onOpenLibraryGaps = { showLibraryGapsSheet = true },
                         networkSharesSection = {
                             NetworkSharesSection(
                                 shares = networkSharesList,
@@ -596,6 +618,7 @@ fun AcoustiQAppShell(
                     onOpenQueueSheet = { showQueueSheet = true },
                     onOpenTrackOptions = { track, anchor -> selectedTrackForOptions = track to anchor },
                     onOpenCoverAndLyrics = { track -> coverAndLyricsTarget = CoverAndLyricsTarget(track) },
+                    onEditInfo = { track -> editInfoTarget = track },
                     onSearchLyricsOnline = { track ->
                         coverAndLyricsTarget = CoverAndLyricsTarget(track, autoSearchLyrics = true)
                     },
@@ -767,6 +790,60 @@ fun AcoustiQAppShell(
                     },
                     onMessage = { settingsToast = it },
                     onDismiss = { coverAndLyricsTarget = null },
+                )
+            }
+            com.clashprojects.acoustiq.ui.components.AnimatedNullableOverlay(value = editInfoTarget) { target ->
+                var hasOverride by remember(target.id) { mutableStateOf(false) }
+                LaunchedEffect(target.id) {
+                    hasOverride = controller.libraryRepository.hasTagOverride(target.id)
+                }
+                com.clashprojects.acoustiq.ui.components.EditTrackInfoDialog(
+                    track = target,
+                    hasOverride = hasOverride,
+                    onSave = { input ->
+                        editInfoTarget = null
+                        scope.launch {
+                            controller.libraryRepository.saveManualTagOverrides(
+                                trackId = target.id,
+                                title = input.title,
+                                artist = input.artist,
+                                album = input.album,
+                                albumArtist = input.albumArtist,
+                                genre = input.genre,
+                                year = input.year,
+                                trackNumber = input.trackNumber,
+                            )
+                            settingsToast = "Song info saved"
+                        }
+                    },
+                    onResetToFileInfo = {
+                        editInfoTarget = null
+                        scope.launch {
+                            controller.libraryRepository.clearTagOverrides(target.id)
+                            settingsToast = "Reset to file info"
+                        }
+                    },
+                    onDismiss = { editInfoTarget = null },
+                )
+            }
+            AnimatedOverlayPresence(visible = showLibraryGapsSheet) {
+                LibraryGapsSheet(
+                    gaps = libraryGaps,
+                    onlineMediaEnabled = appSettings.onlineMediaEnabled,
+                    batchCoverState = batchCoverState,
+                    onJumpToFilter = { filter ->
+                        showLibraryGapsSheet = false
+                        showSettingsSheet = false
+                        settingsInitialPage = null
+                        formatFilter = filter
+                        decadeFilter = null
+                        librarySubTab = LibrarySubTab.TRACKS
+                        selectTab(AcoustiQTab.LIBRARY)
+                    },
+                    onFetchMissingCovers = {
+                        OnlineMediaCoordinator.startBatchFetchMissingCovers(context, tracks, appSettings)
+                    },
+                    onDismiss = { showLibraryGapsSheet = false },
                 )
             }
             InspectOverlays(

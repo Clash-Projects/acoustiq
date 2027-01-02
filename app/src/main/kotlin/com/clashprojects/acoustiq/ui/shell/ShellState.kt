@@ -15,7 +15,9 @@ import com.clashprojects.acoustiq.library.ArtistProfile
 import com.clashprojects.acoustiq.library.ArtistSummary
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryDecade
 import com.clashprojects.acoustiq.library.LibraryFormatFilter
+import com.clashprojects.acoustiq.library.LibraryMediaFlags
 import com.clashprojects.acoustiq.library.LibraryCatalog
 import com.clashprojects.acoustiq.library.LibrarySortOption
 import com.clashprojects.acoustiq.library.Playlist
@@ -95,6 +97,8 @@ internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
     var sortAscending by mutableStateOf(true)
     var albumSort by mutableStateOf(AlbumSort.TITLE)
     var formatFilter by mutableStateOf(LibraryFormatFilter.ALL)
+    var decadeFilter by mutableStateOf<LibraryDecade?>(null)
+    var mediaFlags by mutableStateOf(LibraryMediaFlags())
 
     val dockScrollState = DockScrollState()
     val homeListState = LazyListState()
@@ -143,6 +147,8 @@ internal class ShellState(initialTab: AcoustiQTab = AcoustiQTab.HOME) {
     var editingPlaylist by mutableStateOf<Playlist?>(null)
     var pickTracksPlaylist by mutableStateOf<Playlist?>(null)
     var coverAndLyricsTarget by mutableStateOf<CoverAndLyricsTarget?>(null)
+    var editInfoTarget by mutableStateOf<AudioTrack?>(null)
+    var showLibraryGapsSheet by mutableStateOf(false)
     var browsingNetworkShareId by mutableStateOf<String?>(null)
     var settingsToast by mutableStateOf<String?>(null)
 

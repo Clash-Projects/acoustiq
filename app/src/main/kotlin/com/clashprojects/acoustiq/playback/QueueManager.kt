@@ -263,6 +263,25 @@ class QueueManager(
         }
     }
 
+    /** Refreshes metadata for matching queued tracks without changing queue order or playback state. */
+    fun refreshTracks(tracksById: Map<Long, AudioTrack>) {
+        synchronized(lock) {
+            val current = _state.value
+            if (current.items.isEmpty() || tracksById.isEmpty()) return
+            var changed = false
+            val updated = current.items.map { item ->
+                val next = tracksById[item.id]
+                if (next != null && next != item) {
+                    changed = true
+                    if (next.durationMs <= 0L && item.durationMs > 0L) next.copy(durationMs = item.durationMs) else next
+                } else {
+                    item
+                }
+            }
+            if (changed) _state.value = current.copy(items = updated)
+        }
+    }
+
     private fun buildShuffleOrder(size: Int, anchorIndex: Int): List<Int> {
         if (size <= 0) return emptyList()
         val safeAnchor = anchorIndex.coerceIn(0, size - 1)

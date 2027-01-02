@@ -98,6 +98,18 @@ object ContainerLyricsReader {
         LyricsDocument.Empty
     }
 
+    /** Fast existence check for an explicit or adjacent sidecar lyrics file without reading file contents. */
+    fun hasSidecarFile(track: AudioTrack): Boolean {
+        track.lrcPath?.takeIf { it.isNotBlank() }?.let { if (File(it).isFile) return true }
+        val audioFile = track.filePath.takeIf { it.isNotBlank() }?.let(::File) ?: return false
+        val parent = audioFile.parentFile ?: return false
+        val stem = audioFile.nameWithoutExtension
+        if (stem.isBlank()) return false
+        return File(parent, "$stem.ttml").isFile ||
+            File(parent, "$stem.lrc").isFile ||
+            File(parent, "$stem.srt").isFile
+    }
+
     private fun readSidecar(track: AudioTrack): ExtractedPayload? {
         val candidates = buildList {
             track.lrcPath?.takeIf { it.isNotBlank() }?.let { add(File(it)) }

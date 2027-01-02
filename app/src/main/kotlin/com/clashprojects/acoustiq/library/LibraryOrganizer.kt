@@ -12,9 +12,54 @@ enum class LibrarySortOption(val label: String) {
 }
 
 enum class LibraryFormatFilter(val label: String) {
-    ALL("All Formats"),
+    ALL("All"),
     LOSSLESS_ONLY("Lossless Only"),
     HI_RES_ONLY("Hi-Res (> 48 kHz / 24-bit)"),
+    FLAC("FLAC"),
+    BIT_24("24-bit"),
+    DSD("DSD"),
+    LOSSY("Lossy"),
+    NO_COVER("No cover"),
+    NO_LYRICS("No lyrics"),
+    NO_GENRE("No genre"),
+    NO_YEAR("No year"),
+    ;
+
+    companion object {
+        val QUICK_CHIPS: List<LibraryFormatFilter> = listOf(
+            ALL, FLAC, BIT_24, DSD, LOSSY, NO_COVER, NO_LYRICS, NO_GENRE,
+        )
+    }
+}
+
+enum class LibraryDecade(val label: String) {
+    D2020S("2020s"),
+    D2010S("2010s"),
+    D2000S("2000s"),
+    D1990S("90s"),
+    OLDER("Older"),
+    ;
+
+    companion object {
+        fun ofYear(year: Int): LibraryDecade? = when {
+            year <= 0 -> null
+            year >= 2020 -> D2020S
+            year >= 2010 -> D2010S
+            year >= 2000 -> D2000S
+            year >= 1990 -> D1990S
+            else -> OLDER
+        }
+    }
+}
+
+data class LibraryGapsSummary(
+    val noCover: Int = 0,
+    val noLyrics: Int = 0,
+    val noGenre: Int = 0,
+    val noYear: Int = 0,
+) {
+    val total: Int get() = noCover + noLyrics + noGenre + noYear
+    val allTagged: Boolean get() = total == 0
 }
 
 data class AlbumSummary(
@@ -80,10 +125,45 @@ object LibraryOrganizer {
         )
     }
 
+    fun availableDecades(tracks: List<AudioTrack>): List<LibraryDecade> {
+        val present = HashSet<LibraryDecade>(LibraryDecade.entries.size)
+        for (track in tracks) {
+            LibraryDecade.ofYear(track.year)?.let(present::add)
+            if (present.size == LibraryDecade.entries.size) break
+        }
+        return LibraryDecade.entries.filter { it in present }
+    }
+
+    fun computeGaps(
+        tracks: List<AudioTrack>,
+        hasCover: (AudioTrack) -> Boolean = { !it.artworkUri.isNullOrBlank() },
+        hasLyrics: (AudioTrack) -> Boolean = { false },
+    ): LibraryGapsSummary {
+        var noCover = 0
+        var noLyrics = 0
+        var noGenre = 0
+        var noYear = 0
+        for (track in tracks) {
+            if (!hasCover(track)) noCover++
+            if (!hasLyrics(track)) noLyrics++
+            if (track.genre.isBlank()) noGenre++
+            if (track.year <= 0) noYear++
+        }
+        return LibraryGapsSummary(
+            noCover = noCover,
+            noLyrics = noLyrics,
+            noGenre = noGenre,
+            noYear = noYear,
+        )
+    }
+
     fun filterTracks(
         tracks: List<AudioTrack>,
         formatFilter: LibraryFormatFilter,
         query: String = "",
+        decadeFilter: LibraryDecade? = null,
+        hasCover: (AudioTrack) -> Boolean = { !it.artworkUri.isNullOrBlank() },
+        hasLyrics: (AudioTrack) -> Boolean = { false },
     ): List<AudioTrack> {
         val q = query.trim().lowercase(Locale.US)
         return tracks.filter { track ->
@@ -92,8 +172,17 @@ object LibraryOrganizer {
                 LibraryFormatFilter.LOSSLESS_ONLY -> track.format.isLossless
                 LibraryFormatFilter.HI_RES_ONLY ->
                     track.format.isLossless && (track.sampleRate > 48_000 || track.bitDepth > 16)
+                LibraryFormatFilter.FLAC -> track.format == AudioFormat.FLAC
+                LibraryFormatFilter.BIT_24 -> track.bitDepth >= 24
+                LibraryFormatFilter.DSD -> track.format == AudioFormat.DSD
+                LibraryFormatFilter.LOSSY -> !track.format.isLossless
+                LibraryFormatFilter.NO_COVER -> !hasCover(track)
+                LibraryFormatFilter.NO_LYRICS -> !hasLyrics(track)
+                LibraryFormatFilter.NO_GENRE -> track.genre.isBlank()
+                LibraryFormatFilter.NO_YEAR -> track.year <= 0
             }
             if (!passesFormat) return@filter false
+            if (decadeFilter != null && LibraryDecade.ofYear(track.year) != decadeFilter) return@filter false
             if (q.isEmpty()) return@filter true
             track.title.lowercase(Locale.US).contains(q) ||
                 track.artist.lowercase(Locale.US).contains(q) ||

@@ -11,6 +11,7 @@ data class LibraryBackup(
     val playlists: List<PlaylistEntry>,
     val artists: List<ArtistProfile>,
     val settings: SettingsSnapshot? = null,
+    val tagOverrides: List<TagOverrideEntry> = emptyList(),
 ) {
     /** A file as it was on the old device. Ids are useless there, so path and size identify it. */
     data class FileRef(val path: String, val size: Long)
@@ -22,6 +23,18 @@ data class LibraryBackup(
         val listenedMs: Long,
         val skips: Int,
         val lastPlayedAtMs: Long,
+    )
+
+    data class TagOverrideEntry(
+        val file: FileRef,
+        val title: String? = null,
+        val artist: String? = null,
+        val album: String? = null,
+        val albumArtist: String? = null,
+        val genre: String? = null,
+        val year: Int = 0,
+        val trackNumber: Int = 0,
+        val manualFields: Int = 0,
     )
 
     data class PlaylistEntry(val name: String, val description: String, val files: List<FileRef>)
@@ -63,6 +76,22 @@ data class LibraryBackup(
                 JSONObject().put("key", artist.artistKey).put("name", artist.displayName).put("bio", artist.bio)
             },
         )
+        .put(
+            "tagOverrides",
+            tagOverrides.toJsonArray { ov ->
+                ov.file.toJson()
+                    .apply {
+                        ov.title?.let { put("title", it) }
+                        ov.artist?.let { put("artist", it) }
+                        ov.album?.let { put("album", it) }
+                        ov.albumArtist?.let { put("albumArtist", it) }
+                        ov.genre?.let { put("genre", it) }
+                    }
+                    .put("year", ov.year)
+                    .put("trackNumber", ov.trackNumber)
+                    .put("manualFields", ov.manualFields)
+            },
+        )
         .apply {
             settings?.let { snap ->
                 put(
@@ -79,7 +108,7 @@ data class LibraryBackup(
 
     companion object {
         private const val FORMAT = "acoustiq-library"
-        private const val VERSION = 2
+        private const val VERSION = 3
 
         /** @throws IllegalArgumentException with a message for the user when [text] is not a backup. */
         fun fromJson(text: String): LibraryBackup = try {
@@ -110,6 +139,19 @@ data class LibraryBackup(
                         appSettings = decodeTypedMap(s.optJSONObject("appSettings")),
                         playerLayout = decodeTypedMap(s.optJSONObject("playerLayout")),
                         dsp = decodeTypedMap(s.optJSONObject("dsp")),
+                    )
+                },
+                tagOverrides = root.objects("tagOverrides").map { o ->
+                    TagOverrideEntry(
+                        file = o.toFileRef(),
+                        title = o.optNullableString("title"),
+                        artist = o.optNullableString("artist"),
+                        album = o.optNullableString("album"),
+                        albumArtist = o.optNullableString("albumArtist"),
+                        genre = o.optNullableString("genre"),
+                        year = o.optInt("year").coerceAtLeast(0),
+                        trackNumber = o.optInt("trackNumber").coerceAtLeast(0),
+                        manualFields = o.optInt("manualFields").coerceAtLeast(0),
                     )
                 },
             )
@@ -186,6 +228,8 @@ data class LibraryBackup(
 
         private fun FileRef.toJson() = JSONObject().put("path", path).put("size", size)
         private fun JSONObject.toFileRef() = FileRef(optString("path"), optLong("size"))
+        private fun JSONObject.optNullableString(name: String): String? =
+            if (has(name) && !isNull(name)) optString(name) else null
         private fun JSONObject.objects(name: String): List<JSONObject> {
             val array = optJSONArray(name) ?: return emptyList()
             return (0 until array.length()).mapNotNull(array::optJSONObject)

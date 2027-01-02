@@ -196,10 +196,14 @@ private fun ShellState.LibraryPage(
                 sortOption = sortOption,
                 sortAscending = sortAscending,
                 formatFilter = formatFilter,
+                decadeFilter = decadeFilter,
+                mediaFlags = mediaFlags,
                 listState = listState,
                 padding = padding,
                 currentTrackId = currentTrack?.id,
                 isPlaying = isPlaying,
+                onSelectFormatFilter = { formatFilter = it },
+                onSelectDecadeFilter = { decadeFilter = it },
                 onOpenSortSheet = { anchor ->
                     sortFilterAnchor = anchor
                     showSortFilterSheet = true

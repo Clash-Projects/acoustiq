@@ -51,7 +51,7 @@ class LibraryRepository private constructor(context: Context) {
     ) { entities, overrides ->
         entities.map { entity ->
             val domain = entity.toDomain()
-            TagOverrideMerger.mergeBlankFieldsOnly(domain, overrides[domain.id])
+            TagOverrideMerger.merge(domain, overrides[domain.id])
         }
     }
 
@@ -81,15 +81,48 @@ class LibraryRepository private constructor(context: Context) {
 
     suspend fun findTrack(id: Long): AudioTrack? = withContext(Dispatchers.IO) {
         val raw = trackDao.findById(id)?.toDomain() ?: return@withContext null
-        TagOverrideMerger.mergeBlankFieldsOnly(raw, tagOverrideDao.findByTrackId(id))
+        TagOverrideMerger.merge(raw, tagOverrideDao.findByTrackId(id))
     }
 
     suspend fun findRawTrack(id: Long): AudioTrack? = withContext(Dispatchers.IO) {
         trackDao.findById(id)?.toDomain()
     }
 
+    suspend fun findTagOverride(trackId: Long): TrackTagOverrideEntity? = withContext(Dispatchers.IO) {
+        tagOverrideDao.findByTrackId(trackId)
+    }
+
     suspend fun hasTagOverride(trackId: Long): Boolean = withContext(Dispatchers.IO) {
         tagOverrideDao.findByTrackId(trackId)?.isEmpty == false
+    }
+
+    suspend fun saveManualTagOverrides(
+        trackId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String,
+        genre: String,
+        year: Int,
+        trackNumber: Int,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val raw = trackDao.findById(trackId)?.toDomain() ?: return@withContext false
+        val merged = TagOverrideMerger.buildManualUpdate(
+            rawTrack = raw,
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            genre = genre,
+            year = year,
+            trackNumber = trackNumber,
+        )
+        if (merged == null) {
+            tagOverrideDao.deleteForTrack(trackId)
+        } else {
+            tagOverrideDao.upsert(merged)
+        }
+        true
     }
 
     suspend fun saveBlankTagOverrides(
@@ -240,7 +273,24 @@ class LibraryRepository private constructor(context: Context) {
 
     suspend fun writeBackup(uri: Uri) = withContext(Dispatchers.IO) {
         fun ref(track: AudioTrack) = LibraryBackup.FileRef(track.filePath, track.fileSizeBytes)
-        val touched = tracks.first().filter { it.isLiked || it.playCount > 0 || it.skipCount > 0 || it.totalListenedMs > 0L }
+        val allTracks = tracks.first()
+        val tracksById = allTracks.associateBy { it.id }
+        val touched = allTracks.filter { it.isLiked || it.playCount > 0 || it.skipCount > 0 || it.totalListenedMs > 0L }
+        val savedOverrides = tagOverrides.first().values.mapNotNull { ov ->
+            if (ov.isEmpty) return@mapNotNull null
+            val track = tracksById[ov.trackId] ?: return@mapNotNull null
+            LibraryBackup.TagOverrideEntry(
+                file = ref(track),
+                title = ov.title,
+                artist = ov.artist,
+                album = ov.album,
+                albumArtist = ov.albumArtist,
+                genre = ov.genre,
+                year = ov.year,
+                trackNumber = ov.trackNumber,
+                manualFields = ov.manualFields,
+            )
+        }
         val themePrefs = ThemePreferences(appContext)
         val backup = LibraryBackup(
             tracks = touched.map {
@@ -256,6 +306,7 @@ class LibraryRepository private constructor(context: Context) {
                 playerLayout = LibraryBackup.dumpPrefs(appContext, PREFS_PLAYER_LAYOUT),
                 dsp = LibraryBackup.dumpPrefs(appContext, PREFS_DSP),
             ),
+            tagOverrides = savedOverrides,
         )
         // "wt" also shortens a longer file that is being replaced.
         val output = appContext.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No access to $uri")
@@ -273,6 +324,25 @@ class LibraryRepository private constructor(context: Context) {
         for (entry in backup.tracks) {
             val track = matcher.find(entry.file) ?: continue
             trackDao.mergeStats(track.id, entry.liked, entry.plays, entry.listenedMs, entry.skips, entry.lastPlayedAtMs)
+        }
+        val nowMs = System.currentTimeMillis()
+        for (ov in backup.tagOverrides) {
+            val track = matcher.find(ov.file) ?: continue
+            val entity = TrackTagOverrideEntity(
+                trackId = track.id,
+                title = ov.title,
+                artist = ov.artist,
+                album = ov.album,
+                albumArtist = ov.albumArtist,
+                genre = ov.genre,
+                year = ov.year,
+                trackNumber = ov.trackNumber,
+                manualFields = ov.manualFields,
+                updatedAtMs = nowMs,
+            )
+            if (!entity.isEmpty) {
+                tagOverrideDao.upsert(entity)
+            }
         }
         val existing = playlists.first().associate { it.name to it.id }.toMutableMap()
         for (list in backup.playlists) {
@@ -296,7 +366,11 @@ class LibraryRepository private constructor(context: Context) {
             LibraryBackup.restorePrefs(appContext, PREFS_PLAYER_LAYOUT, snap.playerLayout)
             LibraryBackup.restorePrefs(appContext, PREFS_DSP, snap.dsp)
         }
-        val files = (backup.tracks.map { it.file } + backup.playlists.flatMap { it.files }).distinct()
+        val files = (
+            backup.tracks.map { it.file } +
+                backup.playlists.flatMap { it.files } +
+                backup.tagOverrides.map { it.file }
+            ).distinct()
         RestoreSummary(files.count { matcher.find(it) != null }, files.size, restoredSettings)
     }
 

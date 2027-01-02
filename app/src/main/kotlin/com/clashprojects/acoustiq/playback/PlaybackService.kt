@@ -85,6 +85,8 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private data class NotificationKey(
         val trackId: Long?,
         val title: String?,
+        val artist: String?,
+        val album: String?,
         val isLiked: Boolean,
         val isPlaying: Boolean,
         val isPaused: Boolean,
@@ -106,6 +108,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private var inForeground = false
     private var lastMetadataTrackId: Long = Long.MIN_VALUE
     private var lastMetadataCoverRev: Int = -1
+    private var lastMetadataText: Triple<String, String, String>? = null
     private var currentArtwork: Bitmap? = null
     private var lastNotificationKey: NotificationKey? = null
     private var lastMediaSessionKey: MediaSessionKey? = null
@@ -172,7 +175,9 @@ class PlaybackService : MediaBrowserServiceCompat() {
             ) { track, snap, revs ->
                 Triple(track, snap.isPlaying, track?.let { revs[it.id] ?: 0 } ?: 0)
             }
-                .distinctUntilChangedBy { (track, playing, rev) -> listOf(track?.id, track?.title, playing, rev) }
+                .distinctUntilChangedBy { (track, playing, rev) ->
+                    listOf(track?.id, track?.title, track?.artist, track?.album, playing, rev)
+                }
                 .collect { (track, playing, _) ->
                     PlayerWidget.show(this@PlaybackService, track, notificationManager.loadArtwork(track), playing)
                 }
@@ -377,23 +382,29 @@ class PlaybackService : MediaBrowserServiceCompat() {
         }
         mediaSession.isActive = snap.isPlaying || snap.isPaused
 
-        if (track != null && (track.id != lastMetadataTrackId || MediaOverrideStore.coverRevision(track.id) != lastMetadataCoverRev)) {
+        val textKey = track?.let { Triple(it.title, it.artist, it.album) }
+        val coverRev = track?.let { MediaOverrideStore.coverRevision(it.id) } ?: -1
+        if (track != null && (track.id != lastMetadataTrackId || coverRev != lastMetadataCoverRev)) {
             lastMetadataTrackId = track.id
-            lastMetadataCoverRev = MediaOverrideStore.coverRevision(track.id)
+            lastMetadataCoverRev = coverRev
+            lastMetadataText = textKey
             currentArtwork = null
             publishMetadata(track, null, snap.durationMs)
             serviceScope.launch {
                 val loaded = notificationManager.loadArtwork(track)
-                if (controller.currentTrack.value?.id == track.id) {
+                val latest = controller.currentTrack.value
+                if (latest?.id == track.id) {
                     currentArtwork = loaded
                     val latestSnap = controller.snapshot.value
-                    publishMetadata(track, loaded, latestSnap.durationMs)
+                    publishMetadata(latest, loaded, latestSnap.durationMs)
                     val badge = formatSignalBadge(controller.signalPath.value)
                     val rep = controller.queueState.value.repeatMode
                     lastNotificationKey = NotificationKey(
-                        trackId = track.id,
-                        title = track.title,
-                        isLiked = track.isLiked,
+                        trackId = latest.id,
+                        title = latest.title,
+                        artist = latest.artist,
+                        album = latest.album,
+                        isLiked = latest.isLiked,
                         isPlaying = latestSnap.isPlaying,
                         isPaused = latestSnap.isPaused,
                         signalBadge = badge,
@@ -402,7 +413,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
                     )
                     val notification = notificationManager.buildNotification(
                         sessionToken = mediaSession.sessionToken,
-                        track = track,
+                        track = latest,
                         artwork = loaded,
                         isPlaying = latestSnap.isPlaying,
                         signalBadge = badge,
@@ -415,8 +426,13 @@ class PlaybackService : MediaBrowserServiceCompat() {
                     }
                 }
             }
+        } else if (track != null && textKey != lastMetadataText) {
+            // Re-publish text metadata in place without discarding or reloading existing artwork.
+            lastMetadataText = textKey
+            publishMetadata(track, currentArtwork, snap.durationMs)
         } else if (track == null && lastMetadataTrackId != Long.MIN_VALUE) {
             lastMetadataTrackId = Long.MIN_VALUE
+            lastMetadataText = null
             currentArtwork = null
             mediaSession.setMetadata(null)
         }
@@ -452,6 +468,8 @@ class PlaybackService : MediaBrowserServiceCompat() {
         val notifKey = NotificationKey(
             trackId = track?.id,
             title = track?.title,
+            artist = track?.artist,
+            album = track?.album,
             isLiked = track?.isLiked == true,
             isPlaying = snap.isPlaying,
             isPaused = snap.isPaused,

@@ -65,6 +65,7 @@ import com.clashprojects.acoustiq.dsp.EqPreset
 import com.clashprojects.acoustiq.dsp.ReplayGainMode
 import com.clashprojects.acoustiq.library.AudioFolder
 import com.clashprojects.acoustiq.library.AudioTrack
+import com.clashprojects.acoustiq.library.LibraryGapsSummary
 import com.clashprojects.acoustiq.settings.AppSettingsState
 import com.clashprojects.acoustiq.ui.components.LocalOverlayActive
 import com.clashprojects.acoustiq.ui.components.rememberOverlayProgress
@@ -149,6 +150,8 @@ fun SettingsScreen(
     onDspMessage: (String) -> Unit,
     onAddFolder: () -> Unit,
     onRescanLibrary: () -> Unit,
+    libraryGaps: LibraryGapsSummary = LibraryGapsSummary(),
+    onOpenLibraryGaps: () -> Unit = {},
     networkSharesSection: @Composable () -> Unit = {},
     onOpenSignalPath: () -> Unit,
     onSelectUpdateChannel: (UpdateChannel) -> Unit,
@@ -215,6 +218,8 @@ fun SettingsScreen(
                 onSelectStartupTab = onSelectStartupTab,
                 onAddFolder = onAddFolder,
                 onRescanLibrary = onRescanLibrary,
+                libraryGaps = libraryGaps,
+                onOpenLibraryGaps = onOpenLibraryGaps,
                 onMessage = onDspMessage,
                 networkSharesSection = networkSharesSection,
             )
